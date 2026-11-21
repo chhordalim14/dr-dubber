@@ -314,6 +314,11 @@ class Account:
                     self.ip = await outside_ip(self.proxy, timeout=8)
                 except Exception:
                     self.ip = None
+            else:
+                try:
+                    self.ip = await direct_outside_ip()
+                except Exception:
+                    self.ip = None
             self.state, self.error = "signed_out", "Not signed in yet"
             return
         self.state, self.error = "starting", None
@@ -331,9 +336,23 @@ class Account:
                     self.ip = await direct_outside_ip()
                 except Exception:
                     self.ip = None
-            # Only the two sign-in cookies: with every Google cookie loaded, Gemini answered
-            # "Gemini Apps Activity is off" and ignored the attached audio (tested 2026-11-07).
-            c = GeminiClient(cookies["__Secure-1PSID"], cookies.get("__Secure-1PSIDTS"), proxy=self.proxy)
+
+            # Remove stale library cache file for this PSID so fresh cookies take priority
+            psid = cookies.get("__Secure-1PSID")
+            if psid:
+                cache_file = os.path.join(BASE, "cookie_cache", f".cached_cookies_{psid}.json")
+                if os.path.exists(cache_file):
+                    try:
+                        os.remove(cache_file)
+                    except Exception:
+                        pass
+
+            # Load full cookie set into GeminiClient so Google does not redirect to identity auth
+            c = GeminiClient(cookies.get("__Secure-1PSID"), cookies.get("__Secure-1PSIDTS"), proxy=self.proxy)
+            for k, v in cookies.items():
+                if v and isinstance(v, str):
+                    c.cookies.set(k, v, domain=".google.com", secure=True)
+
             await asyncio.wait_for(c.init(timeout=600, auto_close=False, auto_refresh=True, refresh_interval=540), 45)
             # A session Google ended still "starts": Gemini answers text signed out (model
             # "gemini-flash-lite", no credits) but refuses uploads. Seen 2026-11-08: four Gmails
@@ -352,6 +371,8 @@ class Account:
                                for m in (c.list_models() or []) if getattr(m, "model_name", None)]
             except Exception:
                 self.models = []
+            if not self.models:
+                self.models = [{"name": "gemini-auto", "display": "Auto", "description": "Default Gemini Web Model", "available": True}]
             self.read_quota()
             self.save_cookies()
             self.state = "ready"
@@ -368,7 +389,7 @@ class Account:
             if save:
                 self.save_cookies()
             try:
-                await self.client.close()
+                await asyncio.wait_for(self.client.close(), timeout=3.0)
             except Exception:
                 pass
         self.client = None
