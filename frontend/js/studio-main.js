@@ -41,6 +41,15 @@
     // Isolate BGM engine from Settings. MDX-Net ships with the app and is the default.
     // Spleeter was the old pre-selected default but never shipped, so a saved "spleeter"
     // moves to MDX-Net once; picking Spleeter again afterwards sticks.
+    // Settings > Remove music from BGM is on: it runs in Demucs, so the Demucs folder field shows.
+    function removeMusicOn() {
+      try {
+        return localStorage.getItem("aiDubberRemoveMusic") === "true";
+      } catch (_) {
+        return false;
+      }
+    }
+
     function vocalEngineSetting() {
       try {
         if (!localStorage.getItem("aiDubberVocalEngineMdx")) {
@@ -8385,7 +8394,7 @@
         localStorage.setItem("aiDubberVocalEngine", e.target.value);
         const demucsOptions = document.getElementById("demucs-options");
         if (demucsOptions) {
-          if (e.target.value === "demucs") {
+          if (e.target.value === "demucs" || removeMusicOn()) {
             demucsOptions.style.maxHeight = demucsOptions.scrollHeight + "px";
             demucsOptions.style.opacity = "1";
             demucsOptions.style.pointerEvents = "auto";
@@ -8886,7 +8895,7 @@
         requestAnimationFrame(() => {
           const demucsOptions = document.getElementById("demucs-options");
           const savedVocalEngine = vocalEngineSetting();
-          if (demucsOptions && savedVocalEngine === "demucs") {
+          if (demucsOptions && (savedVocalEngine === "demucs" || removeMusicOn())) {
             demucsOptions.style.transition = "none";
             demucsOptions.style.maxHeight = "none";
             const realHeight = demucsOptions.scrollHeight;
@@ -8964,7 +8973,7 @@
     if (vocalEngineRadio) vocalEngineRadio.checked = true;
     const demucsOptions = document.getElementById("demucs-options");
     if (demucsOptions) {
-      if (savedVocalEngine === "demucs") {
+      if (savedVocalEngine === "demucs" || removeMusicOn()) {
         // Temporarily make it visible but invisible to measure real scrollHeight
         demucsOptions.style.transition = "none";
         demucsOptions.style.maxHeight = "none";
@@ -9078,6 +9087,14 @@
       removeMusicToggle.checked = localStorage.getItem("aiDubberRemoveMusic") === "true";
       removeMusicToggle.addEventListener("change", () => {
         localStorage.setItem("aiDubberRemoveMusic", removeMusicToggle.checked ? "true" : "false");
+        // Remove music runs in Demucs: its folder field shows while this is on, whatever the engine.
+        const demucsBox = document.getElementById("demucs-options");
+        if (demucsBox) {
+          const show = removeMusicToggle.checked || vocalEngineSetting() === "demucs";
+          demucsBox.style.maxHeight = show ? demucsBox.scrollHeight + "px" : "0";
+          demucsBox.style.opacity = show ? "1" : "0";
+          demucsBox.style.pointerEvents = show ? "auto" : "none";
+        }
         if (removeMusicToggle.checked) showToast(localStorage.getItem("aiDubberRemoveMusicKeep") === "music" ? "Sound effects will be removed from the BGM, only the music stays. Isolate BGM again on tabs that already have one." : "Music will be removed from the BGM. Isolate BGM again on tabs that already have one.", "info");
         syncRemoveMusicKeep();
       });
@@ -18609,6 +18626,25 @@
         return plan.exportDir || "";
       }
 
+      // Intro & Outro (Export Settings) when the tabs are joined into one video: only the first tab
+      // of what is joined gets the intro and only the last the outro, so the joined video has
+      // each once (the joiner copies the tabs as they are). Not joined: every tab gets both.
+      function setIntroOutroPlaces(i, items) {
+        if (!mergeWanted()) {
+          items.forEach((it) => { if (it.config) delete it.config.introOutro; });
+          return;
+        }
+        const wholeSeries = mergeScope() === "series";
+        const firstPart = !wholeSeries || i === 0;
+        const lastPart = !wholeSeries || i === plan.parts.length - 1;
+        items.forEach((it, k) => {
+          if (!it.config) return;
+          const intro = firstPart && k === 0;
+          const outro = lastPart && k === items.length - 1;
+          it.config.introOutro = intro && outro ? "both" : intro ? "intro" : outro ? "outro" : "none";
+        });
+      }
+
       // Puts the open tabs of finished part i in the render queue (once; nothing renders yet).
       function queuePartExport(i) {
         const part = plan.parts[i];
@@ -18618,6 +18654,7 @@
         const pieces = plan.lastDone?.index === i ? plan.lastDone.pieces : null;
         const items = window.seriesRenderApi.queueAllTabs(`${plan.outDir}|${plan.id || ""}|part${i + 1}`, pieces || null, seriesExportDir() || null);
         if (!items.length) throw new Error(`Part ${i + 1}: no tab to export.`);
+        setIntroOutroPlaces(i, items);
         seriesExports.set(part, { items, run: null, rendering: false, result: null, tabsClosed: false });
         part.autoExport = true;
         savePlan();
@@ -25430,6 +25467,59 @@
       const renderFilenameInput = document.getElementById("render-filename-input");
       const btnConfirmStartRender = document.getElementById("btn-confirm-start-render");
 
+      // ── Intro & Outro (Export Settings): one clip before, one after every video export, kept by
+      // the server for every project (backend/lib/branding.js). ──
+      const showBrandingClips = (data) => {
+        ["intro", "outro"].forEach((slot) => {
+          const clip = data && data[slot];
+          const name = document.getElementById(`branding-${slot}-name`);
+          const clear = document.getElementById(`branding-${slot}-clear`);
+          if (name) {
+            name.textContent = clip ? (clip.exists ? clip.name : `${clip.name} (not found)`) : "None";
+            name.title = clip ? clip.path : "";
+            name.style.color = clip ? (clip.exists ? "var(--text-primary)" : "#f87171") : "";
+          }
+          if (clear) {
+            clear.classList.toggle("hidden", !clip);
+            clear.classList.toggle("flex", !!clip);
+          }
+        });
+      };
+      const refreshBrandingClips = async () => {
+        try {
+          const data = await (await fetch("http://localhost:3001/api/branding")).json();
+          if (data.success) showBrandingClips(data);
+        } catch (_) { /* server busy: the row keeps what it showed */ }
+      };
+      const saveBrandingClip = async (slot, clipPath) => {
+        try {
+          const res = await fetch("http://localhost:3001/api/branding", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ slot, path: clipPath }),
+          });
+          const data = await res.json();
+          if (!data.success) throw new Error(data.error || "Could not save it.");
+          showBrandingClips(data);
+          showToast(clipPath ? `The ${slot} is joined onto every video export now.` : `Exports no longer get an ${slot}.`, "success");
+        } catch (e) {
+          showToast(`${slot === "intro" ? "Intro" : "Outro"}: ${e.message}`, "error");
+        }
+      };
+      window.chooseBrandingClip = async (slot) => {
+        if (!window.electronAPI?.openFile) return showToast("Choosing a clip needs the desktop app.", "error");
+        const result = await window.electronAPI.openFile({
+          title: slot === "intro" ? "Choose the intro clip" : "Choose the outro clip",
+          filters: [
+            { name: "Video", extensions: ["mp4", "mov", "m4v", "mkv", "webm", "avi"] },
+            { name: "All Files", extensions: ["*"] },
+          ],
+        });
+        if (!result || result.canceled || !result.filePath) return;
+        saveBrandingClip(slot, result.filePath);
+      };
+      window.clearBrandingClip = (slot) => saveBrandingClip(slot, null);
+
       window.closeRenderConfigModal = () => {
         modalRenderConfig.classList.remove("opacity-100");
         renderConfigPanel.classList.remove("scale-100");
@@ -25528,6 +25618,9 @@
             fmtRow.style.pointerEvents = "none";
           }
         }
+
+        // Intro & Outro joins onto the picture: not for an Audio Only export.
+        document.getElementById("render-branding-row")?.classList.toggle("hidden", isAudio);
 
         // Show/hide blur background row — only hide when Audio Only
         const blurRow = document.getElementById("render-bg-blur-row");
@@ -25666,6 +25759,7 @@
         }
 
         modalRenderConfig.classList.remove("hidden");
+        refreshBrandingClips();
         setTimeout(() => {
           modalRenderConfig.classList.add("opacity-100");
           renderConfigPanel.classList.add("scale-100");
@@ -26137,6 +26231,7 @@
                 if (projects[activeProjectIndex] === targetProject) {
                   openRenderSuccessModal(activeRenderExportPath);
                 }
+                if (data.warning) showToast(data.warning, "warning"); // e.g. an intro/outro clip left out
               } else if (data.status === 409) {
                 showToast("Another project is already rendering. Use \"Add to Queue\" instead so this one starts automatically when it's done.", "error");
               } else {
@@ -27399,6 +27494,7 @@
             item.progress = 100;
             updateQueueCard();
             showToast(`Queue: "${item.config.outputFileName}" done! ✅`, "success");
+            if (result.warning) showToast(`Queue: "${item.config.outputFileName}" - ${result.warning}`, "warning");
           } catch (err) {
             if (err.name === "AbortError") {
               item.status = "cancelled";
@@ -27551,8 +27647,10 @@
             if (!proj) return;
             const audioOnly = /\.mp3$/i.test(item.config?.outputFileName || "");
             const exportDir = item.config.exportPath; // the series' own folder
+            const introOutro = item.config.introOutro; // its place in a joined video (setIntroOutroPlaces)
             Object.assign(item, buildConfigSnapshot(proj, item.config.outputFileName, audioOnly, "mp3"));
             if (exportDir) item.config.exportPath = exportDir;
+            if (introOutro) item.config.introOutro = introOutro;
             refreshed++;
           });
           return refreshed;

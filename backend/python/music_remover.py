@@ -68,6 +68,24 @@ def ensure_model(model_dir):
     return path
 
 
+def load_checkpoint(torch, model_dir):
+    """The model's checkpoint, loaded for demucs.states.load_model.
+
+    A Demucs checkpoint is a whole pickled model, and torch 2.6+ refuses that by default
+    (torch.load weights_only=True): "Weights only load failed ... HTDemucs was not an allowed
+    global" - the Demucs that came with DAI Dubber Pro has torch 2.14 (2026-11-28). So the file
+    is first checked to be the one CDX23 published (its sha256), then loaded as Demucs itself
+    always loaded it. A file that doesn't match (half-written, damaged) is downloaded again."""
+    path = ensure_model(model_dir)
+    if not sha256_of(path).startswith(MODEL_SHA256_PREFIX):
+        os.remove(path)
+        path = ensure_model(model_dir)  # checks the new download itself
+    try:
+        return torch.load(path, map_location="cpu", weights_only=False)
+    except TypeError:  # torch older than 1.13 has no weights_only, and never needed it
+        return torch.load(path, map_location="cpu")
+
+
 def pick_device(torch):
     """NVIDIA's GPU, else Apple's (an M4: 7.9x real time against 5.9x on 5 CPU threads, the
     same effects stem: 117 dB apart), else the CPU."""
@@ -160,7 +178,7 @@ def remove_music(input_path, output_path, model_dir, ffmpeg="ffmpeg", device=Non
         torch.set_num_threads(int(threads))
     if device != "cpu":
         device = pick_device(torch)
-    model = load_model(ensure_model(model_dir))
+    model = load_model(load_checkpoint(torch, model_dir))  # load_model takes the loaded package too
     model.eval()
     if model.samplerate != onnx_separator.SAMPLE_RATE:
         raise RuntimeError(f"the music model expects {model.samplerate} Hz audio")

@@ -4640,6 +4640,8 @@
                     <span class="text-[var(--text-secondary)] font-medium">htdemucs\</span>
                     inside (click Download below if you don't have it yet).
                   </p>
+                  <p class="text-[10px] text-[var(--text-muted)] mt-1">Remove music from BGM uses this Demucs too,
+                    whichever engine isolates the BGM.</p>
                   <div
                     class="flex items-center gap-2 mt-2 p-2.5 rounded-lg bg-[var(--bg-hover)] border border-[var(--border-light)]">
                     <span
@@ -5902,7 +5904,7 @@
     onclick="closeRenderConfigModal()">
     <div id="render-config-panel"
       class="bg-[var(--bg-panel)] border border-[var(--border-light)] rounded-xl w-[450px] shadow-2xl flex flex-col overflow-hidden text-[var(--text-primary)] transform scale-95 transition-transform duration-300"
-      onclick="event.stopPropagation()">
+      style="max-height: 94vh" onclick="event.stopPropagation()">
       <!-- Header -->
       <div class="flex justify-between items-center p-4 border-b border-[var(--border-color)] bg-[var(--bg-base)]">
         <h2 id="render-config-title" class="text-[var(--text-bright)] font-semibold flex items-center gap-2">
@@ -5915,7 +5917,8 @@
         </button>
       </div>
 
-      <div class="p-5 flex flex-col gap-4">
+      <!-- Scrolls on a short screen, so the buttons below always show (min-height 0 lets it shrink in the panel) -->
+      <div class="p-5 flex flex-col gap-4" style="overflow-y: auto; min-height: 0; flex: 1 1 auto">
         <!-- ── RENDER MODE TOGGLE ── -->
         <div class="flex flex-col gap-2">
           <label class="text-xs text-[var(--text-secondary)] font-medium">Render Mode</label>
@@ -6063,6 +6066,38 @@
             </label>
           </div>
           <p class="text-[10px] text-[var(--text-muted)] -mt-1">Pro broadcast vocal strip (80Hz low-cut, 3.2kHz presence clarity, optical compressor) so dialogue sits cleanly in front of music.</p>
+        </div>
+
+        <!-- ── INTRO & OUTRO: joined onto every video export, every project (backend/lib/branding.js) ── -->
+        <div id="render-branding-row" class="flex flex-col gap-2 p-3 rounded-xl bg-[var(--bg-base)] border border-[var(--border-light)]">
+          <label class="text-xs text-[var(--text-secondary)] font-medium flex items-center gap-2">
+            <i data-lucide="video" class="w-3.5 h-3.5 text-emerald-400"></i>
+            Intro &amp; Outro
+          </label>
+          <p class="text-[10px] text-[var(--text-muted)] -mt-1">Joined before and after every video export, in every
+            project. Fitted to the export's size, at the same loudness.</p>
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] text-[var(--text-secondary)] font-medium shrink-0" style="min-width: 40px">Intro</span>
+            <span id="branding-intro-name" class="flex-1 min-w-0 truncate text-[11px] text-[var(--text-muted)]">None</span>
+            <button type="button" id="branding-intro-choose" onclick="chooseBrandingClip('intro')"
+              class="h-7 rounded-lg text-[11px] font-semibold border border-[var(--border-light)] text-[var(--text-secondary)] hover:border-cyan-400/50 transition-all shrink-0"
+              style="padding: 0 10px">Choose</button>
+            <button type="button" id="branding-intro-clear" onclick="clearBrandingClip('intro')" title="Remove the intro"
+              class="h-7 w-7 rounded-lg border border-[var(--border-light)] text-[var(--text-secondary)] hover:text-red-400 transition-all shrink-0 items-center justify-center hidden">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] text-[var(--text-secondary)] font-medium shrink-0" style="min-width: 40px">Outro</span>
+            <span id="branding-outro-name" class="flex-1 min-w-0 truncate text-[11px] text-[var(--text-muted)]">None</span>
+            <button type="button" id="branding-outro-choose" onclick="chooseBrandingClip('outro')"
+              class="h-7 rounded-lg text-[11px] font-semibold border border-[var(--border-light)] text-[var(--text-secondary)] hover:border-cyan-400/50 transition-all shrink-0"
+              style="padding: 0 10px">Choose</button>
+            <button type="button" id="branding-outro-clear" onclick="clearBrandingClip('outro')" title="Remove the outro"
+              class="h-7 w-7 rounded-lg border border-[var(--border-light)] text-[var(--text-secondary)] hover:text-red-400 transition-all shrink-0 items-center justify-center hidden">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
         </div>
 
         <!-- ── SUBTITLE VISUAL STYLE PRESETS ── -->

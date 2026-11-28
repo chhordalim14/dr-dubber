@@ -24,8 +24,27 @@ module.exports = function createRenderRouter({
     // Why an export should wait for free RAM now (lib/memory-guard.js holdReason), or null.
     memoryHold = () => null,
     now = () => Date.now(),
+    // Intro & Outro clips (lib/branding.js); null: none.
+    branding = null,
 }) {
     const router = express.Router();
+
+    // Intro & Outro settings (Export Settings): { intro, outro } each { path, name, exists } or null.
+    router.get('/branding', (req, res) => {
+        res.json({ success: true, ...(branding ? branding.get() : { intro: null, outro: null }) });
+    });
+    // { slot: 'intro' | 'outro', path: file or null to clear }
+    router.post('/branding', express.json(), async (req, res) => {
+        if (!branding) return res.status(500).json({ success: false, error: 'Intro & Outro is not available.' });
+        const { slot, path: clip } = req.body || {};
+        try {
+            const p = clip ? resolveLocalFilePath(clip) : null;
+            if (clip && !p) return res.status(400).json({ success: false, error: 'That file cannot be used.' });
+            res.json({ success: true, ...(await branding.set(slot, p)) });
+        } catch (e) {
+            res.status(e.status || 500).json({ success: false, error: e.message });
+        }
+    });
     // Renders the server took but hasn't started yet (it checks the video's own audio first),
     // by token. They count as going: a page whose request was lost on the way (see
     // /render-progress) must wait for its own, not send it again - two renders of one file.
@@ -166,6 +185,10 @@ module.exports = function createRenderRouter({
             pendingRenders.delete(pendingKey); // renderVideo takes over in this same tick (it marks its job first)
         }
 
+        // Intro & Outro, from the saved setting only (an Audio Only export has no picture to join).
+        const clips = (branding && !isAudioOnly) ? branding.forRender(renderOpts.introOutro) : { introPath: null, outroPath: null, missing: [] };
+        if (clips.missing.length) console.warn(`[Render] Intro/outro clip not found, exported without it: ${clips.missing.join(', ')}`);
+
         // 5. Run render and wait for completion
         renderVideo({
             ...renderOpts,
@@ -198,12 +221,16 @@ module.exports = function createRenderRouter({
             dialogueMastering: renderOpts.dialogueMastering === undefined ? true : !(renderOpts.dialogueMastering === false || renderOpts.dialogueMastering === 'false' || renderOpts.dialogueMastering === 0 || renderOpts.dialogueMastering === '0'),
             normalizeLoudness: renderOpts.normalizeLoudness === undefined ? true : !(renderOpts.normalizeLoudness === false || renderOpts.normalizeLoudness === 'false' || renderOpts.normalizeLoudness === 0 || renderOpts.normalizeLoudness === '0'),
             originalAudioPath,
+            introPath: clips.introPath,
+            outroPath: clips.outroPath,
             outputPath
         },
         (progress, eta) => { },
-        (outputFile) => {
+        (outputFile, info = {}) => {
             if (!res.headersSent) {
-                res.json({ success: true, message: 'Render completed successfully', outputPath: outputFile });
+                const warnings = [...(info.warnings || [])];
+                if (clips.missing.length) warnings.unshift(`Exported without the ${clips.missing.join(' and ')}: the clip is not there any more. Choose it again in Export Settings → Intro & Outro.`);
+                res.json({ success: true, message: 'Render completed successfully', outputPath: outputFile, ...(warnings.length ? { warning: warnings.join(' ') } : {}) });
             }
         },
         (err) => {

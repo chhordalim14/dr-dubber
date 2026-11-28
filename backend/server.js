@@ -13,7 +13,7 @@ const { createPreviewService } = require('./media_preview');
 const { createAudioRepair } = require('./audio_repair');
 const { createEpisodeJoiner } = require('./episode_joiner');
 const { createVideoSplitter } = require('./video_splitter');
-const { renderVideo, cancelRender, getRenderProgress, renderingCount, renderingOutputs, setSearchBusy, isSearchBusy, detectAvailableEncoders } = require('./render_service');
+const { renderVideo, cancelRender, getRenderProgress, renderingCount, renderingOutputs, setSearchBusy, isSearchBusy, detectAvailableEncoders, probeMediaFile } = require('./render_service');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -86,7 +86,7 @@ pcProfile.readSlowFacts().then(() => {
 const { memoryGuard } = require('./lib/memory-guard');
 // Which Gemini keys are resting (refused, or over a limit) - kept on disk across restarts.
 // Shared with the other copy of the app (installed / repo), so one doesn't re-ask keys the other found resting.
-const { KEY_REST_FILE, KEY_REST_LEGACY_FILES } = require('./lib/paths');
+const { KEY_REST_FILE, KEY_REST_LEGACY_FILES, EDGE_ROUTE_FILE, BRANDING_FILE } = require('./lib/paths');
 const keyRest = require('./lib/key-rest').createKeyRest({ file: KEY_REST_FILE, legacyFiles: KEY_REST_LEGACY_FILES });
 process.on('exit', () => keyRest.save());
 const { createTtsWorker } = require('./lib/tts-worker');
@@ -1498,7 +1498,8 @@ const ttsWorker = createTtsWorker({
     spawnWorker: () => {
         if (!PYTHON_CMD) throw new Error('No Python');
         const child = spawn(PYTHON_CMD, [getPythonScriptPath('tts_generator.py'), '--serve', '--concurrency', String(TTS_LINES_AT_ONCE)], {
-            env: { ...PYTHON_ENV, DR_FFMPEG_PATH: getFFmpegBinary() }, // FFmpeg trims each clip's silence
+            // FFmpeg trims each clip's silence; the route file says which Microsoft server last worked.
+            env: { ...PYTHON_ENV, DR_FFMPEG_PATH: getFFmpegBinary(), DR_EDGE_ROUTE_FILE: EDGE_ROUTE_FILE },
             windowsHide: true,
         });
         trackProcess(child);
@@ -1506,6 +1507,7 @@ const ttsWorker = createTtsWorker({
     },
     // Same notes as logTtsTrimNotes, capped over the worker's life instead of per process.
     onLog: (line) => {
+        if (line.startsWith('[Edge-TTS]')) return console.log(line); // moved to Microsoft's other voice server
         if (!line.startsWith('[TTS trim]')) return;
         if (++ttsTrimNotesShown <= 50) console.warn(line);
         else if (ttsTrimNotesShown === 51) console.warn('[TTS trim] ...more clips kept their original padding (not logged)');
@@ -1630,7 +1632,7 @@ app.post('/api/generate-audio', (req, res) => {
 
         child = spawn(PYTHON_CMD, buildTtsArgv({
             script: pyScript, text, voice, rate: prosody.rate, pitch: prosody.pitch, volume: prosody.volume, output: outFile
-        }), { env: { ...PYTHON_ENV, DR_FFMPEG_PATH: getFFmpegBinary() } }); // FFmpeg trims each clip's silence
+        }), { env: { ...PYTHON_ENV, DR_FFMPEG_PATH: getFFmpegBinary(), DR_EDGE_ROUTE_FILE: EDGE_ROUTE_FILE } }); // as the worker's
         trackProcess(child);
 
         let output = '';
@@ -1913,6 +1915,7 @@ app.use('/api', require('./routes/render')({
     upload, renderVideo, cancelRender, getRenderProgress, renderingCount, renderingOutputs, searchBusy: isSearchBusy, audioRepair,
     maxRenders: () => pcProfile.limits().renders,
     memoryHold: () => memoryGuard.holdReason('render'),
+    branding: require('./lib/branding').createBranding({ file: BRANDING_FILE, probe: probeMediaFile }),
 }));
 // On-screen subtitle detection (the render blurs them while they show).
 const textDetect = require('./text_detect_service').createTextDetectService({

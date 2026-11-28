@@ -1314,8 +1314,14 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         videoPan,
         videoZoom = 1,
         videoScaleX = 1,
-        videoScaleY
+        videoScaleY,
+        // Intro & Outro clips joined before/after the export (lib/branding.js; the route sets
+        // these from the saved setting, never from the page). Video exports only.
+        introPath = null,
+        outroPath = null
     } = options;
+    // Notes for the page about a finished export (a clip that had to be left out).
+    const exportWarnings = [...(options._warnings || [])];
 
     // This export's own job (two exports can run at once): status, progress, its FFmpeg. The
     // page's token names it - a page that lost its request (Wi-Fi switched off or on drops it,
@@ -1574,6 +1580,22 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             args.push('-i', dialogueStemPath);
             dialogueInputIndex = nextInputIndex++;
         }
+
+        // Intro & Outro: each clip checked now (a clip that can't be read is left out, the export
+        // goes on), joined in after the main picture and mix are finished (see below).
+        const brandClips = [];
+        for (const [slot, clipPath] of [['intro', introPath], ['outro', outroPath]]) {
+            if (!clipPath) continue;
+            const info = fs.existsSync(clipPath) ? await probeMediaFile(clipPath) : null;
+            if (info && info.videoStream && info.duration > 0) {
+                brandClips.push({ slot, path: clipPath, duration: info.duration, hasAudio: info.hasAudio });
+            } else {
+                console.warn(`[Render] The ${slot} clip can't be read, exported without it: ${clipPath}`);
+                exportWarnings.push(`Exported without the ${slot}: "${path.basename(clipPath)}" could not be read.`);
+            }
+        }
+        const introClip = brandClips.find((c) => c.slot === 'intro') || null;
+        const outroClip = brandClips.find((c) => c.slot === 'outro') || null;
 
         // 3. Build Filter Graph for Audio & Video
         const filterComplex = [];
@@ -1893,6 +1915,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             } else {
                 filterComplex.push(`[${currentVideoTag}]null[final_video]`);
                 softSrtInputIndex = nextInputIndex++;
+                if (introClip) args.push('-itsoffset', introClip.duration.toFixed(3)); // the lines start after the intro
                 args.push('-i', validSrtPath);
             }
         } else {
@@ -1913,6 +1936,44 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             }
         }
 
+        // Intro & Outro joined in: each clip fitted inside the export's frame (black bars when its
+        // shape differs), at the export's frame rate, its sound at the same loudness as the dub
+        // (or silence when it has none); the main part cut to its length here instead of by -t.
+        // In this same encode, so the picture settings match all through (Dub Whole Series
+        // copy-joins its tabs, which needs that).
+        let finalAudioTag = 'clean_audio';
+        let totalDuration = effectiveVideoDuration && effectiveVideoDuration > 0 ? effectiveVideoDuration : null;
+        if (brandClips.length) {
+            const mainInfo = await probeMediaFile(videoPath);
+            const vs = mainInfo && mainInfo.videoStream;
+            const rateNum = (r) => { const [n, d] = String(r).split('/').map(Number); return d ? n / d : n; };
+            const rateOk = (r) => typeof r === 'string' && /^\d+(\/\d+)?$/.test(r) && rateNum(r) > 5 && rateNum(r) <= 121;
+            const rate = exportFrameRate(vs) || (vs && rateOk(vs.avg_frame_rate) ? vs.avg_frame_rate : vs && rateOk(vs.r_frame_rate) ? vs.r_frame_rate : '30');
+            // Unknown length (no -t either way before): the main part is not cut.
+            const mainLen = totalDuration;
+            const cut = (f) => (mainLen ? `${f}=duration=${mainLen.toFixed(3)},` : '');
+            filterComplex.push(`[${finalVideoTag}]${cut('trim')}setpts=PTS-STARTPTS[main_seg_v]`);
+            filterComplex.push(`[clean_audio]${cut('atrim')}asetpts=PTS-STARTPTS[main_seg_a]`);
+            const seg = (clip) => {
+                const idx = nextInputIndex++;
+                args.push('-i', clip.path);
+                const d = clip.duration.toFixed(3);
+                const v = `${clip.slot}_seg_v`, a = `${clip.slot}_seg_a`;
+                filterComplex.push(`[${idx}:v]scale=${canvasW}:${canvasH}:force_original_aspect_ratio=decrease,pad=${canvasW}:${canvasH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=${rate},format=yuv420p,trim=duration=${d},setpts=PTS-STARTPTS[${v}]`);
+                filterComplex.push(clip.hasAudio
+                    ? `[${idx}:a]${loudnessFilter}aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,apad,atrim=duration=${d},asetpts=PTS-STARTPTS[${a}]`
+                    : `anullsrc=r=44100:cl=stereo,atrim=duration=${d},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[${a}]`);
+                return `[${v}][${a}]`;
+            };
+            const parts = [introClip && seg(introClip), '[main_seg_v][main_seg_a]', outroClip && seg(outroClip)].filter(Boolean);
+            filterComplex.push(`${parts.join('')}concat=n=${parts.length}:v=1:a=1[branded_v][branded_a]`);
+            finalVideoTag = 'branded_v';
+            finalAudioTag = 'branded_a';
+            totalDuration = mainLen ? mainLen + brandClips.reduce((s, c) => s + c.duration, 0) : null;
+            console.log(`[Render] Intro & Outro: ${brandClips.map((c) => `${c.slot} ${path.basename(c.path)} (${c.duration.toFixed(1)} s)`).join(', ')} at ${canvasW}x${canvasH}, ${rate} fps`);
+        }
+        const progressDuration = totalDuration || videoDuration;
+
         // A long graph (one blur per on-screen subtitle box) goes in a file: Windows cuts a
         // command line off at 32K characters.
         const filterGraph = filterComplex.join(';');
@@ -1924,7 +1985,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             args.push('-filter_complex', filterGraph);
         }
         args.push('-map', `[${finalVideoTag}]`);
-        args.push('-map', '[clean_audio]');
+        args.push('-map', `[${finalAudioTag}]`);
         if (softSrtInputIndex >= 0) {
             args.push('-map', `${softSrtInputIndex}:s?`);
             args.push('-c:s', 'mov_text');
@@ -1945,8 +2006,8 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         args.push('-ac', '2');
         args.push('-channel_layout', 'stereo');
         args.push('-pix_fmt', 'yuv420p');
-        if (effectiveVideoDuration && effectiveVideoDuration > 0) {
-            args.push('-t', effectiveVideoDuration.toFixed(3));
+        if (totalDuration) {
+            args.push('-t', totalDuration.toFixed(3));
         }
         args.push(outputPath);
 
@@ -1972,10 +2033,10 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             const timeMatch = text.match(/time=(\d{2}):(\d{2}):(\d{2}\.\d{2})/);
             if (timeMatch) {
                 const currentSec = parseFloat(timeMatch[1]) * 3600 + parseFloat(timeMatch[2]) * 60 + parseFloat(timeMatch[3]);
-                const progressPct = Math.min(99, Math.max(1, Math.round((currentSec / videoDuration) * 100)));
+                const progressPct = Math.min(99, Math.max(1, Math.round((currentSec / progressDuration) * 100)));
                 const elapsedSec = (Date.now() - renderStartTime) / 1000;
                 const speed = currentSec / (elapsedSec || 0.001);
-                const etaSec = Math.max(0, Math.round((videoDuration - currentSec) / (speed || 1)));
+                const etaSec = Math.max(0, Math.round((progressDuration - currentSec) / (speed || 1)));
                 const etaStr = etaSec < 60 ? `${etaSec}s` : `${Math.floor(etaSec / 60)}m ${etaSec % 60}s`;
 
                 job.progress = progressPct;
@@ -1993,7 +2054,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                 job.status = 'done';
                 job.progress = 100;
                 job.eta = '0s';
-                if (onComplete) onComplete(outputPath);
+                if (onComplete) onComplete(outputPath, { warnings: exportWarnings });
             } else {
                 // Failed with NVIDIA decoding the video: once more with the CPU decoding it (and the
                 // same encoder - the decoder may be what broke).
@@ -2005,9 +2066,9 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                         _job: job,
                         _noHwDecode: true,
                         _outputPreexisted: outputPreexisted
-                    }, onProgress, (out) => {
+                    }, onProgress, (out, info) => {
                         _hwDecodeBroken = true;
-                        if (onComplete) onComplete(out);
+                        if (onComplete) onComplete(out, info);
                     }, onError);
                 }
                 // If a hardware encoder failed and this wasn't already a retry, and render was not cancelled,
@@ -2025,6 +2086,20 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                         _job: job,
                         encoder: 'libx264',
                         _isRetry: true,
+                        _outputPreexisted: outputPreexisted
+                    }, onProgress, onComplete, onError);
+                }
+                // Still failing with an intro/outro joined in: the dub matters more than the clip -
+                // export it once more without them, and say so.
+                if (brandClips.length && job.status !== 'cancelled') {
+                    console.warn(`[Render Auto-Fallback] FFmpeg failed (exit code ${code}) with the intro/outro joined in. Exporting without them...`);
+                    try { if (!outputPreexisted && fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch (e) { }
+                    return renderVideo({
+                        ...options,
+                        _job: job,
+                        introPath: null,
+                        outroPath: null,
+                        _warnings: [...exportWarnings, `Exported without the intro/outro: joining ${brandClips.map((c) => `"${path.basename(c.path)}"`).join(' and ')} failed. Try another copy of the clip (an MP4 works best).`],
                         _outputPreexisted: outputPreexisted
                     }, onProgress, onComplete, onError);
                 }
@@ -2124,6 +2199,7 @@ module.exports = {
     setSearchBusy,
     isSearchBusy,
     detectAvailableEncoders,
+    probeMediaFile, // lib/branding.js checks an intro/outro clip with it
     // Exposed for tests (tests/subtitle-layout.test.js).
     _buildSubtitleAss: buildSubtitleAss,
     _resolveSubtitleFace: resolveSubtitleFace,

@@ -100,6 +100,7 @@ import onnx_separator, music_remover
 import numpy
 onnx_separator.read_audio = lambda p, f="ffmpeg": numpy.zeros((2, 44100), numpy.float32)
 music_remover.ensure_model = lambda d: "model.th"
+music_remover.load_checkpoint = lambda torch, d: {}  # the checked, loaded checkpoint (tests/remove-music-env.test.js)
 stems = []
 def separate_stem(model, x, device, output_path, stem_idx):
     runs.append(device)

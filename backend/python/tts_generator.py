@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from array import array
 import edge_tts
 
@@ -337,6 +338,116 @@ def _is_busy_error(message: str) -> bool:
     return "no audio was received" in (message or "").lower()
 
 
+# Microsoft's voices answer on two servers (DAI Dubber Pro uses both too). When the one lines go
+# to refuses the connection or can't be reached, every line moves to the other and stays there,
+# and a server that failed is not gone back to for EDGE_ROUTE_HOLD_SECONDS. "No audio was
+# received" is not a server fault: that is Microsoft busy, handled by the waits above.
+# The server that last worked is kept in DR_EDGE_ROUTE_FILE (the server passes it), so the next
+# session starts there instead of being refused once more by a server Microsoft is blocking.
+EDGE_ROUTE_HOLD_SECONDS = 600
+EDGE_ROUTE_HOSTS = {"classic": "speech.platform.bing.com", "alt": "api.msedgeservices.com"}
+_EDGE_FAULT_RE = re.compile(
+    r"WSServerHandshakeError|Invalid response status|ClientConnector(DNS)?Error\b|getaddrinfo"
+    r"|Name or service not known|nodename nor servname", re.I)
+_edge_urls = {}
+# saved: the server the route file names (None: no file, so the usual one).
+_edge_route = {"name": "classic", "failed_at": {"classic": 0.0, "alt": 0.0}, "saved": None, "loaded": False}
+
+
+def _load_edge_route():
+    """Starts on the server the route file names, once. A missing, unreadable or damaged file
+    (e.g. zeroed by a crash) just means the usual server."""
+    if _edge_route["loaded"]:
+        return
+    _edge_route["loaded"] = True
+    path = os.environ.get("DR_EDGE_ROUTE_FILE", "")
+    if not path:
+        return
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            name = json.load(f).get("server")
+    except Exception:
+        return
+    if name in EDGE_ROUTE_HOSTS:
+        _edge_route["name"] = _edge_route["saved"] = name
+
+
+def _edge_route_worked(name: str):
+    """A line was voiced on server `name`: remember it for the next session when it isn't the
+    one remembered already (the usual server needs no file while none was written)."""
+    if name != _edge_route["name"] or name == (_edge_route["saved"] or "classic"):
+        return  # a line that started before everyone moved, or nothing new to remember
+    _edge_route["saved"] = name  # first, so lines finishing together write the file once
+    path = os.environ.get("DR_EDGE_ROUTE_FILE", "")
+    if not path:
+        return
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"server": name, "host": EDGE_ROUTE_HOSTS[name],
+                       "savedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, f)
+        os.replace(tmp, path)  # a reader never sees half a file
+        log_stderr(f"[Edge-TTS] Remembered {EDGE_ROUTE_HOSTS[name]} as the voice server that works; the next session starts there.")
+    except Exception as e:
+        log_stderr(f"[Edge-TTS] Could not remember the voice server that works ({e}); this session still uses {EDGE_ROUTE_HOSTS[name]}.")
+        try:
+            os.remove(tmp)
+        except Exception:
+            pass
+
+
+def _edge_comm():
+    """edge_tts's connection module, with the two server addresses noted; None if this edge_tts
+    has no server address to change (then lines always go where edge_tts sends them)."""
+    try:
+        import edge_tts.communicate as comm
+        import edge_tts.constants as consts
+    except Exception:
+        return None
+    if not isinstance(getattr(comm, "WSS_URL", None), str):
+        return None
+    if not _edge_urls:
+        token = getattr(consts, "TRUSTED_CLIENT_TOKEN", "6A5AA1D4EAFF4E9FB37E23D68491D6F4")
+        _edge_urls["classic"] = comm.WSS_URL
+        _edge_urls["alt"] = f"wss://{EDGE_ROUTE_HOSTS['alt']}/tts/cognitiveservices/websocket/v1?Ocp-Apim-Subscription-Key={token}"
+    return comm
+
+
+def _use_edge_route() -> str:
+    """Points edge_tts at the server lines go to now and returns its name. Every line shares
+    it: edge_tts reads the address when it connects."""
+    _load_edge_route()
+    name = _edge_route["name"]
+    comm = _edge_comm()
+    if comm is not None:
+        comm.WSS_URL = _edge_urls[name]
+    return name
+
+
+def _is_server_fault(error: BaseException) -> bool:
+    return bool(_EDGE_FAULT_RE.search(f"{type(error).__name__}: {error}"))
+
+
+def _edge_route_failed(name: str) -> bool:
+    """Server `name` refused a line or could not be reached. Moves every line to the other
+    server unless that one failed in the last EDGE_ROUTE_HOLD_SECONDS. True when the line's
+    next try goes to a different server than this one."""
+    if _edge_comm() is None:
+        return False
+    now = time.monotonic()
+    _edge_route["failed_at"][name] = now
+    if _edge_route["name"] != name:
+        return True  # another line moved everyone already
+    other = "alt" if name == "classic" else "classic"
+    other_failed = _edge_route["failed_at"][other]
+    if other_failed and now - other_failed < EDGE_ROUTE_HOLD_SECONDS:
+        return False
+    _edge_route["name"] = other
+    log_stderr(f"[Edge-TTS] {EDGE_ROUTE_HOSTS[name]} refused the voice request; using {EDGE_ROUTE_HOSTS[other]} from now on.")
+    return True
+
+
 async def _edge_save(communicate, output_path: str):
     """One request to Microsoft, with its own time limit."""
     await asyncio.wait_for(communicate.save(output_path), timeout=TTS_TIMEOUT_SECONDS)
@@ -366,6 +477,8 @@ async def _generate_speech_core(text: str, voice: str, rate: str, pitch: str, vo
                 except Exception:
                     pass
 
+            route = _use_edge_route()
+            moved = False
             try:
                 communicate = edge_tts.Communicate(
                     text=clean_text,
@@ -379,6 +492,8 @@ async def _generate_speech_core(text: str, voice: str, rate: str, pitch: str, vo
                 await _edge_save(communicate, output_path)
 
                 if os.path.exists(output_path) and os.path.getsize(output_path) > 0:
+                    if _edge_comm() is not None:
+                        _edge_route_worked(route)
                     # Trim before measuring, so the duration the app plans with is the voice
                     # itself. FFmpeg runs in a worker thread so batch lines keep streaming.
                     trim = await asyncio.get_running_loop().run_in_executor(None, trim_silence, output_path)
@@ -397,6 +512,8 @@ async def _generate_speech_core(text: str, voice: str, rate: str, pitch: str, vo
                 last_error = f"TTS request timed out after {TTS_TIMEOUT_SECONDS}s"
             except Exception as e:
                 last_error = str(e)
+                if _is_server_fault(e):
+                    moved = _edge_route_failed(route)
 
             # "No audio was received" is Microsoft turning lines away for a few seconds when
             # many arrive at once (2026-11-09: 228 of ~1800 series lines; the app's own retry
@@ -410,7 +527,8 @@ async def _generate_speech_core(text: str, voice: str, rate: str, pitch: str, vo
             busy = _is_busy_error(last_error)
             if attempt >= (BUSY_ATTEMPTS if busy else max_attempts):
                 break
-            await asyncio.sleep(BUSY_WAIT_SECONDS * min(attempt, 3) if busy else 0.4 * attempt)
+            if not moved:  # on the other server the line is tried again at once
+                await asyncio.sleep(BUSY_WAIT_SECONDS * min(attempt, 3) if busy else 0.4 * attempt)
 
         # Ensure no corrupt 0-byte file lingers on disk
         if os.path.exists(output_path) and os.path.getsize(output_path) == 0:
