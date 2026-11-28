@@ -34,7 +34,11 @@ const isWin = process.platform === 'win32';
 const PROFILE_DIR = path.join(ENV_DIR, 'profiles');
 const VENV_PY = path.join(ENV_DIR, 'venv', isWin ? 'Scripts\\python.exe' : 'bin/python');
 const SERVER_SCRIPT = path.join(__dirname, '..', 'python', 'gemini_web_server.py').replace('app.asar', 'app.asar.unpacked');
-// When the PC has no Python 3.10+, the app's own Python is used (backend/python_env: the embeddable
+// gemini_webapi 2.1.0 and later need Python 3.11+ (2.0.0 was the last for 3.10): a PC with only
+// Python 3.10 made a 3.10 venv and pip found no 2.1.1 for it, so Install always failed there
+// (2026-11-28). The PC's Python is used only from 3.11 on.
+const MIN_PY = [3, 11];
+// When the PC has no Python 3.11+, the app's own Python is used (backend/python_env: the embeddable
 // Python 3.11 the installer ships). It has no venv module, so the library goes into LIB_DIR with
 // pip --target, and LIB_DIR is put first on sys.path when the Router's Python runs.
 const BUNDLED_PY = path.join(__dirname, '..', 'python_env', isWin ? 'python.exe' : 'bin/python3').replace('app.asar', 'app.asar.unpacked');
@@ -661,21 +665,31 @@ class GeminiWebRouter {
         const say = (l) => { this.install.lines.push(l); if (this.install.lines.length > 200) this.install.lines.shift(); };
         try {
             fs.mkdirSync(ENV_DIR, { recursive: true });
+            const newEnough = `import sys; print(sys.version_info[:2] >= (${MIN_PY.join(', ')}))`;
+            // A venv from an older Python (an Install that failed for that reason) or whose Python
+            // is gone: the library can't go into it, so it is made again.
+            if (fs.existsSync(VENV_PY)) {
+                const v = await run(VENV_PY, ['-c', newEnough]);
+                if (v.code !== 0 || !/True/.test(v.out)) {
+                    say(`The private Python environment's Python is older than ${MIN_PY.join('.')} (gemini_webapi needs ${MIN_PY.join('.')}+): making it again.`);
+                    fs.rmSync(path.join(ENV_DIR, 'venv'), { recursive: true, force: true });
+                }
+            }
             if (!this.pyEnv()) {
-                const tries = isWin ? [['py', ['-3.12']], ['py', ['-3.11']], ['py', ['-3.10']], ['python', []]] : [['python3', []], ['python', []]];
+                const tries = isWin ? [['py', ['-3.13']], ['py', ['-3.12']], ['py', ['-3.11']], ['python', []]] : [['python3', []], ['python', []]];
                 let made = false;
                 for (const [cmd, pre] of tries) {
-                    const v = await run(cmd, [...pre, '-c', 'import sys; print(sys.version_info[:2] >= (3, 10))']);
+                    const v = await run(cmd, [...pre, '-c', newEnough]);
                     if (v.code !== 0 || !/True/.test(v.out)) continue;
                     say(`Creating a private Python environment with ${cmd} ${pre.join(' ')}`);
                     const r = await run(cmd, [...pre, '-m', 'venv', path.join(ENV_DIR, 'venv')], say);
                     if (r.code === 0) { made = true; break; }
                 }
                 if (!made) {
-                    if (!fs.existsSync(BUNDLED_PY)) throw new Error('Python 3.10 or newer was not found on this PC. Install it from python.org, then try again.');
+                    if (!fs.existsSync(BUNDLED_PY)) throw new Error(`Python ${MIN_PY.join('.')} or newer was not found on this PC. Install it from python.org, then try again.`);
                     // A half-made venv from a failed try above would be picked before LIB_DIR.
                     fs.rmSync(path.join(ENV_DIR, 'venv'), { recursive: true, force: true });
-                    say('No Python 3.10 or newer on this PC: using the Python that comes with DR Dubber.');
+                    say(`No Python ${MIN_PY.join('.')} or newer on this PC: using the Python that comes with DR Dubber.`);
                     fs.mkdirSync(LIB_DIR, { recursive: true });
                 }
             }

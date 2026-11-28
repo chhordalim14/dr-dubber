@@ -1,4 +1,4 @@
-// Gemini Web Router (backend/lib/gemini-web-router.js) on a PC without Python 3.10+: the library is
+// Gemini Web Router (backend/lib/gemini-web-router.js) on a PC without Python 3.11+ (gemini_webapi 2.1+ needs 3.11): the library is
 // installed with the app's own Python (backend/python_env, the embeddable Python the installer
 // ships, which has no venv module) into "DR Dubber Gemini Web/lib" with pip --target, and that
 // folder is put first on sys.path. A fake home folder; the tests that run Python are skipped when
@@ -110,5 +110,22 @@ describe('Gemini Web Router: pip --target leaves the old .dist-info behind', () 
 
     test('no library folder: nothing happens', () => {
         assert.doesNotThrow(() => tidyLibDir());
+    });
+});
+
+// gemini_webapi 2.1.0+ needs Python 3.11 (2.0.0 was the last for 3.10). With only Python 3.10 on the
+// PC, Install made a 3.10 venv and pip found no 2.1.1 for it, every time (2026-11-28). Measured on
+// that PC: the old 3.10 venv was made again and the app's Python 3.11 installed 2.1.1 in 15 s.
+describe('Gemini Web Router: Python 3.11 or newer', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'backend', 'lib', 'gemini-web-router.js'), 'utf8');
+    test('the PC\'s Python is used only from 3.11 on', () => {
+        assert.match(src, /const MIN_PY = \[3, 11\];/);
+        assert.match(src, /\[\['py', \['-3\.13'\]\], \['py', \['-3\.12'\]\], \['py', \['-3\.11'\]\], \['python', \[\]\]\]/);
+        assert.doesNotMatch(src, /'-3\.10'/);
+    });
+    test('a venv from an older Python is made again before installing', () => {
+        const install = src.slice(src.indexOf('async installEnv()'));
+        assert.ok(install.indexOf("run(VENV_PY, ['-c', newEnough])") < install.indexOf('if (!this.pyEnv())'));
+        assert.match(install, /fs\.rmSync\(path\.join\(ENV_DIR, 'venv'\), \{ recursive: true, force: true \}\);[\s\S]{0,40}\}\s*\}\s*if \(!this\.pyEnv\(\)\)/);
     });
 });

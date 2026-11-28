@@ -113,7 +113,9 @@ function makeClips(dir) {
 function info(f) {
     const j = JSON.parse(execFileSync(FP, ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', f]).toString());
     const v = j.streams.find((s) => s.codec_type === 'video');
-    return { duration: +(+j.format.duration).toFixed(1), size: `${v.width}x${v.height}`, fps: v.avg_frame_rate, audio: j.streams.some((s) => s.codec_type === 'audio') };
+    // r_frame_rate, not avg_frame_rate: ffprobe divides the frames by the last frame's start, so a
+    // steady 25 fps file sometimes reads 5625/224 (225 frames / 8.96 s). The frame count is checked too.
+    return { duration: +(+j.format.duration).toFixed(1), size: `${v.width}x${v.height}`, fps: v.r_frame_rate, frames: +v.nb_frames, audio: j.streams.some((s) => s.codec_type === 'audio') };
 }
 function exportWith(dir, name, extra) {
     const { renderVideo } = require('../backend/render_service');
@@ -127,7 +129,7 @@ test('an export gets the intro and outro fitted to its frame, length and frame r
     makeClips(dir);
     const r = await exportWith(dir, 'both.mp4', { introPath: path.join(dir, 'intro.mp4'), outroPath: path.join(dir, 'outro.mp4') });
     assert.deepEqual(r.warnings, []);
-    assert.deepEqual(info(r.out), { duration: 9, size: '720x1280', fps: '25/1', audio: true }, '2 s intro + 6 s + 1 s outro');
+    assert.deepEqual(info(r.out), { duration: 9, size: '720x1280', fps: '25/1', frames: 225, audio: true }, '2 s intro + 6 s + 1 s outro, every frame at 25 fps');
     const errs = spawnSync(FF, ['-v', 'error', '-i', r.out, '-f', 'null', '-'], { encoding: 'utf8' }).stderr.trim();
     assert.equal(errs, '', 'decodes cleanly');
 });
