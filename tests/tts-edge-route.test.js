@@ -1,11 +1,15 @@
-// tts_generator.py: Microsoft's voices answer on two servers (speech.platform.bing.com and
-// api.msedgeservices.com; DAI Dubber Pro uses both). When the one lines go to refuses the
-// connection or can't be reached, every line moves to the other, so a day when Microsoft blocks
-// one server doesn't stop Generate. "No audio was received" (Microsoft busy) never moves them.
+// tts_generator.py: Microsoft's voices answer on two servers (speech.platform.bing.com through
+// Microsoft's edge, api.msedgeservices.com through Akamai), each with its own limit. Measured
+// 2026-11-29, 40 Khmer lines 20 at a time, twice each: all to the usual server 7 and 5 refused,
+// all to the other 7 and 8 turned away (429), split over both 1 and 1. So lines are shared
+// between them: each goes to the server with fewer lines at it, a line one turns away is tried on
+// the other at once, and a server that refuses the connection gets no lines for 10 minutes (kept
+// for the next session). 429 is busy, not refusing.
 // Runs the app's Python with a stand-in edge_tts; skipped when python_env isn't there (git-ignored).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
@@ -15,12 +19,16 @@ const PY = roots.map((r) => path.join(r, 'backend', 'python_env', process.platfo
     .find((p) => fs.existsSync(p)) || process.env.PYTHON;
 const SCRIPT = path.join(repo, 'backend', 'python', 'tts_generator.py');
 const CLASSIC = 'wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=TOKEN';
+const ALT = 'wss://api.msedgeservices.com/tts/cognitiveservices/websocket/v1?Ocp-Apim-Subscription-Key=TOKEN';
+const skip = !PY && 'app python_env not found';
 
-// refuse(server, text) -> None to voice the line, or the error the stand-in raises. server is
-// "classic" or "alt", read from the address edge_tts would connect to, as the real one does.
-function runPy(refuse, body) {
+// refuse(server, text, n) -> None to voice the line, or the error the stand-in raises (n: tries of
+// this line so far). The stand-in reads the address as edge_tts does - f"{WSS_URL}&..." - after a
+// pause, so other lines run in between.
+function runPy(refuse, body, { routeFile = null } = {}) {
     const code = `
-import sys, types, asyncio, json, importlib.util, tempfile, os
+import sys, types, asyncio, json, importlib.util, tempfile, os, time
+${routeFile ? `os.environ["DR_EDGE_ROUTE_FILE"] = ${JSON.stringify(routeFile)}` : ''}
 fake = types.ModuleType("edge_tts")
 comm = types.ModuleType("edge_tts.communicate")
 consts = types.ModuleType("edge_tts.constants")
@@ -32,128 +40,164 @@ spec = importlib.util.spec_from_file_location("tts", ${JSON.stringify(SCRIPT)})
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 m.trim_silence = lambda p: {"duration": 1.0}
-m.BUSY_WAIT_SECONDS = 0.01
+m.BUSY_WAIT_SECONDS = 0.05
 class WSServerHandshakeError(Exception):
-    pass
-NO_AUDIO = Exception("No audio was received. Please verify that your parameters are correct.")
-HANDSHAKE = WSServerHandshakeError("403, message='Invalid response status', url='wss://...'")
-state = {"tries": []}
-def refuse(server, text):
+    def __init__(self, status):
+        super().__init__(f"{status}, message='Invalid response status', url='wss://...'")
+        self.status = status
+NO_AUDIO = lambda: Exception("No audio was received. Please verify that your parameters are correct.")
+state = {"tries": [], "now": {"classic": 0, "alt": 0}, "peak": {"classic": 0, "alt": 0}}
+def refuse(server, text, n):
     return ${refuse}
 class Communicate:
-    def __init__(self, text, **kw): self.text = text
+    def __init__(self, text, *a, **kw): self.text = text
     async def save(self, path):
-        await asyncio.sleep(0.01)
-        url = comm.WSS_URL
-        server = "alt" if "api.msedgeservices.com" in url else "classic"
-        if server == "alt":
-            assert url == "wss://api.msedgeservices.com/tts/cognitiveservices/websocket/v1?Ocp-Apim-Subscription-Key=TOKEN", url
-        else:
-            assert url == ${JSON.stringify(CLASSIC)}, url
+        await asyncio.sleep(0.02)
+        url = f"{comm.WSS_URL}&ConnectionId=x"
+        server = "alt" if url.startswith(${JSON.stringify(ALT)}) else "classic"
+        assert url.startswith(${JSON.stringify(ALT)} if server == "alt" else ${JSON.stringify(CLASSIC)}), url
+        n = sum(1 for t, _ in state["tries"] if t == self.text)
         state["tries"].append([self.text, server])
-        err = refuse(server, self.text)
-        if err:
-            raise err
-        open(path, "wb").write(b"x")
+        state["now"][server] += 1
+        state["peak"][server] = max(state["peak"][server], state["now"][server])
+        try:
+            await asyncio.sleep(0.05)
+            err = refuse(server, self.text, n)
+            if err:
+                raise err
+            open(path, "wb").write(b"x")
+        finally:
+            state["now"][server] -= 1
 fake.Communicate = Communicate
-def line(text, d):
-    return m.generate_single_item(text, "km-KH-PisethNeural", "+0%", "+0Hz", "+0%", os.path.join(d, text + ".mp3"))
+def line(text, d, sem=None):
+    return m.generate_single_item(text, "km-KH-PisethNeural", "+0%", "+0Hz", "+0%", os.path.join(d, text + ".mp3"), sem)
+def servers_of(text):
+    return [s for t, s in state["tries"] if t == text]
 ${body}
 `;
     const r = spawnSync(PY, ['-I', '-c', code], { encoding: 'utf8', timeout: 60000 });
     assert.equal(r.status, 0, r.stderr);
     return { ...JSON.parse(r.stdout.trim().split('\n').pop()), stderr: r.stderr };
 }
-
-test('when the usual server refuses, lines move to the other one and are voiced', { skip: !PY && 'app python_env not found' }, () => {
-    const out = runPy('HANDSHAKE if server == "classic" else None', `
-async def main():
-    d = tempfile.mkdtemp()
-    first = await line("a", d)
-    rest = await asyncio.gather(*(line(n, d) for n in ["b", "c", "d"]))
-    return {"ok": sum(1 for r in [first, *rest] if r.get("success")), "tries": state["tries"]}
-print(json.dumps(asyncio.run(main())))
-`);
-    assert.equal(out.ok, 4, 'every line voiced');
-    assert.deepEqual(out.tries.slice(0, 2), [['a', 'classic'], ['a', 'alt']], 'the refused line is tried again on the other server');
-    assert.deepEqual(out.tries.slice(2).sort(), [['b', 'alt'], ['c', 'alt'], ['d', 'alt']],
-        'every later line goes straight to the other server');
-    assert.match(out.stderr, /\[Edge-TTS\] speech\.platform\.bing\.com refused .*api\.msedgeservices\.com/);
-});
-
-test('when both servers refuse, the line goes back to the app without bouncing between them', { skip: !PY && 'app python_env not found' }, () => {
-    const out = runPy('HANDSHAKE', `
-async def main():
-    r = await line("a", tempfile.mkdtemp())
-    return {"success": r.get("success"), "error": r.get("error"), "tries": state["tries"]}
-print(json.dumps(asyncio.run(main())))
-`);
-    assert.equal(out.success, false);
-    assert.match(out.error, /Invalid response status/);
-    assert.deepEqual(out.tries.map((t) => t[1]), ['classic', 'alt', 'alt'], 'a server that just failed is not gone back to');
-});
-
-test('Microsoft being busy ("No audio was received") does not move lines to the other server', { skip: !PY && 'app python_env not found' }, () => {
-    const out = runPy('NO_AUDIO if len(state["tries"]) < 2 else None', `
-async def main():
-    r = await line("a", tempfile.mkdtemp())
-    return {"success": r.get("success"), "tries": state["tries"]}
-print(json.dumps(asyncio.run(main())))
-`);
-    assert.equal(out.success, true);
-    assert.deepEqual(out.tries.map((t) => t[1]), ['classic', 'classic'], 'tried again on the same server');
-    assert.doesNotMatch(out.stderr, /\[Edge-TTS\]/);
-});
-
-// The server that worked is kept in DR_EDGE_ROUTE_FILE, so the next session starts there.
-const os = require('node:os');
 function routeFile(content) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'edge-route-'));
     const file = path.join(dir, 'edge_tts_route.json');
     if (content !== undefined) fs.writeFileSync(file, content);
     return file;
 }
-const session = (file, lines) => `
-os.environ["DR_EDGE_ROUTE_FILE"] = ${JSON.stringify(file)}
+const many = (n, extra = '') => `
 async def main():
     d = tempfile.mkdtemp()
-    res = [await line(n, d) for n in ${JSON.stringify(lines)}]
-    return {"ok": sum(1 for r in res if r.get("success")), "tries": state["tries"]}
+    names = [f"l{i}" for i in range(${n})]
+    t = time.monotonic()
+    res = await asyncio.gather(*(line(x, d) for x in names))
+    ${extra}
+    return {"ok": sum(1 for r in res if r.get("success")), "seconds": time.monotonic() - t, "tries": state["tries"], "peak": state["peak"],
+            "first": {x: servers_of(x)[0] for x in names}}
 print(json.dumps(asyncio.run(main())))
 `;
 
-test('the next session starts on the server that worked last time', { skip: !PY && 'app python_env not found' }, () => {
+test('lines at the same moment are shared between the two servers', { skip }, () => {
+    const out = runPy('None', many(6));
+    assert.equal(out.ok, 6);
+    const firsts = Object.values(out.first);
+    assert.equal(firsts.filter((s) => s === 'classic').length, 3);
+    assert.equal(firsts.filter((s) => s === 'alt').length, 3);
+    assert.deepEqual(out.peak, { classic: 3, alt: 3 }, 'each line kept its own server while the others ran');
+});
+
+test('a line one server turns away ("No audio was received") is tried on the other at once', { skip }, () => {
+    const out = runPy('NO_AUDIO() if server == "classic" and n == 0 else None', `
+async def main():
+    t = time.monotonic()
+    r = await line("a", tempfile.mkdtemp())
+    return {"ok": r.get("success"), "servers": servers_of("a"), "seconds": time.monotonic() - t}
+print(json.dumps(asyncio.run(main())))
+`);
+    assert.equal(out.ok, true);
+    assert.deepEqual(out.servers, ['classic', 'alt']);
+    assert.ok(out.seconds < 0.3, `no wait before the other server (${out.seconds.toFixed(2)} s)`);
+});
+
+test('429 from the other server is busy, not refusing: it keeps getting lines', { skip }, () => {
+    const out = runPy('WSServerHandshakeError(429) if server == "alt" and text == "l1" and n == 0 else None', many(4));
+    assert.equal(out.ok, 4);
+    assert.deepEqual(out.tries.filter(([t]) => t === 'l1').map(([, s]) => s), ['alt', 'classic'], 'tried on the other server');
+    assert.ok(Object.values(out.first).includes('alt') && out.tries.filter(([, s]) => s === 'alt').length >= 2, 'alt still used');
+    assert.doesNotMatch(out.stderr, /refused the voice request/);
+});
+
+test('a server that refuses the connection (403) gets no lines; it is kept for the next session', { skip }, () => {
     const file = routeFile();
-    const first = runPy('HANDSHAKE if server == "classic" else None', session(file, ['a', 'b']));
-    assert.equal(first.ok, 2);
-    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).server, 'alt');
-    assert.match(first.stderr, /\[Edge-TTS\] Remembered api\.msedgeservices\.com/);
-    assert.equal((first.stderr.match(/Remembered/g) || []).length, 1, 'written once, not per line');
+    const refuse403 = 'WSServerHandshakeError(403) if server == "classic" else None';
+    const first = runPy(refuse403, `
+async def main():
+    d = tempfile.mkdtemp()
+    a = await line("a", d)
+    rest = await asyncio.gather(*(line(x, d) for x in ["b", "c", "d"]))
+    return {"ok": sum(1 for r in [a, *rest] if r.get("success")), "tries": state["tries"]}
+print(json.dumps(asyncio.run(main())))
+`, { routeFile: file });
+    assert.equal(first.ok, 4);
+    assert.deepEqual(first.tries.slice(0, 2), [['a', 'classic'], ['a', 'alt']]);
+    assert.deepEqual(first.tries.slice(2).map(([, s]) => s), ['alt', 'alt', 'alt'], 'every later line to the other server');
+    assert.match(first.stderr, /\[Edge-TTS\] speech\.platform\.bing\.com refused the voice request; voice lines go to api\.msedgeservices\.com for the next 10 minutes/);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).avoid, 'classic');
 
-    const next = runPy('HANDSHAKE if server == "classic" else None', session(file, ['c', 'd']));
-    assert.equal(next.ok, 2);
-    assert.deepEqual(next.tries, [['c', 'alt'], ['d', 'alt']], 'no refused try on the blocked server first');
+    const next = runPy(refuse403, many(3), { routeFile: file });
+    assert.equal(next.ok, 3);
+    assert.deepEqual(next.tries.map(([, s]) => s), ['alt', 'alt', 'alt'], 'no refused try at the start of the next session');
 });
 
-test('when the remembered server fails, lines move back and the file follows', { skip: !PY && 'app python_env not found' }, () => {
-    const file = routeFile(JSON.stringify({ server: 'alt' }));
-    const out = runPy('HANDSHAKE if server == "alt" else None', session(file, ['a', 'b']));
-    assert.equal(out.ok, 2);
-    assert.deepEqual(out.tries, [['a', 'alt'], ['a', 'classic'], ['b', 'classic']]);
-    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).server, 'classic');
+test('the route file of v1.22.0-1 ({"server": "alt"}) still keeps the refusing server away', { skip }, () => {
+    const out = runPy('None', many(2), { routeFile: routeFile(JSON.stringify({ server: 'alt' })) });
+    assert.deepEqual(out.tries.map(([, s]) => s), ['alt', 'alt']);
 });
 
-test('a damaged route file (e.g. zeroed by a crash) just means the usual server', { skip: !PY && 'app python_env not found' }, () => {
-    const file = routeFile(Buffer.alloc(64));
-    const out = runPy('None', session(file, ['a']));
-    assert.equal(out.ok, 1);
-    assert.deepEqual(out.tries, [['a', 'classic']]);
+test('after its 10 minutes, a server that works again shares the lines again and the file says so', { skip }, () => {
+    const file = routeFile(JSON.stringify({ avoid: 'classic' }));
+    const out = runPy('None', `
+m.EDGE_ROUTE_HOLD_SECONDS = 0
+${many(2).trim()}`, { routeFile: file });
+    assert.deepEqual(Object.values(out.first).sort(), ['alt', 'classic']);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).avoid, null);
+    assert.match(out.stderr, /speech\.platform\.bing\.com works again; voice lines are shared between both servers/);
 });
 
-test('nothing is written while the usual server works', { skip: !PY && 'app python_env not found' }, () => {
+test('both busy: the other server at once, then a wait before going back', { skip }, () => {
+    const out = runPy('NO_AUDIO() if n < 2 else None', `
+async def main():
+    t = time.monotonic()
+    r = await line("a", tempfile.mkdtemp())
+    return {"ok": r.get("success"), "servers": servers_of("a"), "seconds": time.monotonic() - t}
+print(json.dumps(asyncio.run(main())))
+`);
+    assert.equal(out.ok, true);
+    assert.deepEqual(out.servers, ['classic', 'alt', 'classic']);
+    assert.ok(out.seconds >= 0.1, `waited before going back (${out.seconds.toFixed(2)} s)`);
+});
+
+test('both refusing: the line goes back to the app with Microsoft\'s answer', { skip }, () => {
+    const out = runPy('WSServerHandshakeError(403)', `
+async def main():
+    r = await line("a", tempfile.mkdtemp())
+    return {"ok": r.get("success"), "error": r.get("error"), "servers": servers_of("a")}
+print(json.dumps(asyncio.run(main())))
+`);
+    assert.equal(out.ok, false);
+    assert.match(out.error, /^403, message='Invalid response status'/);
+    assert.equal(out.servers.length, 3);
+    assert.deepEqual(out.servers.slice(0, 2), ['classic', 'alt']);
+});
+
+test('a damaged route file (e.g. zeroed by a crash) means both servers', { skip }, () => {
+    const out = runPy('None', many(2), { routeFile: routeFile(Buffer.alloc(64)) });
+    assert.deepEqual(Object.values(out.first).sort(), ['alt', 'classic']);
+});
+
+test('nothing is written while neither server refuses', { skip }, () => {
     const file = routeFile();
-    const out = runPy('None', session(file, ['a', 'b']));
-    assert.equal(out.ok, 2);
+    runPy('NO_AUDIO() if server == "classic" and n == 0 else None', many(4), { routeFile: file });
     assert.equal(fs.existsSync(file), false);
 });
 
@@ -163,7 +207,7 @@ test('the server tells the generator where the route file is, in both ways it st
     assert.match(fs.readFileSync(path.join(repo, 'backend', 'lib', 'paths.js'), 'utf8'), /EDGE_ROUTE_FILE = path\.join\(SHARED_DIR, 'edge_tts_route\.json'\)/);
 });
 
-test('the app console shows when lines move to the other server', () => {
+test('the app console shows the server notes', () => {
     const server = fs.readFileSync(path.join(repo, 'backend', 'server.js'), 'utf8');
     assert.match(server, /if \(line\.startsWith\('\[Edge-TTS\]'\)\) return console\.log\(line\);/);
 });
