@@ -187,10 +187,9 @@ TTS engines cannot read raw Latin characters within Khmer audio. Transliterate a
 ---
 
 ## 11. TTS Pronunciation & Rhythm Guards (Edge-TTS & VoxCPM2)
-- For initial consonant clusters where TTS voices swallow sounds:
-  - ព្រះអង្គម្ចាស់ → ព្រះអង្គម៉ាចាស់ (prevents sounding like ព្រះអង្គចាស់)
-  - ម្នាក់ឯង → ម៉ានាក់ឯង
-  - ម្ដងទៀត → ម៉ាដងទៀត
+- Words with a leading ម្ (ម្ដង, ម្ចាស់, ម្នាក់, ម្ហូប, ម្ខាង, ម្នាង) are kept as written. The dictionary reads the ម as a bare initial with no vowel (ម្ដង /mɗɑːŋ/, ម្ចាស់ /mcah/), so never respell them ម៉ា- (ម៉ាដង is wrong).
+  - ម្តង → ម្ដង (look-alike typing with subscript ត; use the dictionary spelling)
+  - ម្ចាស់ after another syllable (ព្រះអង្គម្ចាស់, លោកម្ចាស់, ខ្ញុំម្ចាស់) gets a hidden word break (zero-width space) before it, so the voice does not swallow the ម (ព្រះអង្គចាស់). Added by the app, not by the translator.
   - សមមុខ → សម មុខ (prevents Piseth/Sreymom from reading សំម៉ាមុខ)
 - **Pauses & Rhythm:** Place a space (` `) or comma (`,`) at natural clause boundaries and breathing points so the voice does not rush.
 - End full sentences with `។`, questions with `?`, and exclamations with `!`.

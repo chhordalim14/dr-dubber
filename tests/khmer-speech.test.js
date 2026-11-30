@@ -56,23 +56,22 @@ describe('Khmer text for the voice', () => {
         for (const w of ['លំហែកាយ', 'កំហឹង', 'កំហុស', 'ស្នេហា', 'លំហា']) assert.equal(say(w), w + '។', w);
     });
 
-    test('ម្ចាស់ is said ម៉ាចាស់ (the voice\'s short ម made ព្រះអង្គម្ចាស់ sound like ព្រះអង្គចាស់)', () => {
-        assert.equal(say('សូមអភ័យទោស ព្រះអង្គម្ចាស់'), 'សូមអភ័យទោស ព្រះអង្គម៉ាចាស់។');
-        assert.equal(say('លោកម្ចាស់ ខ្ញុំម្ចាស់មកហើយ!'), 'លោកម៉ាចាស់ ខ្ញុំម៉ាចាស់មកហើយ!');
-        assert.equal(say('ម្ចាស់គ្រូ'), 'ម៉ាចាស់គ្រូ។');
-        assert.equal(say('ចាស់ហើយ'), 'ចាស់ហើយ។', 'plain ចាស់ is left alone');
+    test('a leading ម្ is read as the dictionary has it (ម្ដង /mɗɑːŋ/), never respelled ម៉ា', () => {
+        for (const w of ['ម្ចាស់គ្រូ', 'អ្នកម្នាង', 'ម្ហូបឆ្ងាញ់', 'ម្ដងទៀត', 'ម្ខាងទៀត', 'នៅម្នាក់ឯង',
+            'ម្ដាយ', 'ម្សិលមិញ', 'ម្ភៃ', 'ចាស់ហើយ']) assert.equal(say(w), w + '។', w);
+        assert.equal(say('ម្តងទៀត'), 'ម្ដងទៀត។', 'the look-alike spelling with ត takes the dictionary spelling');
+        assert.equal(say('ម្ដងៗ'), 'ម្ដងម្ដង។', 'after ៗ is expanded');
+        assert.ok(!say('ម្ដង ម្តង ម្ចាស់ ម្នាក់ ម្ហូប ម្ខាង ម្នាង').includes('ម៉ា'), 'no ម៉ា anywhere');
     });
 
-    test('other ម្ words that turn into another word without their ម are respelled too', () => {
-        assert.equal(say('អ្នកម្នាង'), 'អ្នកម៉ានាង។');
-        assert.equal(say('ម្ហូបឆ្ងាញ់'), 'ម៉ាហូបឆ្ងាញ់។');
-        assert.equal(say('ម្ដងទៀត'), 'ម៉ាដងទៀត។');
-        assert.equal(say('ម្តងទៀត'), 'ម៉ាដងទៀត។', 'the look-alike spelling with ត');
-        assert.equal(say('ម្ដងៗ'), 'ម៉ាដងម៉ាដង។', 'after ៗ is expanded');
-        assert.equal(say('ម្ខាងទៀត'), 'ម៉ាខាងទៀត។');
-        assert.equal(say('នៅម្នាក់ឯង'), 'នៅម៉ានាក់ឯង។');
-        // still understood without a full ម, and a short ម is how they are said: left alone
-        for (const w of ['ម្ដាយ', 'ម្សិលមិញ', 'ម្ភៃ', 'នាង', 'ហូប', 'ពីរនាក់']) assert.equal(say(w), w + '។', w);
+    test('ម្ចាស់ after another syllable gets a hidden word break so its ម is not swallowed', () => {
+        const ZW = '\u200b'; // zero-width space
+        assert.equal(say('សូមអភ័យទោស ព្រះអង្គម្ចាស់'), `សូមអភ័យទោស ព្រះអង្គ${ZW}ម្ចាស់។`);
+        assert.equal(say('លោកម្ចាស់ ខ្ញុំម្ចាស់មកហើយ!'), `លោក${ZW}ម្ចាស់ ខ្ញុំ${ZW}ម្ចាស់មកហើយ!`);
+        assert.equal(say('ម្ចាស់គ្រូ'), 'ម្ចាស់គ្រូ។', 'not at the start of a line');
+        assert.equal(say('គាត់ ម្ចាស់ផ្ទះ'), 'គាត់ ម្ចាស់ផ្ទះ។', 'not after a space');
+        assert.equal(say(say('ព្រះអង្គម្ចាស់')), `ព្រះអង្គ${ZW}ម្ចាស់។`, 'only one break when said twice');
+        assert.equal(say('ចាស់ហើយ'), 'ចាស់ហើយ។');
     });
 
     test('សមមុខ is split so the second ម is not read twice (it was សំម៉ាមុខ)', () => {

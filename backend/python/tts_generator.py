@@ -495,8 +495,10 @@ async def _generate_speech_core(text: str, voice: str, rate: str, pitch: str, vo
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         rate_str, pitch_str, vol_str = sanitize_prosody(rate, pitch, volume)
 
-        # Clean up zero-width and invisible control characters
-        clean_text = text.replace('\u200b', '').replace('\u200c', '').replace('\u200d', '').replace('\ufeff', '').strip()
+        # Clean up zero-width and invisible control characters, except the hidden word break
+        # (\u200b) that khmer-speech.js puts before ម្ចាស់, so the voice does not swallow its ម
+        # (ព្រះអង្គម្ចាស់ heard as ព្រះអង្គចាស់, "old").
+        clean_text = re.sub('\u200b(?!ម្ចាស់)', '', text).replace('\u200c', '').replace('\u200d', '').replace('\ufeff', '').strip()
         # Strip leading punctuation/dashes/ellipses that cause Edge TTS to delay speech onset
         clean_text = re.sub(r'^[-\u2010-\u2015\u2212\s,.;:!?។៕…·•]+', '', clean_text).strip()
         if not clean_text:
