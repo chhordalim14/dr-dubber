@@ -204,8 +204,53 @@ print(json.dumps(asyncio.run(main())))
 `);
     assert.equal(out.ok, false);
     assert.match(out.error, /^403, message='Invalid response status'/);
-    assert.equal(out.servers.length, 3);
-    assert.deepEqual(out.servers.slice(0, 2), ['classic', 'alt']);
+    // 3 rounds, each server once a round (a refusal renews its hold, so the other one's ends
+    // first): each sees the line 3 times, as the one server did in v1.21.1.
+    assert.deepEqual(out.servers, ['classic', 'alt', 'classic', 'alt', 'classic', 'alt']);
+});
+
+test('both busy: each server gets the line once a round, with the same 1/2/3/3 s waits as v1.21.1 (not 5 s)', { skip }, () => {
+    const out = runPy('NO_AUDIO()', `
+m.BUSY_WAIT_SECONDS = 1.0
+waits = []
+real_sleep = asyncio.sleep
+async def fake_sleep(s):
+    if s >= 0.5:  # the generator's waits; the stand-in's own short pauses still run
+        waits.append(s)
+        return
+    await real_sleep(s)
+m.asyncio.sleep = fake_sleep
+async def main():
+    r = await line("a", tempfile.mkdtemp())
+    return {"ok": r.get("success"), "servers": servers_of("a"), "waits": waits}
+print(json.dumps(asyncio.run(main())))
+`);
+    assert.equal(out.ok, false);
+    assert.deepEqual(out.servers, ['classic', 'alt', 'classic', 'alt', 'classic', 'alt', 'classic', 'alt', 'classic', 'alt']);
+    assert.deepEqual(out.waits, [1, 2, 3, 3]);
+});
+
+test('a server that keeps hanging gets no new lines for a while; the other one voices them', { skip }, () => {
+    const out = runPy('None', `
+m.TTS_TIMEOUT_SECONDS = 0.3
+answering_save = Communicate.save
+async def save(self, path):
+    if m._edge_line_server.get() == "alt":
+        state["tries"].append([self.text, "alt"])
+        await asyncio.sleep(5)  # alt never answers
+    return await answering_save(self, path)
+Communicate.save = save
+async def main():
+    d = tempfile.mkdtemp()
+    first = await asyncio.gather(line("a", d), line("b", d))  # one at each server; alt's hangs
+    second = await asyncio.gather(line("c", d), line("d", d))  # alt hangs again: held
+    later = await asyncio.gather(*(line(t, d) for t in ["e", "f", "g", "h"]))
+    return {"ok": sum(1 for r in first + second + later if r.get("success")),
+            "later": [s for t, s in state["tries"] if t in "efgh"]}
+print(json.dumps(asyncio.run(main())))
+`);
+    assert.equal(out.ok, 8, 'every line voiced, a hung one on the other server');
+    assert.deepEqual([...new Set(out.later)], ['classic'], 'no new lines to the hanging server');
 });
 
 test('a damaged route file (e.g. zeroed by a crash) means both servers', { skip }, () => {

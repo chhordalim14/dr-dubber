@@ -1492,8 +1492,8 @@ let ttsTrimNotesShown = 0;
 const ttsWorker = createTtsWorker({
     maxInFlight: TTS_LINES_AT_ONCE,
     // Only for a stuck generator. A line answers well before this there: Microsoft's refusals
-    // come back within seconds (5 tries, ~9 s of waits between them), and a try that hangs
-    // (30 s limit each) ends the line on the 3rd.
+    // come back within seconds (5 rounds, each server once per round, ~9 s of waits between
+    // them), and a try that hangs (30 s limit each) ends the line by the 3rd round (180 s at most).
     timeoutMs: 240000,
     spawnWorker: () => {
         if (!PYTHON_CMD) throw new Error('No Python');

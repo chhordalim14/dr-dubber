@@ -332,8 +332,11 @@ async def generate_single_item(text: str, voice: str, rate: str, pitch: str, vol
     return await _generate_speech_core(text, voice, rate, pitch, volume, output_path)
 
 TTS_TIMEOUT_SECONDS = 30
-BUSY_ATTEMPTS = 5  # tries for a line Microsoft keeps turning away ("No audio was received"): ~9 s of waits
-BUSY_WAIT_SECONDS = 1.0  # wait before the next try of a refused line: 1.0, 2.0, then 3.0 s
+# Rounds for a line Microsoft keeps turning away ("No audio was received"): ~9 s of waits. A round
+# tries the line once on each server that takes lines (one, or both - see EDGE_SERVERS), so each
+# server sees the line as often, and with the same waits, as the one server did in v1.21.1.
+BUSY_ATTEMPTS = 5
+BUSY_WAIT_SECONDS = 1.0  # wait before the next round of a refused line: 1.0, 2.0, then 3.0 s
 
 def _is_busy_error(message: str) -> bool:
     """Microsoft turning a line away for a few seconds. edge_tts up to 7.3 says "No audio was
@@ -379,6 +382,11 @@ _edge_options = None
 # EDGE_ROUTE_HOLD_SECONDS; DR_EDGE_ROUTE_FILE (the server passes it) keeps that, so the next
 # session doesn't start by asking it again.
 EDGE_ROUTE_HOLD_SECONDS = 600
+# A server that lets EDGE_SLOW_TIMEOUTS tries in a row run out of time (TTS_TIMEOUT_SECONDS, none
+# voiced in between) hangs rather than refusing: no new lines for EDGE_SLOW_HOLD_SECONDS, so lines
+# don't each lose 30 s there. Only for this session (a network stall passes); not in the route file.
+EDGE_SLOW_TIMEOUTS = 2
+EDGE_SLOW_HOLD_SECONDS = 120
 EDGE_SERVERS = ("classic", "alt")
 EDGE_ROUTE_HOSTS = {"classic": "speech.platform.bing.com", "alt": "api.msedgeservices.com"}
 _EDGE_FAULT_RE = re.compile(
@@ -387,7 +395,9 @@ _EDGE_FAULT_RE = re.compile(
 _edge_urls = {}
 # inflight: lines at each server now. blocked_until: time.monotonic() before which a server that
 # refused the connection gets no lines. avoided: the server the route file names (None: none).
-_edge = {"inflight": {"classic": 0, "alt": 0}, "blocked_until": {"classic": 0.0, "alt": 0.0}, "avoided": None, "loaded": False}
+# timeouts: tries in a row at each server that ran out of time.
+_edge = {"inflight": {"classic": 0, "alt": 0}, "blocked_until": {"classic": 0.0, "alt": 0.0}, "avoided": None, "loaded": False,
+         "timeouts": {"classic": 0, "alt": 0}}
 # The server picked for the line being said in this asyncio task (each line has its own task).
 _edge_line_server = contextvars.ContextVar("edge_line_server", default=None)
 
@@ -501,8 +511,24 @@ def _edge_server_refused(name):
         _save_avoided(name)
 
 
+def _edge_server_timed_out(name):
+    """A try at `name` ran out of time. EDGE_SLOW_TIMEOUTS in a row: no new lines for it for
+    EDGE_SLOW_HOLD_SECONDS (unless it is held longer already, e.g. for refusing)."""
+    _edge["timeouts"][name] += 1
+    if _edge["timeouts"][name] < EDGE_SLOW_TIMEOUTS:
+        return
+    _edge["timeouts"][name] = 0
+    now = time.monotonic()
+    if _edge["blocked_until"][name] > now:
+        return
+    _edge["blocked_until"][name] = now + EDGE_SLOW_HOLD_SECONDS
+    log_stderr(f"[Edge-TTS] {EDGE_ROUTE_HOSTS[name]} is not answering; voice lines go to "
+               f"{EDGE_ROUTE_HOSTS[_other_server(name)]} for the next {EDGE_SLOW_HOLD_SECONDS // 60} minutes.")
+
+
 def _edge_server_worked(name):
-    """A line was voiced on `name`: it isn't refusing (any more)."""
+    """A line was voiced on `name`: it isn't refusing or hanging (any more)."""
+    _edge["timeouts"][name] = 0
     _edge["blocked_until"][name] = 0.0
     if _edge["avoided"] == name:
         _edge["avoided"] = None
@@ -530,13 +556,14 @@ async def _generate_speech_core(text: str, voice: str, rate: str, pitch: str, vo
 
         max_attempts = 3
         last_error = ""
-        attempt = 0
+        attempt = 0  # rounds: a round tries the line once on each server that takes lines, then waits
         shared = _edge_comm() is not None  # lines shared between Microsoft's two servers
-        next_server = None
-        turned_away = set()  # servers that turned this line away since its last wait
+        next_server = None  # set: the other server takes the line in this round, at once
+        turned_away = set()  # servers that turned this line away in this round
 
         while True:
-            attempt += 1
+            if next_server is None:
+                attempt += 1
             # Clean up any partial or 0-byte file from previous failed attempt
             if os.path.exists(output_path):
                 try:
@@ -585,6 +612,8 @@ async def _generate_speech_core(text: str, voice: str, rate: str, pitch: str, vo
                     last_error = "Generated audio file is empty"
             except asyncio.TimeoutError:
                 last_error = f"TTS request timed out after {TTS_TIMEOUT_SECONDS}s"
+                if server:
+                    _edge_server_timed_out(server)
             except Exception as e:
                 last_error = str(e)
                 busy = _is_busy(e)
@@ -605,17 +634,20 @@ async def _generate_speech_core(text: str, voice: str, rate: str, pitch: str, vo
             # retried them anyway. Measured 2026-11-19 on 300 real lines each: this way, all
             # voiced, no time-outs; 13 lines went back to the app at 6 tries, 1 at 10.
             busy = busy or _is_busy_error(last_error)
-            if attempt >= (BUSY_ATTEMPTS if busy else max_attempts):
-                break
             if server:
-                # The other server takes the line at once. Back to a server that already turned
-                # it away (both busy, or the other refusing connections) only after the wait, so
-                # Microsoft gets the same pause as before instead of 5 tries in a second.
+                # The other server takes the line at once, in the same round. Back to a server
+                # that already turned it away (both busy, or the other held) only after the wait,
+                # so each server gets the same pauses as the one server did in v1.21.1. (Counting
+                # each switch as a try gave a busy line 5 s of waits instead of 9 s.)
                 turned_away.add(server)
                 next_server = _pick_edge_server(avoid=server if (busy or timed_out) else None)
                 if next_server not in turned_away:
                     continue
                 next_server = None  # picked again after the wait
+            # Worst case, both servers hanging: 3 rounds x 2 tries x 30 s = 180 s, inside the
+            # worker's 240 s (server.js); EDGE_SLOW_TIMEOUTS holds a hanging server off sooner.
+            if attempt >= (BUSY_ATTEMPTS if busy else max_attempts):
+                break
             await asyncio.sleep(BUSY_WAIT_SECONDS * min(attempt, 3) if busy else 0.4 * attempt)
             turned_away.clear()
 
