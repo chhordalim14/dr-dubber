@@ -46,11 +46,15 @@ class WSServerHandshakeError(Exception):
         super().__init__(f"{status}, message='Invalid response status', url='wss://...'")
         self.status = status
 NO_AUDIO = lambda: Exception("No audio was received. Please verify that your parameters are correct.")
+class ConnectionClosedBeforeAudio(Exception): pass
+CLOSED = lambda: ConnectionClosedBeforeAudio("The service closed the connection before sending any audio (close code 1006, received: turn.start, response). This is usually a temporary problem with the voice on the service side, or rate limiting or blocking of your IP address; try again later, or use a different voice or network. See https://github.com/rany2/edge-tts")
 state = {"tries": [], "now": {"classic": 0, "alt": 0}, "peak": {"classic": 0, "alt": 0}}
 def refuse(server, text, n):
     return ${refuse}
 class Communicate:
-    def __init__(self, text, *a, **kw): self.text = text
+    def __init__(self, text, voice=None, rate=None, pitch=None, volume=None, max_retries=2):
+        self.text = text
+        state.setdefault("max_retries", []).append(max_retries)
     async def save(self, path):
         await asyncio.sleep(0.02)
         url = f"{comm.WSS_URL}&ConnectionId=x"
@@ -117,6 +121,20 @@ print(json.dumps(asyncio.run(main())))
     assert.equal(out.ok, true);
     assert.deepEqual(out.servers, ['classic', 'alt']);
     assert.ok(out.seconds < 0.3, `no wait before the other server (${out.seconds.toFixed(2)} s)`);
+});
+
+test('edge_tts 7.4 "closed the connection before sending any audio" is busy: the other server at once, no retries of its own', { skip }, () => {
+    const out = runPy('CLOSED() if n < 3 else None', `
+async def main():
+    t = time.monotonic()
+    r = await line("a", tempfile.mkdtemp())
+    return {"ok": r.get("success"), "servers": servers_of("a"), "seconds": time.monotonic() - t, "max_retries": state["max_retries"]}
+print(json.dumps(asyncio.run(main())))
+`);
+    assert.equal(out.ok, true, 'voiced within the busy tries (5), not given up after 3');
+    assert.deepEqual(out.servers, ['classic', 'alt', 'classic', 'alt']);
+    assert.ok(out.max_retries.every((x) => x === 0), 'edge_tts asked not to retry on the same server itself');
+    assert.doesNotMatch(out.stderr, /refused the voice request/);
 });
 
 test('429 from the other server is busy, not refusing: it keeps getting lines', { skip }, () => {

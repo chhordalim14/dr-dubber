@@ -336,13 +336,37 @@ BUSY_ATTEMPTS = 5  # tries for a line Microsoft keeps turning away ("No audio wa
 BUSY_WAIT_SECONDS = 1.0  # wait before the next try of a refused line: 1.0, 2.0, then 3.0 s
 
 def _is_busy_error(message: str) -> bool:
-    return "no audio was received" in (message or "").lower()
+    """Microsoft turning a line away for a few seconds. edge_tts up to 7.3 says "No audio was
+    received"; 7.4 says "The service closed the connection before sending any audio (close code
+    1006, ...)" (ConnectionClosedBeforeAudio) for the same thing."""
+    message = (message or "").lower()
+    return "no audio was received" in message or "closed the connection before sending any audio" in message
 
 
 def _is_busy(error: BaseException) -> bool:
     """Microsoft busy, not refusing: "No audio was received" (speech.platform.bing.com), or 429
     Too Many Requests at the handshake (api.msedgeservices.com's way of saying the same)."""
-    return _is_busy_error(str(error)) or getattr(error, "status", None) == 429 or str(error).startswith("429,")
+    return (type(error).__name__ == "ConnectionClosedBeforeAudio" or _is_busy_error(str(error))
+            or getattr(error, "status", None) == 429 or str(error).startswith("429,"))
+
+
+def _edge_communicate_options():
+    """edge_tts 7.4 tries a line Microsoft turns away twice more itself, on the same server, after
+    1 s and 2 s. Here a turned-away line goes to the other server at once instead, so it is asked
+    not to (an older edge_tts has no such option)."""
+    global _edge_options
+    if _edge_options is None:
+        _edge_options = {}
+        try:
+            import inspect
+            if "max_retries" in inspect.signature(edge_tts.Communicate.__init__).parameters:
+                _edge_options = {"max_retries": 0}
+        except Exception:
+            pass
+    return _edge_options
+
+
+_edge_options = None
 
 
 # Microsoft's voices answer on two servers, through different networks (Microsoft's own edge for
@@ -532,7 +556,8 @@ async def _generate_speech_core(text: str, voice: str, rate: str, pitch: str, vo
                     voice=voice,
                     rate=rate_str,
                     pitch=pitch_str,
-                    volume=vol_str
+                    volume=vol_str,
+                    **_edge_communicate_options()
                 )
 
                 # Guard against hanging coroutine on network stall / throttling
