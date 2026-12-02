@@ -86,7 +86,7 @@ test('the built-in MDX-Net engine failing on a tab gets a retry and then pauses 
   const { isolateStep, calls } = makeStep(t, [(p) => (p === t[1]
     ? { method: 'ffmpeg_fallback', reason: MDX_CRASHED }
     : { method: 'mdx' })]);
-  await assert.rejects(isolateStep(), /Tab 2: MDX-Net could not run \(not enough free memory for this audio\).*Fix it or switch engine/);
+  await assert.rejects(isolateStep(), /Tab 2: MDX-Net could not run \(not enough free memory for this audio\).*Fix it, or pick another option in Settings ➔ Voice removal/);
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].only, [t[1]]);
 });
@@ -105,7 +105,7 @@ test('an installed engine that crashed still gets a retry and then pauses the se
   const { isolateStep, calls } = makeStep(t, [(p) => (p === t[0]
     ? { method: 'ffmpeg_fallback', reason: CRASHED }
     : { method: 'ffmpeg_fallback', reason: NOT_INSTALLED })]);
-  await assert.rejects(isolateStep(), /Tab 1: Spleeter could not run \(ImportError.*Fix it or switch engine in Settings/);
+  await assert.rejects(isolateStep(), /Tab 1: Spleeter could not run \(ImportError.*Fix it, or pick another option in Settings ➔ Voice removal/);
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].only, [t[0]]);
 });

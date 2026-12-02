@@ -618,7 +618,12 @@
   function updateOutputFolderDisplay() {
     const folder = state.outputFolder || localStorage.getItem('aiDubberAutoSaveSrtCustomPath') || 'Desktop ➔ transcribe output';
     const el = $('dai-output-folder-text');
-    if (el) el.textContent = folder;
+    if (el) {
+      // Shown from the end (the folder's own name stays in view); the mark keeps the path's
+      // first character in place in that right-to-left box.
+      el.textContent = '\u200E' + folder;
+      el.title = folder;
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -1165,7 +1170,7 @@
     await refreshRouterKeys(); // the Router's ready Gmails, as of now
     const apiKeys = getActiveApiKeys('transcribe');
     if (apiKeys.length === 0) {
-      showToast('Please add at least one Gemini API Key in Settings ➔ General, or sign in a Gmail in the Gemini Web Router.', 'error');
+      showToast('Please add at least one Gemini API Key in Settings ➔ API Keys, or sign in a Gmail in the Gemini Web Router.', 'error');
       document.getElementById('btn-open-settings')?.click();
       return;
     }
@@ -2248,7 +2253,7 @@
     // No Gemini key but CodeCraft set up (Settings → API): the server translates with CodeCraft.
     const apiKeys = getActiveApiKeys('translate').length ? getActiveApiKeys('translate') : (window.textAi?.ready() ? [''] : []);
     if (apiKeys.length === 0) {
-      showToast('Please add your Gemini API Key in Settings ➔ General.', 'error');
+      showToast('Please add your Gemini API Key in Settings ➔ API Keys.', 'error');
       document.getElementById('btn-open-settings')?.click();
       return;
     }
@@ -2404,7 +2409,7 @@
 
     const apiKeys = getActiveApiKeys().length ? getActiveApiKeys() : (window.textAi?.ready() ? [''] : []);
     if (apiKeys.length === 0) {
-      showToast('Please add your Gemini API Key in Settings ➔ General.', 'error');
+      showToast('Please add your Gemini API Key in Settings ➔ API Keys.', 'error');
       document.getElementById('btn-open-settings')?.click();
       return;
     }
@@ -2540,7 +2545,7 @@
 
     if (!container || !tableBody) return;
     container.classList.remove('hidden');
-    if (countBadge) countBadge.textContent = `${cues.length} Cues Translated`;
+    if (countBadge) countBadge.textContent = `${cues.length} line${cues.length === 1 ? '' : 's'}`;
 
     tableBody.innerHTML = cues.map((cue, idx) => {
       const startStr = formatSrtTimestamp(cue.textStart || cue.start || 0);

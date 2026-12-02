@@ -30,9 +30,9 @@ test('busy, rate limits, network and lines that failed for those reasons continu
 
 test('anything a person has to fix still waits for Continue', () => {
     for (const m of [
-        "Set the 'Generated Audio Temp Path' in Settings.",
+        "Choose a 'Temporary voice folder' in Settings ➔ Voice.",
         'Start the VoxCPM2 server first.',
-        'Tab 1, 2: MDX-Net could not run (model missing). Fix it or switch engine in Settings, then press Continue.',
+        'Tab 1, 2: MDX-Net could not run (model missing). Fix it, or pick another option in Settings ➔ Voice removal, then press Continue.',
         'Tab 3: the subtitles could not be found (no video). Fix it, or switch "Blur subtitles" off, then press Continue.',
         'The open tabs were not closed.',
         'No tab could be joined for some unknown reason'

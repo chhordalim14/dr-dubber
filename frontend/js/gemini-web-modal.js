@@ -20,96 +20,138 @@
   let menuOpen = null; // account id whose "⋯" menu is open
   let addOpen = null; // Add Gmail form shown (null: open while there is no Gmail yet)
   let settingsOpen = false;
+  let renderLater = false; // a redraw skipped while a dropdown was in use
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // Same look as Settings: a grey page, white cards, green for what is on.
   const STYLE = `
-#gemini-web-modal{--gw-ok:#10b981;--gw-warn:#f59e0b;--gw-bad:#f43f5e;--gw-busy:#8b5cf6;--gw-info:#0ea5e9}
-#gemini-web-modal .gw-panel{width:min(820px,94vw);max-height:90vh;display:flex;flex-direction:column;border:1px solid var(--border-light);border-radius:14px;background:var(--bg-panel);box-shadow:var(--float-shadow);color:var(--text-primary);font-family:var(--font-sans);overflow:hidden}
-#gemini-web-modal .gw-head{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border-color)}
-#gemini-web-modal .gw-title{font-size:16px;font-weight:700;color:var(--text-bright);line-height:1.2}
-#gemini-web-modal .gw-sub{font-size:12px;color:var(--text-secondary);margin-top:2px}
-#gemini-web-modal .gw-x{margin-left:auto;width:32px;height:32px;border-radius:8px;color:var(--text-secondary);font-size:20px;line-height:1}
-#gemini-web-modal .gw-x:hover{background:var(--bg-hover);color:var(--text-bright)}
-#gemini-web-modal .gw-body{padding:16px 20px 18px;overflow:auto}
-#gemini-web-modal .gw-sec{margin-top:18px}
-#gemini-web-modal .gw-sec:first-child{margin-top:0}
-#gemini-web-modal .gw-h{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px}
+#gemini-web-modal{--gw-ok:#16a34a;--gw-warn:#d97706;--gw-bad:#e11d48;--gw-busy:#7c3aed;--gw-info:#0284c7;--gw-page:var(--bg-base);--gw-card:color-mix(in srgb,var(--bg-panel) 94%,#fff);--gw-line:color-mix(in srgb,var(--border-color) 80%,transparent)}
+:root.light-theme #gemini-web-modal{--gw-page:color-mix(in srgb,var(--bg-base) 55%,#e6e9ef);--gw-card:#fff}
+:root:not(.light-theme) #gemini-web-modal{--gw-ok:#22c55e;--gw-warn:#f59e0b;--gw-bad:#fb7185;--gw-busy:#a78bfa;--gw-info:#38bdf8}
+#gemini-web-modal svg{width:16px;height:16px;flex-shrink:0}
+#gemini-web-modal .gw-panel{width:min(900px,94vw);max-height:92vh;display:flex;flex-direction:column;border:1px solid var(--gw-line);border-radius:20px;background:var(--gw-page);box-shadow:var(--float-shadow);color:var(--text-primary);font-family:var(--font-sans);overflow:hidden}
+#gemini-web-modal .gw-head{display:flex;align-items:center;gap:14px;padding:18px 22px;border-bottom:1px solid var(--gw-line);background:var(--gw-card)}
+#gemini-web-modal .gw-logo{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;color:#fff;background:linear-gradient(135deg,#38bdf8,#6366f1);box-shadow:0 4px 12px -4px rgb(56 189 248 / .6)}
+#gemini-web-modal .gw-logo svg{width:22px;height:22px}
+#gemini-web-modal .gw-title{font-size:17px;font-weight:700;color:var(--text-bright);line-height:1.2}
+#gemini-web-modal .gw-sub{font-size:12.5px;color:var(--text-secondary);margin-top:3px}
+#gemini-web-modal .gw-x{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;color:var(--text-secondary)}
+#gemini-web-modal .gw-x:hover{background:var(--gw-page);color:var(--text-bright)}
+#gemini-web-modal .gw-body{padding:20px 22px 22px;overflow:auto}
+#gemini-web-modal .gw-card{margin-bottom:16px;padding:18px 20px;border:1px solid var(--gw-line);border-radius:16px;background:var(--gw-card);box-shadow:0 1px 3px rgb(0 0 0 / .05)}
+#gemini-web-modal .gw-card.flush{padding-bottom:6px}
+#gemini-web-modal .gw-h{display:flex;align-items:center;gap:10px;width:100%;margin-bottom:14px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-secondary);text-align:left}
+#gemini-web-modal .gw-h > svg{width:17px;height:17px;color:#6366f1}
 #gemini-web-modal .gw-h .gw-sp{flex:1}
-#gemini-web-modal .gw-hint{font-size:12px;color:var(--text-secondary);margin-top:6px;line-height:1.45}
+#gemini-web-modal .gw-h .gw-btn{text-transform:none;letter-spacing:0}
+#gemini-web-modal .gw-count{min-width:22px;padding:1px 7px;border-radius:999px;font-size:11.5px;letter-spacing:0;text-align:center;color:var(--text-secondary);background:var(--gw-page)}
+#gemini-web-modal .gw-hint{font-size:12.5px;color:var(--text-secondary);margin-top:8px;line-height:1.5}
 #gemini-web-modal .gw-muted{color:var(--text-muted)}
-#gemini-web-modal .gw-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--border-light);color:var(--text-secondary);white-space:nowrap}
-#gemini-web-modal .gw-pill.on{color:var(--gw-ok);border-color:color-mix(in srgb,var(--gw-ok) 45%,transparent);background:color-mix(in srgb,var(--gw-ok) 10%,transparent)}
-#gemini-web-modal .gw-seg{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:4px;border:1px solid var(--border-color);border-radius:10px;background:var(--bg-base)}
-#gemini-web-modal .gw-seg button{padding:7px 8px;border-radius:7px;font-size:12.5px;font-weight:600;color:var(--text-secondary)}
-#gemini-web-modal .gw-seg button:hover{color:var(--text-bright);background:var(--bg-hover)}
-#gemini-web-modal .gw-seg button.sel{color:#fff;background:var(--accent-primary)}
+#gemini-web-modal .gw-pill{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;font-size:12.5px;font-weight:600;border:1px solid var(--gw-line);color:var(--text-secondary);background:var(--gw-page);white-space:nowrap}
+#gemini-web-modal .gw-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--text-muted)}
+#gemini-web-modal .gw-pill.on{color:var(--gw-ok);border-color:color-mix(in srgb,var(--gw-ok) 35%,transparent);background:color-mix(in srgb,var(--gw-ok) 9%,transparent)}
+#gemini-web-modal .gw-pill.on::before{background:var(--gw-ok)}
+#gemini-web-modal .gw-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#gemini-web-modal .gw-mode{display:flex;gap:12px;align-items:flex-start;padding:13px 14px;border:1px solid var(--gw-line);border-radius:12px;background:var(--gw-page);text-align:left;transition:border-color .15s,background-color .15s}
+#gemini-web-modal .gw-mode:hover{border-color:color-mix(in srgb,var(--gw-ok) 45%,var(--gw-line))}
+#gemini-web-modal .gw-mode i{flex-shrink:0;width:18px;height:18px;margin-top:1px;border-radius:50%;border:2px solid color-mix(in srgb,var(--text-muted) 60%,transparent);background:var(--gw-card)}
+#gemini-web-modal .gw-mode b{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--text-bright)}
+#gemini-web-modal .gw-mode small{display:block;margin-top:4px;font-size:12.5px;line-height:1.5;color:var(--text-secondary)}
+#gemini-web-modal .gw-mode em{font-style:normal;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;color:var(--gw-ok);border:1px solid color-mix(in srgb,var(--gw-ok) 35%,transparent);background:color-mix(in srgb,var(--gw-ok) 9%,transparent)}
+#gemini-web-modal .gw-mode.sel{border-color:var(--gw-ok);box-shadow:inset 0 0 0 1px var(--gw-ok);background:color-mix(in srgb,var(--gw-ok) 6%,var(--gw-card))}
+#gemini-web-modal .gw-mode.sel i{border:5px solid var(--gw-ok)}
 #gemini-web-modal .gw-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-#gemini-web-modal .gw-tile{border:1px solid var(--border-color);border-radius:10px;padding:10px 12px;background:var(--bg-base)}
-#gemini-web-modal .gw-tile b{display:block;font-size:20px;font-weight:700;color:var(--text-bright);line-height:1.2}
-#gemini-web-modal .gw-tile span{font-size:11.5px;color:var(--text-secondary)}
-#gemini-web-modal .gw-alert{display:flex;align-items:center;gap:10px;margin-top:8px;padding:8px 12px;border-radius:9px;font-size:12.5px;border:1px solid;line-height:1.4}
+#gemini-web-modal .gw-tile{border-radius:12px;padding:12px 14px;background:var(--gw-page)}
+#gemini-web-modal .gw-tile b{display:block;font-size:22px;font-weight:700;color:var(--text-bright);line-height:1.2}
+#gemini-web-modal .gw-tile span{font-size:12px;color:var(--text-secondary)}
+#gemini-web-modal .gw-alert{display:flex;align-items:center;gap:10px;margin-bottom:16px;padding:11px 14px;border-radius:12px;font-size:13px;border:1px solid;line-height:1.45}
 #gemini-web-modal .gw-alert .gw-sp{flex:1}
-#gemini-web-modal .gw-alert.warn{color:var(--text-primary);border-color:color-mix(in srgb,var(--gw-warn) 45%,transparent);background:color-mix(in srgb,var(--gw-warn) 9%,transparent)}
-#gemini-web-modal .gw-alert.bad{color:var(--text-primary);border-color:color-mix(in srgb,var(--gw-bad) 45%,transparent);background:color-mix(in srgb,var(--gw-bad) 9%,transparent)}
-#gemini-web-modal .gw-alert.info{color:var(--text-primary);border-color:color-mix(in srgb,var(--gw-info) 40%,transparent);background:color-mix(in srgb,var(--gw-info) 8%,transparent)}
-#gemini-web-modal .gw-alert.ok{color:var(--text-primary);border-color:color-mix(in srgb,var(--gw-ok) 40%,transparent);background:color-mix(in srgb,var(--gw-ok) 8%,transparent)}
-#gemini-web-modal .gw-list{border:1px solid var(--border-color);border-radius:10px;overflow:visible}
-#gemini-web-modal .gw-row{position:relative;display:grid;grid-template-columns:12px minmax(0,1fr) 150px 150px;align-items:center;gap:12px;padding:11px 14px}
-#gemini-web-modal .gw-row + .gw-row,#gemini-web-modal .gw-row + .gw-extra,#gemini-web-modal .gw-extra + .gw-row{border-top:1px solid var(--border-color)}
-#gemini-web-modal .gw-row.off{opacity:.55}
-#gemini-web-modal .gw-dot{width:10px;height:10px;border-radius:50%;background:var(--text-muted)}
-#gemini-web-modal .gw-dot.ready{background:var(--gw-ok)}
-#gemini-web-modal .gw-dot.busy{background:var(--gw-busy);box-shadow:0 0 0 3px color-mix(in srgb,var(--gw-busy) 25%,transparent)}
-#gemini-web-modal .gw-dot.limited{background:var(--gw-warn)}
-#gemini-web-modal .gw-dot.signed_out,#gemini-web-modal .gw-dot.error{background:var(--gw-bad)}
-#gemini-web-modal .gw-dot.starting{background:var(--gw-info)}
-#gemini-web-modal .gw-email{font-size:13.5px;font-weight:600;color:var(--text-bright);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#gemini-web-modal .gw-meta{font-size:12px;color:var(--text-secondary);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#gemini-web-modal .gw-alert.warn{color:var(--text-primary);border-color:color-mix(in srgb,var(--gw-warn) 40%,transparent);background:color-mix(in srgb,var(--gw-warn) 9%,var(--gw-card))}
+#gemini-web-modal .gw-alert.bad{color:var(--text-primary);border-color:color-mix(in srgb,var(--gw-bad) 40%,transparent);background:color-mix(in srgb,var(--gw-bad) 8%,var(--gw-card))}
+#gemini-web-modal .gw-alert.info{color:var(--text-primary);border-color:color-mix(in srgb,var(--gw-info) 35%,transparent);background:color-mix(in srgb,var(--gw-info) 8%,var(--gw-card))}
+#gemini-web-modal .gw-alert.ok{color:var(--text-primary);border-color:color-mix(in srgb,var(--gw-ok) 35%,transparent);background:color-mix(in srgb,var(--gw-ok) 8%,var(--gw-card))}
+#gemini-web-modal .gw-list{overflow:visible}
+#gemini-web-modal .gw-row{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr) 170px auto;align-items:center;gap:14px;padding:13px 0}
+#gemini-web-modal .gw-row + .gw-row,#gemini-web-modal .gw-row + .gw-extra,#gemini-web-modal .gw-extra + .gw-row{border-top:1px solid var(--gw-line)}
+#gemini-web-modal .gw-row.off{opacity:.5}
+#gemini-web-modal .gw-ava{--c:var(--text-muted);position:relative;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;font-size:14px;font-weight:700;text-transform:uppercase;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
+#gemini-web-modal .gw-ava::after{content:"";position:absolute;right:-1px;bottom:-1px;width:11px;height:11px;border-radius:50%;border:2px solid var(--gw-card);background:var(--c)}
+#gemini-web-modal .gw-ava.ready{--c:var(--gw-ok)}#gemini-web-modal .gw-ava.busy{--c:var(--gw-busy)}#gemini-web-modal .gw-ava.limited{--c:var(--gw-warn)}
+#gemini-web-modal .gw-ava.signed_out,#gemini-web-modal .gw-ava.error{--c:var(--gw-bad)}#gemini-web-modal .gw-ava.starting{--c:var(--gw-info)}
+#gemini-web-modal .gw-email{font-size:14px;font-weight:600;color:var(--text-bright);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#gemini-web-modal .gw-meta{font-size:12px;color:var(--text-muted);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #gemini-web-modal .gw-meta .st{font-weight:600}
 #gemini-web-modal .gw-meta .st.ready{color:var(--gw-ok)}#gemini-web-modal .gw-meta .st.busy{color:var(--gw-busy)}#gemini-web-modal .gw-meta .st.limited{color:var(--gw-warn)}
 #gemini-web-modal .gw-meta .st.signed_out,#gemini-web-modal .gw-meta .st.error{color:var(--gw-bad)}#gemini-web-modal .gw-meta .st.starting{color:var(--gw-info)}
-#gemini-web-modal .gw-err{font-size:11.5px;color:var(--gw-bad);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#gemini-web-modal .gw-tag{display:inline-block;padding:0 6px;border-radius:5px;font-size:10.5px;font-weight:600;border:1px solid var(--border-light);color:var(--text-secondary);vertical-align:1px}
-#gemini-web-modal .gw-tag.bad{color:var(--gw-bad);border-color:color-mix(in srgb,var(--gw-bad) 45%,transparent)}
-#gemini-web-modal .gw-credit{font-size:12px;color:var(--text-primary)}
-#gemini-web-modal .gw-bar{height:5px;border-radius:3px;background:var(--border-color);margin:4px 0 2px;overflow:hidden}
-#gemini-web-modal .gw-bar i{display:block;height:100%;border-radius:3px}
-#gemini-web-modal .gw-credit small{font-size:11px;color:var(--text-muted)}
+#gemini-web-modal .gw-err{font-size:12px;color:var(--gw-bad);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#gemini-web-modal .gw-tag{display:inline-block;padding:0 7px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--gw-line);color:var(--text-secondary);vertical-align:1px}
+#gemini-web-modal .gw-tag.bad{color:var(--gw-bad);border-color:color-mix(in srgb,var(--gw-bad) 40%,transparent)}
+#gemini-web-modal .gw-credit{font-size:12.5px;color:var(--text-primary)}
+#gemini-web-modal .gw-bar{height:6px;border-radius:99px;background:var(--gw-page);margin:5px 0 3px;overflow:hidden}
+#gemini-web-modal .gw-bar i{display:block;height:100%;border-radius:99px}
+#gemini-web-modal .gw-credit small{font-size:11.5px;color:var(--text-muted)}
 #gemini-web-modal .gw-actions{display:flex;align-items:center;gap:6px;justify-content:flex-end}
-#gemini-web-modal .gw-btn{padding:5px 11px;border-radius:7px;font-size:12px;font-weight:600;border:1px solid var(--border-light);color:var(--text-primary);background:transparent;white-space:nowrap}
-#gemini-web-modal .gw-btn:hover{background:var(--bg-hover);color:var(--text-bright)}
+#gemini-web-modal .gw-btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 13px;border-radius:9px;font-size:12.5px;font-weight:600;border:1px solid var(--gw-line);color:var(--text-bright);background:var(--gw-page);white-space:nowrap;transition:border-color .15s,filter .15s}
+#gemini-web-modal .gw-btn:hover{border-color:color-mix(in srgb,var(--text-muted) 55%,var(--gw-line))}
+#gemini-web-modal .gw-btn.pri{box-shadow:0 1px 2px rgb(0 0 0 / .15)}
 #gemini-web-modal .gw-btn:disabled{opacity:.5;cursor:default}
-#gemini-web-modal .gw-btn.pri{color:#fff;border-color:var(--accent-primary);background:var(--accent-primary)}
-#gemini-web-modal .gw-btn.pri:hover{filter:brightness(1.1)}
-#gemini-web-modal .gw-btn.icon{padding:4px 9px;font-size:15px;line-height:1;letter-spacing:1px}
-#gemini-web-modal .gw-menu{position:absolute;right:14px;top:44px;z-index:5;min-width:190px;padding:5px;border:1px solid var(--border-light);border-radius:10px;background:var(--bg-panel);box-shadow:var(--float-shadow)}
-#gemini-web-modal .gw-menu button{display:block;width:100%;text-align:left;padding:7px 10px;border-radius:7px;font-size:12.5px;color:var(--text-primary)}
-#gemini-web-modal .gw-menu button:hover{background:var(--bg-hover);color:var(--text-bright)}
+#gemini-web-modal .gw-btn.pri{color:var(--accent-ink,#fff);border-color:var(--accent-primary);background:var(--accent-primary)}
+#gemini-web-modal .gw-btn.pri:hover{filter:brightness(1.06)}
+#gemini-web-modal .gw-btn.icon{width:32px;padding:0;justify-content:center}
+#gemini-web-modal .gw-menu{position:absolute;right:0;top:50px;z-index:5;min-width:200px;padding:6px;border:1px solid var(--gw-line);border-radius:12px;background:var(--gw-card);box-shadow:var(--float-shadow)}
+#gemini-web-modal .gw-menu button{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:8px;font-size:13px;color:var(--text-primary)}
+#gemini-web-modal .gw-menu button:hover{background:var(--gw-page);color:var(--text-bright)}
 #gemini-web-modal .gw-menu button.bad{color:var(--gw-bad)}
-#gemini-web-modal .gw-menu hr{border:0;border-top:1px solid var(--border-color);margin:4px 0}
-#gemini-web-modal .gw-extra{padding:4px 14px 12px 38px}
-#gemini-web-modal .gw-box{border:1px solid var(--border-color);border-radius:10px;padding:12px 14px;background:var(--bg-base)}
+#gemini-web-modal .gw-menu hr{border:0;border-top:1px solid var(--gw-line);margin:5px 0}
+#gemini-web-modal .gw-extra{padding:0 0 14px 50px}
+#gemini-web-modal .gw-box{border:1px solid var(--gw-line);border-radius:12px;padding:14px 16px;background:var(--gw-page)}
 #gemini-web-modal .gw-box.sign{border-color:color-mix(in srgb,var(--gw-info) 40%,transparent)}
-#gemini-web-modal .gw-box.fail{border-color:color-mix(in srgb,var(--gw-bad) 45%,transparent)}
-#gemini-web-modal .gw-input,#gemini-web-modal select.gw-input{padding:7px 10px;border-radius:8px;border:1px solid var(--border-light);background:var(--bg-panel);color:var(--text-bright);font-size:13px;min-width:0}
+#gemini-web-modal .gw-box.fail{border-color:color-mix(in srgb,var(--gw-bad) 40%,transparent)}
+#gemini-web-modal .gw-input,#gemini-web-modal select.gw-input{height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--gw-line);background:var(--gw-card);color:var(--text-bright);font-size:13.5px;min-width:0}
 #gemini-web-modal .gw-input::placeholder{color:var(--text-muted)}
 #gemini-web-modal .gw-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-#gemini-web-modal .gw-form .gw-input{flex:1 1 180px}
-#gemini-web-modal .gw-msg{margin-top:10px;font-size:12.5px}
+#gemini-web-modal .gw-form .gw-input{flex:1 1 200px}
+#gemini-web-modal .gw-form .gw-btn{height:40px}
+#gemini-web-modal .gw-msg{font-size:13px}
+#gemini-web-modal .gw-msg:not(:empty){margin-top:12px}
 #gemini-web-modal .gw-msg.ok{color:var(--gw-ok)}#gemini-web-modal .gw-msg.warn{color:var(--gw-warn)}#gemini-web-modal .gw-msg.bad{color:var(--gw-bad)}#gemini-web-modal .gw-msg.info{color:var(--gw-info)}
-#gemini-web-modal .gw-toggle{display:flex;align-items:center;gap:8px;width:100%;padding:10px 0 2px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}
+#gemini-web-modal .gw-toggle{margin-bottom:0}
 #gemini-web-modal .gw-toggle:hover{color:var(--text-bright)}
-#gemini-web-modal .gw-set{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px 14px;align-items:start;margin-top:8px}
-#gemini-web-modal .gw-set > label{font-size:12.5px;color:var(--text-secondary);padding-top:7px}
-#gemini-web-modal .gw-check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-primary);cursor:pointer;margin-top:8px}
-#gemini-web-modal .gw-check input{width:15px;height:15px;accent-color:var(--accent-primary)}
-#gemini-web-modal pre.gw-log{margin-top:8px;max-height:160px;overflow:auto;border:1px solid var(--border-color);border-radius:8px;padding:8px;font-size:11px;color:var(--text-secondary);background:var(--bg-panel);white-space:pre-wrap}
-#gemini-web-modal .gw-foot{margin-top:18px;padding-top:12px;border-top:1px solid var(--border-color);font-size:11.5px;color:var(--text-muted);line-height:1.5}
+#gemini-web-modal .gw-toggle .gw-chev{transition:transform .2s;color:var(--text-muted)}
+#gemini-web-modal .gw-toggle.open{margin-bottom:6px}
+#gemini-web-modal .gw-toggle.open .gw-chev{transform:rotate(180deg)}
+#gemini-web-modal .gw-toggle .gw-muted{font-weight:500;text-transform:none;letter-spacing:0}
+#gemini-web-modal .gw-set{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px 16px;align-items:start;margin-top:10px}
+#gemini-web-modal .gw-set > label{font-size:13px;font-weight:600;color:var(--text-bright);padding-top:10px}
+#gemini-web-modal .gw-check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-primary);cursor:pointer;margin-top:10px}
+#gemini-web-modal .gw-check input{width:16px;height:16px;accent-color:var(--gw-ok)}
+#gemini-web-modal pre.gw-log{margin-top:10px;max-height:160px;overflow:auto;border:1px solid var(--gw-line);border-radius:10px;padding:10px;font-size:11px;color:var(--text-secondary);background:var(--gw-card);white-space:pre-wrap}
+#gemini-web-modal .gw-note{display:flex;gap:12px;padding:13px 16px;border-radius:14px;font-size:12.5px;line-height:1.55;color:var(--text-secondary);border:1px solid color-mix(in srgb,var(--gw-warn) 30%,transparent);background:color-mix(in srgb,var(--gw-warn) 7%,var(--gw-card))}
+#gemini-web-modal .gw-note > svg{color:var(--gw-warn);margin-top:2px}
+#gemini-web-modal .gw-note b{color:var(--text-bright);font-weight:600}
+#gemini-web-modal .gw-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:18px 0 14px;text-align:center;font-size:13px;color:var(--text-secondary)}
+#gemini-web-modal .gw-empty b{font-size:14px;color:var(--text-bright)}
 #gemini-web-modal .gw-spin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid var(--gw-info);border-top-color:transparent;animation:gwspin .8s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes gwspin{to{transform:rotate(360deg)}}
-@media (max-width:640px){#gemini-web-modal .gw-row{grid-template-columns:12px minmax(0,1fr) auto}#gemini-web-modal .gw-credit{display:none}#gemini-web-modal .gw-seg{grid-template-columns:repeat(2,1fr)}#gemini-web-modal .gw-tiles{grid-template-columns:1fr}}
+@media (max-width:700px){#gemini-web-modal .gw-row{grid-template-columns:36px minmax(0,1fr) auto}#gemini-web-modal .gw-credit{display:none}#gemini-web-modal .gw-modes,#gemini-web-modal .gw-tiles{grid-template-columns:1fr}}
 `;
+
+  // Icons drawn inline (the window is built outside lucide's pass).
+  const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const I = {
+    globe: svg('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>'),
+    route: svg('<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>'),
+    users: svg('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'),
+    chart: svg('<path d="M3 3v18h18"/><path d="M7 16l4-6 4 3 5-7"/>'),
+    sliders: svg('<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>'),
+    alert: svg('<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>'),
+    chev: svg('<path d="m6 9 6 6 6-6"/>'),
+    plus: svg('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+    x: svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
+    more: svg('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>'),
+    download: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>')
+  };
 
   // <select> of proxies: auto, none, the Router's own list, or typed in.
   function proxySelect(id, current, isAuto = false) {
@@ -150,11 +192,11 @@
 
   // The five ways the Router can work, from the settings it keeps.
   const MODES = [
-    { key: 'off', label: 'Off', set: { useForDubbing: false, routerFirst: false, gmailOnly: false, taskSplit: false }, hint: 'Transcribe and translate use only your Gemini API keys from Settings.' },
-    { key: 'split', label: 'Smart Split', set: { useForDubbing: true, routerFirst: true, gmailOnly: false, taskSplit: true }, hint: 'Recommended: API keys transcribe audio with exact timestamps; Gmails translate & refactor to save API quota. Both act as auto-failover backups for each other.' },
-    { key: 'shared', label: 'Share with API keys', set: { useForDubbing: true, routerFirst: false, gmailOnly: false, taskSplit: false }, hint: 'Gmails and API keys share the work.' },
-    { key: 'first', label: 'Gmails first', set: { useForDubbing: true, routerFirst: true, gmailOnly: false, taskSplit: false }, hint: 'Gmails do the work; API keys step in only when every Gmail is busy, out of credits or signed out. Saves API quota.' },
-    { key: 'only', label: 'Gmails only', set: { useForDubbing: true, routerFirst: true, gmailOnly: true, taskSplit: false }, hint: 'No API keys while any Gmail works: a job waits for a free Gmail. API keys are used only if no Gmail can sign in.' }
+    { key: 'split', label: 'Smart Split', best: true, set: { useForDubbing: true, routerFirst: true, gmailOnly: false, taskSplit: true }, hint: 'API keys write the subtitles with exact times; Gmails translate and rewrite, to save API quota. Each backs up the other.' },
+    { key: 'first', label: 'Gmails first', set: { useForDubbing: true, routerFirst: true, gmailOnly: false, taskSplit: false }, hint: 'Gmails do the work. API keys help only when every Gmail is busy, out of credits or signed out.' },
+    { key: 'shared', label: 'Share the work', set: { useForDubbing: true, routerFirst: false, gmailOnly: false, taskSplit: false }, hint: 'Gmails and API keys take turns.' },
+    { key: 'only', label: 'Gmails only', set: { useForDubbing: true, routerFirst: true, gmailOnly: true, taskSplit: false }, hint: 'Only Gmails while one of them works: a job waits for a free Gmail. API keys are used only if no Gmail can sign in.' },
+    { key: 'off', label: 'Off', set: { useForDubbing: false, routerFirst: false, gmailOnly: false, taskSplit: false }, hint: 'Only your API keys are used.' }
   ];
   function modeOf(s) {
     if (!s || !s.useForDubbing) return 'off';
@@ -203,9 +245,9 @@
     const sameIp = a.ip && a.enabled ? (data.accounts || []).filter((b) => b.id !== a.id && b.enabled && b.ip === a.ip).map((b) => b.email) : [];
     const meta = [
       `<span class="st ${esc(st)}">${esc(label)}</span>`,
-      a.served ? `${a.served} done` : '',
-      a.lastMs ? `last ${Math.round(a.lastMs / 1000)} s` : '',
-      `${esc(via)}${a.ip ? ` ${esc(a.ip)}` : ''}`
+      a.served ? `<span>${a.served} done</span>` : '',
+      a.lastMs ? `<span>last ${Math.round(a.lastMs / 1000)} s</span>` : '',
+      `<span>${esc(via)}${a.ip ? ` ${esc(a.ip)}` : ''}</span>`
     ].filter(Boolean).join(' · ');
     const shared = sameIp.length ? ` <span class="gw-tag bad" title="Same address as ${esc(sameIp.join(', '))}: Google can tie them together.">shared address</span>` : '';
     // The state already says "Out of credits"; the error line is for sign-in problems and errors.
@@ -227,11 +269,11 @@
         <div class="gw-hint">Google then sees this Gmail only from the proxy's address. Signing in again uses it too.</div>
       </div></div>` : '';
     return `<div class="gw-row ${a.enabled ? '' : 'off'}">
-      <span class="gw-dot ${esc(st)}" title="${esc(label)}"></span>
+      <span class="gw-ava ${esc(st)}" title="${esc(label)}">${esc((a.email || '?').charAt(0))}</span>
       <div style="min-width:0"><div class="gw-email" title="${esc(a.email)}">${esc(a.email)}</div>
         <div class="gw-meta">${meta}${shared}</div>${err}</div>
       ${credits(a)}
-      <div class="gw-actions">${primary}<button data-act="menu" data-id="${esc(a.id)}" class="gw-btn icon" title="More">⋯</button></div>
+      <div class="gw-actions">${primary}<button data-act="menu" data-id="${esc(a.id)}" class="gw-btn icon" title="More">${I.more}</button></div>
       ${menu}
     </div>${editing}${signInBlock(a)}`;
   }
@@ -252,13 +294,14 @@
     const skips = SKIPS.filter(([k]) => h[k]).map(([k, l]) => `${l} ${h[k]}`).join(' · ');
     const t = u.total || {};
     const tAnswers = (t.gmail || 0) + (t.api || 0);
-    return `<div class="gw-sec">
+    return `<div class="gw-card">
+      <div class="gw-h">${I.chart}<span>Last hour</span></div>
       <div class="gw-tiles">
         <div class="gw-tile"><b>${ready} <span style="font-size:13px;font-weight:600;color:var(--text-muted)">of ${enabled.length}</span></b><span>Gmails ready</span></div>
         <div class="gw-tile"><b>${total ? left.toLocaleString() : '–'}</b><span>${total ? `credits left of ${total.toLocaleString()}` : 'credits left'}</span></div>
         <div class="gw-tile" title="Answers in the last hour from Gmails vs API keys. Low means work goes to your API keys."><b style="${pct == null ? '' : `color:${pctColor}`}">${pct == null ? '–' : `${pct}%`}</b><span>${answers ? `on Gmails, last hour (${h.gmail || 0} Gmail · ${h.api || 0} API)` : 'on Gmails, last hour'}</span></div>
       </div>
-      ${skips || tAnswers ? `<div class="gw-hint">${skips ? `Gmails passed over: ${esc(skips)}. ` : ''}${tAnswers ? `Since ${esc(new Date(u.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}: ${Math.round(((t.gmail || 0) / tAnswers) * 100)}% on Gmails (${t.gmail || 0} Gmail · ${t.api || 0} API).` : ''}</div>` : ''}
+      ${skips || tAnswers ? `<div class="gw-hint">${skips ? `<span>Gmails passed over: ${esc(skips)}.</span> ` : ''}${tAnswers ? `<span>Since ${esc(new Date(u.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}: ${Math.round(((t.gmail || 0) / tAnswers) * 100)}% on Gmails (${t.gmail || 0} Gmail · ${t.api || 0} API).</span>` : ''}</div>` : ''}
     </div>`;
   }
 
@@ -280,13 +323,13 @@
   }
 
   function addForm() {
-    return `<div class="gw-box" style="margin-top:10px">
+    return `<div class="gw-box" style="margin-bottom:12px">
       <div class="gw-form">
         <input id="gw-email" type="email" autocomplete="off" placeholder="name@gmail.com" class="gw-input" />
         <input id="gw-pass" type="password" autocomplete="new-password" placeholder="Password" class="gw-input" />
-        <button id="gw-add" class="gw-btn pri" style="padding:7px 16px">Add</button>
+        <button id="gw-add" class="gw-btn pri" style="padding:0 18px">Add</button>
       </div>
-      <div class="gw-set" style="grid-template-columns:110px minmax(0,1fr)"><label>Address</label><div>${proxySelect('new', null)}</div></div>
+      <div class="gw-set" style="grid-template-columns:80px minmax(0,1fr)"><label>Address</label><div>${proxySelect('new', null)}</div></div>
       <div class="gw-hint">DR Dubber signs in once in a hidden Chrome window. The password is only typed into Google's page; it is not saved.</div>
     </div>`;
   }
@@ -339,6 +382,11 @@
 
   function render() {
     if (!el || !data) return;
+    // The window redraws every 2 seconds; redrawing a dropdown that is in use closes it under
+    // the mouse (Model, Thinking, a Gmail's address). Wait until it is left or an option picked.
+    const using = document.activeElement;
+    if (using && using.tagName === 'SELECT' && el.contains(using)) { renderLater = true; return; }
+    renderLater = false;
     const body = el.querySelector('#gw-body');
     const pill = el.querySelector('#gw-pill');
     const active = document.activeElement;
@@ -349,8 +397,9 @@
       const ins = data.install || {};
       pill.className = 'gw-pill';
       pill.textContent = 'Not installed';
-      body.innerHTML = `<div class="gw-box">
-          <div style="font-size:13.5px;color:var(--text-bright);font-weight:600">Install the Router's Python part</div>
+      body.innerHTML = `<div class="gw-card">
+          <div class="gw-h">${I.download}<span>Set up</span></div>
+          <div style="font-size:14px;color:var(--text-bright);font-weight:600">Install the Router's Python part</div>
           <div class="gw-hint">It is the <code>gemini_webapi</code> library (about 20 MB) and installs into <code>DR Dubber Gemini Web</code> in your user folder. It uses Python 3.11 or newer if this PC has it, otherwise the Python that comes with DR Dubber.</div>
           <div style="margin-top:12px"><button id="gw-install" class="gw-btn pri" ${ins.running ? 'disabled' : ''}>${ins.running ? '<span class="gw-spin" style="border-color:#fff;border-top-color:transparent"></span>Installing…' : 'Install'}</button></div>
           ${ins.lines && ins.lines.length ? `<pre class="gw-log">${esc(ins.lines.slice(-30).join('\n'))}</pre>` : ''}
@@ -367,25 +416,24 @@
     pill.textContent = useDubbing ? `On · ${ready} of ${accs.filter((a) => a.enabled).length} ready` : 'Off';
     const showAdd = addOpen == null ? !accs.length : addOpen;
     body.innerHTML = `
-      <div class="gw-sec">
-        <div class="gw-h">Use Gmails for transcribe &amp; translate</div>
-        <div class="gw-seg">${MODES.map((m) => `<button data-mode="${m.key}" class="${m.key === mode ? 'sel' : ''}">${esc(m.label)}</button>`).join('')}</div>
-        <div class="gw-hint">${esc(MODES.find((m) => m.key === mode).hint)}</div>
+      <div class="gw-card">
+        <div class="gw-h">${I.route}<span>How to use the Gmails</span></div>
+        <div class="gw-modes">${MODES.map((m) => `<button type="button" data-mode="${m.key}" class="gw-mode${m.key === mode ? ' sel' : ''}"><i></i><span><b>${esc(m.label)}${m.best ? ' <em>Recommended</em>' : ''}</b><small>${esc(m.hint)}</small></span></button>`).join('')}</div>
         ${msg}
       </div>
       ${useDubbing && accs.length ? summary(accs) : ''}
       ${alerts(useDubbing)}
-      <div class="gw-sec">
-        <div class="gw-h">Gmail accounts <span class="gw-muted" style="font-weight:600">${accs.length || ''}</span><span class="gw-sp"></span>
-          <button id="gw-add-toggle" class="gw-btn" style="text-transform:none;letter-spacing:0">${showAdd && accs.length ? 'Close' : '+ Add Gmail'}</button></div>
+      <div class="gw-card flush">
+        <div class="gw-h">${I.users}<span>Gmail accounts</span>${accs.length ? `<b class="gw-count">${accs.length}</b>` : ''}<span class="gw-sp"></span>
+          <button id="gw-add-toggle" class="gw-btn${accs.length ? '' : ' pri'}">${showAdd && accs.length ? `${I.x}Close` : `${I.plus}Add Gmail`}</button></div>
         ${showAdd ? addForm() : ''}
-        ${accs.length ? `<div class="gw-list" style="${showAdd ? 'margin-top:10px' : ''}">${accs.map(row).join('')}</div>` : (showAdd ? '' : '<div class="gw-box gw-muted" style="text-align:center;font-size:13px">No Gmail yet.</div>')}
+        ${accs.length ? `<div class="gw-list">${accs.map(row).join('')}</div>` : (showAdd ? '' : '<div class="gw-empty"><b>No Gmail yet</b>Add a spare Gmail to start.</div>')}
       </div>
-      <div class="gw-sec" style="margin-top:12px">
-        <button id="gw-settings-toggle" class="gw-toggle">${settingsOpen ? '▾' : '▸'} Settings<span class="gw-muted" style="font-weight:500;text-transform:none;letter-spacing:0">· model, addresses, library</span></button>
+      <div class="gw-card">
+        <button id="gw-settings-toggle" class="gw-h gw-toggle${settingsOpen ? ' open' : ''}">${I.sliders}<span>More settings</span><span class="gw-muted">Model, addresses, library</span><span class="gw-sp"></span><span class="gw-chev">${I.chev}</span></button>
         ${settings(accs)}
       </div>
-      <div class="gw-foot">Uses gemini.google.com the way a person does, with free accounts (about 600 credits each; a 3-minute clip costs about 6). Google's terms do not allow this: use spare Gmails only, they can be banned.</div>`;
+      <div class="gw-note">${I.alert}<div><b>Use spare Gmails only.</b> The Router uses gemini.google.com the way a person does, with free accounts (about 600 credits each; a 3-minute clip costs about 6). Google's terms do not allow this, so a Gmail can be banned.</div></div>`;
     // keep what the user was typing
     if (keep.email && body.querySelector('#gw-email')) body.querySelector('#gw-email').value = keep.email;
     if (keep.pass && body.querySelector('#gw-pass')) body.querySelector('#gw-pass').value = keep.pass;
@@ -577,16 +625,20 @@
     el.className = 'fixed inset-0 z-[9999] flex items-center justify-center bg-black/70';
     el.innerHTML = `<div class="gw-panel">
       <div class="gw-head">
+        <span class="gw-logo">${I.globe}</span>
         <div><div class="gw-title">Gemini Web Router</div>
-          <div class="gw-sub">Spare Gmail accounts on gemini.google.com instead of API keys.</div></div>
+          <div class="gw-sub">Spare Gmail accounts on gemini.google.com, used instead of or next to your API keys.</div></div>
         <span id="gw-pill" class="gw-pill" style="margin-left:auto">…</span>
-        <button id="gw-close" class="gw-x" style="margin-left:4px" title="Close">×</button>
+        <button id="gw-close" class="gw-x" title="Close">${I.x}</button>
       </div>
-      <div id="gw-body" class="gw-body"><div class="gw-muted" style="font-size:13px">Loading…</div></div>
+      <div id="gw-body" class="gw-body"><div class="gw-card gw-muted" style="font-size:13px"><span class="gw-spin"></span>Loading the Gmails… (the first time can take a few seconds)</div></div>
     </div>`;
     el.addEventListener('click', (e) => { if (e.target === el) close(); else onClick(e); });
     el.addEventListener('input', onInput);
     el.addEventListener('change', onInput);
+    // An option picked: leave the dropdown, so the redraw it held back can run.
+    el.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') e.target.blur(); });
+    el.addEventListener('focusout', (e) => { if (renderLater && e.target.tagName === 'SELECT') setTimeout(render, 0); });
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { if (menuOpen) { menuOpen = null; render(); } else close(); }
       if (e.key === 'Enter' && e.target.dataset && e.target.dataset.code) el.querySelector(`[data-act="code"][data-id="${CSS.escape(e.target.dataset.code)}"]`)?.click();
@@ -609,6 +661,7 @@
     clearInterval(timer);
     timer = null;
     menuOpen = null;
+    document.dispatchEvent(new CustomEvent('gemini-web-closed')); // Settings › API Keys shows the new state
   }
 
   window.openGeminiWebModal = open;

@@ -3577,7 +3577,7 @@
             <span id="text-transcribe-all">All Tabs</span>
             <i data-lucide="chevron-down" class="w-3 h-3 text-emerald-400/70 shrink-0"></i>
           `;
-        btnAll.title = "Run on every open tab: Transcribe, Fix Missing, Translate";
+        btnAll.title = "AI on every open tab: Transcribe, Fix Missing, Translate";
       }
       _lucideCreateIcons({ root: btnAll });
     };
@@ -3903,7 +3903,7 @@
       if (engineMode === "whisper" && !reuseExistingWhisperSrt) {
         const whisperFolder = (localStorage.getItem("aiDubberWhisperFolder") || "").trim();
         if (!whisperFolder) {
-          showToast("Please set your Whisper folder path in Settings first.", "error");
+          showToast("Please choose your Whisper folder in Settings ➔ Subtitles & AI first.", "error");
           document.getElementById("btn-open-settings")?.click();
           abortStart();
           return { success: false, error: "Missing Whisper folder" };
@@ -4175,7 +4175,6 @@
               if (typeof updateGenerateAllButtonState === "function") updateGenerateAllButtonState();
               if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
               success = true;
-              Stats.inc(Stats.keys.lines, finalSubs.length);
               maybeAutoSaveSubtitles(targetProject, finalSubs);
               window.queueAutoTitleIdeas?.(targetProject);
               break;
@@ -4328,7 +4327,6 @@
               if (typeof updateGenerateAllButtonState === "function") updateGenerateAllButtonState();
               if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
               success = true;
-              Stats.inc(Stats.keys.lines, formattedSubs.length);
               maybeAutoSaveSubtitles(targetProject, formattedSubs);
               window.queueAutoTitleIdeas?.(targetProject);
               break;
@@ -4573,7 +4571,7 @@
       const apiKeys = getGeminiKeys();
       // With CodeCraft, lines are re-translated without a Gemini key (only the audio check needs one).
       if (!apiKeys.length && !window.textAi?.ready()) {
-        showToast("Please enter your Gemini API Key in Settings ➔ General.", "error");
+        showToast("Please enter your Gemini API Key in Settings ➔ API Keys.", "error");
         return;
       }
       setFixMissingBusy(true, "Checking…");
@@ -4645,7 +4643,7 @@
       }
       const apiKeys = getGeminiKeys();
       if (!apiKeys.length && !window.textAi?.ready()) {
-        showToast("Please enter your Gemini API Key in Settings ➔ General.", "error");
+        showToast("Please enter your Gemini API Key in Settings ➔ API Keys.", "error");
         return null;
       }
 
@@ -4759,7 +4757,7 @@
       }
       const apiKeys = getGeminiKeys();
       if (!apiKeys.length && !window.textAi?.ready()) {
-        showToast("Please enter your Gemini API Key in Settings ➔ General.", "error");
+        showToast("Please enter your Gemini API Key in Settings ➔ API Keys.", "error");
         return;
       }
 
@@ -5144,7 +5142,7 @@
       if (engineMode === "whisper") {
         const whisperFolder = (localStorage.getItem("aiDubberWhisperFolder") || "").trim();
         if (!whisperFolder) {
-          showToast("Please set your Whisper folder path in Settings first.", "error");
+          showToast("Please choose your Whisper folder in Settings ➔ Subtitles & AI first.", "error");
           document.getElementById("btn-open-settings")?.click();
           return;
         }
@@ -5554,57 +5552,11 @@
       });
     }
 
-    // --- USAGE STATISTICS ---
-    const Stats = {
-      keys: {
-        videos: "daiStat_videos",
-        minutes: "daiStat_minutes",
-        lines: "daiStat_lines",
-        replacements: "daiStat_replacements",
-      },
-      get: (k) => parseFloat(localStorage.getItem(k) || "0"),
-      inc: (k, by = 1) => localStorage.setItem(k, (Stats.get(k) + by).toFixed(2)),
-      render: () => {
-        const fmt = (n) => (n % 1 === 0 ? n : parseFloat(n).toFixed(1));
-        const v = document.getElementById("stat-videos");
-        const m = document.getElementById("stat-minutes");
-        const l = document.getElementById("stat-lines");
-        const r = document.getElementById("stat-replacements");
-        const animCount = (el, target) => {
-          if (!el) return;
-          const start = parseFloat(el.textContent) || 0;
-          const diff = target - start;
-          if (diff === 0) return;
-          const steps = 20;
-          let i = 0;
-          const iv = setInterval(() => {
-            i++;
-            el.textContent = fmt(start + diff * (i / steps));
-            if (i >= steps) {
-              el.textContent = fmt(target);
-              clearInterval(iv);
-            }
-          }, 20);
-        };
-        animCount(v, Stats.get(Stats.keys.videos));
-        animCount(m, Stats.get(Stats.keys.minutes));
-        animCount(l, Stats.get(Stats.keys.lines));
-        animCount(r, Stats.get(Stats.keys.replacements));
-      },
-    };
-
-    // Render stats when settings opens
-    btnOpenSettings.addEventListener("click", () => {
-      setTimeout(Stats.render, 100);
-    });
-
-    // Reset button
-    document.getElementById("btn-reset-stats")?.addEventListener("click", async () => {
-      const ok = await customConfirm("Reset all usage statistics?", "Reset Stats", "Yes, Reset");
-      if (!ok) return;
-      Object.values(Stats.keys).forEach((k) => localStorage.removeItem(k));
-      Stats.render();
-    });
+    // Settings › Statistics was removed: its counters were wrong (minutes counted on opening a
+    // video, lines counted again on transcribing). Its saved numbers go once.
+    try {
+      ["daiStat_videos", "daiStat_minutes", "daiStat_lines", "daiStat_replacements"].forEach((k) => localStorage.removeItem(k));
+    } catch (e) {}
 
     // --- MASTER CHECKBOX LOGIC (SELECT ALL) ---
     const masterCheckbox = document.getElementById("master-checkbox");
@@ -8312,7 +8264,7 @@
       updateConcurrentFill(val);
       if (concurrentDisplay) {
         concurrentDisplay.style.transform = "scale(1.15)";
-        concurrentDisplay.textContent = `${val} Threads`;
+        concurrentDisplay.textContent = `${val} at once`;
         clearTimeout(concurrentSlider._resetTimer);
         concurrentSlider._resetTimer = setTimeout(() => {
           concurrentDisplay.style.transform = "scale(1)";
@@ -8388,6 +8340,20 @@
       radio.addEventListener("change", (e) => localStorage.setItem("aiDubberUseGPU", e.target.value === "gpu"));
     });
 
+    // The open height of a collapsed options box (Whisper, Spleeter, Demucs).
+    // Settings drops the box's padding while it is collapsed (shell.css), so
+    // it is measured as it will look open, padding and border included.
+    function openHeight(box) {
+      const was = box.style.maxHeight;
+      box.style.transition = "none";
+      box.style.maxHeight = "none";
+      const height = box.scrollHeight + (box.offsetHeight - box.clientHeight);
+      box.style.maxHeight = was;
+      void box.offsetHeight; // apply the collapsed height again before the transition returns
+      box.style.transition = "";
+      return height + "px";
+    }
+
     // Vocal engine toggle
     document.querySelectorAll('input[name="vocal-engine"]').forEach((radio) => {
       radio.addEventListener("change", (e) => {
@@ -8395,7 +8361,7 @@
         const demucsOptions = document.getElementById("demucs-options");
         if (demucsOptions) {
           if (e.target.value === "demucs" || removeMusicOn()) {
-            demucsOptions.style.maxHeight = demucsOptions.scrollHeight + "px";
+            demucsOptions.style.maxHeight = openHeight(demucsOptions);
             demucsOptions.style.opacity = "1";
             demucsOptions.style.pointerEvents = "auto";
           } else {
@@ -8407,7 +8373,7 @@
         const spleeterOptions = document.getElementById("spleeter-options");
         if (spleeterOptions) {
           if (e.target.value === "spleeter") {
-            spleeterOptions.style.maxHeight = spleeterOptions.scrollHeight + "px";
+            spleeterOptions.style.maxHeight = openHeight(spleeterOptions);
             spleeterOptions.style.opacity = "1";
             spleeterOptions.style.pointerEvents = "auto";
           } else {
@@ -8426,7 +8392,7 @@
         const whisperOptions = document.getElementById("whisper-options");
         if (whisperOptions) {
           if (e.target.value === "whisper") {
-            whisperOptions.style.maxHeight = whisperOptions.scrollHeight + "px";
+            whisperOptions.style.maxHeight = openHeight(whisperOptions);
             whisperOptions.style.opacity = "1";
             whisperOptions.style.pointerEvents = "auto";
           } else {
@@ -8825,7 +8791,7 @@
 
       if (concurrentInput && concurrentDisplay) {
         concurrentInput.value = savedConcurrentLimit;
-        concurrentDisplay.textContent = `${savedConcurrentLimit} Threads`;
+        concurrentDisplay.textContent = `${savedConcurrentLimit} at once`;
         updateConcurrentFill(parseInt(savedConcurrentLimit));
       }
 
@@ -8858,7 +8824,7 @@
         });
 
         // Update multi-select text specifically
-        const multiSelectRow = Array.from(document.querySelectorAll("#settings-shortcuts span.text-\\[var\\(--text-secondary\\)\\]")).find((span) => (window.I18N ? window.I18N.sourceText(span) : span.textContent).trim() === "Multi-Select");
+        const multiSelectRow = Array.from(document.querySelectorAll("#settings-shortcuts span.text-\\[var\\(--text-secondary\\)\\]")).find((span) => (window.I18N ? window.I18N.sourceText(span) : span.textContent).trim() === "Select several");
 
         if (multiSelectRow && multiSelectRow.nextElementSibling) {
           multiSelectRow.nextElementSibling.textContent = `${modifierKeyText} + Click`;
@@ -8867,7 +8833,7 @@
         // --- MAC ONLY: Update Hardware Acceleration hint to reflect MPS instability ---
         const gpuHint = document.querySelector('input[name="gpu-setting"]')?.closest(".flex.flex-col.gap-2")?.querySelector("p");
         if (gpuHint) {
-          gpuHint.innerHTML = `On Mac, <strong class="text-[var(--text-secondary)]">CPU is recommended</strong> — Apple Silicon is fast enough and GPU (MPS) mode can crash on longer videos.`;
+          gpuHint.innerHTML = `On a Mac, <strong class="text-[var(--text-secondary)]">choose CPU</strong>: it is fast enough, and GPU mode can crash on long videos.`;
         }
       }
 
@@ -9091,7 +9057,7 @@
         const demucsBox = document.getElementById("demucs-options");
         if (demucsBox) {
           const show = removeMusicToggle.checked || vocalEngineSetting() === "demucs";
-          demucsBox.style.maxHeight = show ? demucsBox.scrollHeight + "px" : "0";
+          demucsBox.style.maxHeight = show ? openHeight(demucsBox) : "0";
           demucsBox.style.opacity = show ? "1" : "0";
           demucsBox.style.pointerEvents = show ? "auto" : "none";
         }
@@ -9140,7 +9106,7 @@
       window.KhmerSpeech?.setAutoPronunciations(st.enabled ? st.fixes : []);
       if (!autoPronToggle) return;
       autoPronToggle.checked = !!st.enabled;
-      autoPronStatus.textContent = !st.available ? "Needs the VoxCPM2 install (Settings > VoxCPM2 AI)."
+      autoPronStatus.textContent = !st.available ? "Needs VoxCPM2 installed (Settings ➔ VoxCPM2)."
         : !st.enabled ? "Off."
           : `${st.busy ? "Checking now. " : ""}${st.linesChecked} lines checked, ${st.fixes.length} word${st.fixes.length === 1 ? "" : "s"} fixed.${st.error ? ` Paused: ${st.error}` : ""}`;
       autoPronList.replaceChildren(...st.fixes.map((f) => {
@@ -9307,7 +9273,7 @@
       } catch (e) { }
 
       if (!activeKey && !window.textAi?.ready()) {
-        showToast("Please enter a Gemini API Key in Settings ➔ General first.", "error");
+        showToast("Please enter a Gemini API Key in Settings ➔ API Keys first.", "error");
         if (typeof openSettingsModal === "function") openSettingsModal();
         return;
       }
@@ -10034,7 +10000,7 @@
           const isValidUrl = serverUrl && /^https?:\/\/.+/.test(serverUrl);
 
           if (!pyPath) {
-            showToast("Please paste or browse your local VoxCPM2 path in Settings first.", "warning");
+            showToast("Please choose your VoxCPM2 folder in Settings ➔ VoxCPM2 first.", "warning");
             btn.disabled = false;
             return;
           }
@@ -10634,15 +10600,16 @@
 
     // Init VoxCMP2 when settings modal opens
     const _origOpenSettings = window.openSettingsModal;
-    // Opens Settings, switches to the General tab, scrolls to the given
-    // field, and pulses a red highlight so the user knows exactly what to fix.
+    // Opens Settings on the page that holds the field, scrolls to it, and
+    // pulses a red highlight so the user knows exactly what to fix.
     function highlightSettingsField(fieldId) {
       document.getElementById("btn-open-settings").click();
 
       setTimeout(() => {
-        const generalTabBtn = document.querySelector('.settings-tab-btn[data-target="settings-general"]');
-        if (generalTabBtn && !generalTabBtn.classList.contains("active-tab")) {
-          generalTabBtn.click();
+        const pane = document.getElementById(fieldId)?.closest(".settings-content-pane");
+        const tabBtn = pane && document.querySelector(`.settings-tab-btn[data-target="${pane.id}"]`);
+        if (tabBtn && !tabBtn.classList.contains("active-tab")) {
+          tabBtn.click();
         }
 
         setTimeout(() => {
@@ -10782,25 +10749,33 @@
 
     const renderApiKeys = () => {
       const list = document.getElementById("api-keys-list");
+      const count = document.getElementById("api-keys-count");
+      if (count) count.textContent = apiKeys.length ? String(apiKeys.length) : "";
+      const keysWay = document.getElementById("api-way-keys");
+      if (keysWay) {
+        keysWay.textContent = apiKeys.length ? `${apiKeys.length} key${apiKeys.length === 1 ? "" : "s"}` : "No keys yet";
+        keysWay.classList.toggle("is-on", apiKeys.length > 0);
+      }
       if (apiKeys.length === 0) {
-        list.innerHTML = `<p class="text-xs text-[var(--text-muted)] italic border border-dashed border-[var(--border-light)] p-3 rounded-lg text-center">No API Keys added. Transcription will not work.</p>`;
+        list.innerHTML = `<div class="api-empty"><i data-lucide="key-round"></i><b>No keys yet</b><span>Transcribe and Translate need at least one Gemini key. Paste one above.</span></div>`;
+        _lucideCreateIcons();
         window.daiStudio?.updateApiStatusDisplay?.();
         return;
       }
+      // One row per key: its number, the key with the middle hidden, its status
+      // (dai-transcribe-studio.js fills [data-dai-keystatus] and adds model chips under it).
       list.innerHTML = apiKeys
         .map(
           (key, i) => `
-            <div class="api-key-row flex justify-between items-center bg-[var(--bg-base)] border border-[var(--border-light)] p-2.5 rounded-lg transition-colors duration-300">
-                <div class="flex items-center gap-3 min-w-0">
-                    <span class="text-xs font-mono text-[var(--text-secondary)] bg-[var(--bg-panel)] px-2 py-1 rounded border border-[var(--border-color)]">Key ${i + 1}</span>
-                    <div class="flex flex-col min-w-0">
-                        <span class="text-sm font-mono text-[var(--text-primary)]">${escHtml(key.substring(0, 8))}...${escHtml(key.substring(key.length - 4))}</span>
-                        <span data-dai-keystatus="${i}" class="text-[10px] text-[var(--text-muted)] flex items-center gap-1 min-w-0">Checking quota…</span>
-                    </div>
+            <div class="api-key-row">
+                <span class="api-key-row__num">${i + 1}</span>
+                <div class="api-key-row__main">
+                    <span class="api-key-row__key" data-i18n-skip>${escHtml(key.substring(0, 8))}••••${escHtml(key.substring(key.length - 4))}</span>
+                    <span data-dai-keystatus="${i}" class="text-[10px] text-[var(--text-muted)] flex items-center gap-1 min-w-0">Checking quota…</span>
                 </div>
-                <div class="flex items-center gap-1">
-                    <button data-copy-index="${i}" title="Copy" class="btn-copy-apikey text-[var(--text-secondary)] hover:text-[var(--accent-primary)] transition-colors p-1"><i data-lucide="copy" class="w-4 h-4"></i></button>
-                    <button data-remove-index="${i}" title="Delete" class="btn-remove-apikey text-[var(--text-secondary)] hover:text-red-500 transition-colors p-1"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                <div class="api-key-row__actions">
+                    <button type="button" data-copy-index="${i}" title="Copy" class="btn-copy-apikey"><i data-lucide="copy"></i></button>
+                    <button type="button" data-remove-index="${i}" title="Delete" class="btn-remove-apikey"><i data-lucide="trash-2"></i></button>
                 </div>
             </div>
           `,
@@ -11071,120 +11046,138 @@
       syncAccentInk(activeTheme.accentPrimary);
     };
 
+    // Plain names for the theme's colours (Settings › Theme › Colors).
+    const THEME_COLOR_NAMES = {
+      bgBase: "Page background",
+      bgPanel: "Panel background",
+      bgHover: "Hover background",
+      borderColor: "Borders",
+      borderLight: "Soft borders",
+      textBright: "Title text",
+      textPrimary: "Main text",
+      textSecondary: "Second text",
+      textMuted: "Faint text",
+      accentPrimary: "Accent color",
+      accentText: "Accent text",
+    };
+
+    // The theme as it is now in a mode: its defaults with the saved changes on top.
+    const themeFor = (mode) => {
+      const stored = JSON.parse(localStorage.getItem("aiDubberThemes") || '{"dark":{}, "light":{}}');
+      return { ...defaultThemes[mode], ...(stored[mode] || {}) };
+    };
+
+    // A small drawing of the app in a theme's colours: top bar, side rail, a panel with
+    // two lines of text and an accent button.
+    const themeMini = (t) =>
+      `<span class="theme-mini__win" style="--mp:${escHtml(t.bgBase)};--mc:${escHtml(t.bgPanel)};--mh:${escHtml(t.bgHover)};--ml:${escHtml(t.borderColor)};--mt:${escHtml(t.textBright)};--mm:${escHtml(t.textMuted)};--ma:${escHtml(t.accentPrimary)}">
+        <i class="theme-mini__bar"></i><i class="theme-mini__rail"></i>
+        <i class="theme-mini__panel"><b></b><b></b><em></em></i>
+      </span>`;
+
+    // Which ready-made theme the saved colours are (none when a colour was changed by hand).
+    const sameColor = (x, y) => String(x || "").toLowerCase() === String(y || "").toLowerCase();
+    const presetInUse = (mode) => {
+      const t = themeFor(mode);
+      return Object.keys(presetThemes).find((name) => {
+        const p = presetThemes[name][mode];
+        return p && Object.keys(p).every((k) => sameColor(p[k], t[k]));
+      }) || null;
+    };
+
+    // The colours one by one, grouped, each a big swatch that opens the colour picker.
+    const THEME_COLOR_GROUPS = [
+      ["Backgrounds", ["bgBase", "bgPanel", "bgHover"]],
+      ["Borders", ["borderColor", "borderLight"]],
+      ["Text", ["textBright", "textPrimary", "textSecondary", "textMuted"]],
+      ["Accent", ["accentPrimary", "accentText"]],
+    ];
+
     const renderThemePickers = () => {
       const grid = document.getElementById("theme-grid");
-      const mode = getActiveMode();
-      const storedThemes = JSON.parse(localStorage.getItem("aiDubberThemes") || '{"dark":{}, "light":{}}');
-      const activeTheme = {
-        ...defaultThemes[mode],
-        ...(storedThemes[mode] || {}),
-      };
+      if (!grid) return;
+      const activeTheme = themeFor(getActiveMode());
+      grid.innerHTML = THEME_COLOR_GROUPS.map(
+        ([group, keys]) => `
+          <div class="theme-colors__group">
+            <p class="theme-colors__title">${group}</p>
+            <div class="theme-colors__row">
+              ${keys
+                .filter((key) => key in activeTheme)
+                .map(
+                  (key) => `
+                <label class="theme-swatch">
+                  <span class="theme-swatch__chip" style="background:${escHtml(activeTheme[key])}">
+                    <input type="color" value="${escHtml(activeTheme[key])}" data-key="${key}" class="theme-color-input" />
+                  </span>
+                  <span class="theme-swatch__text"><b>${THEME_COLOR_NAMES[key] || key}</b><small data-i18n-skip>${escHtml(activeTheme[key])}</small></span>
+                </label>`,
+                )
+                .join("")}
+            </div>
+          </div>`,
+      ).join("");
 
-      grid.innerHTML = Object.keys(defaultThemes[mode])
-        .map((key) => {
-          const currentColor = activeTheme[key];
-          return `
-                <div class="flex flex-col gap-1">
-                    <label class="text-[10px] font-medium text-[var(--text-secondary)] tracking-wider uppercase">${key.replace(/([A-Z])/g, " $1")}</label>
-                    <div class="flex items-center gap-2 bg-[var(--bg-base)] border border-[var(--border-light)] rounded p-1.5 focus-within:border-[var(--accent-primary)] transition-colors">
-                        <input type="color" value="${escHtml(currentColor)}" data-key="${key}" class="theme-color-input w-6 h-6 cursor-pointer rounded bg-transparent border-0 shrink-0" />
-                        <span class="text-[11px] font-mono text-[var(--text-muted)] uppercase">${escHtml(currentColor)}</span>
-                    </div>
-                </div>
-              `;
-        })
-        .join("");
-
-      // Attach listeners to every picker
-      document.querySelectorAll(".theme-color-input").forEach((input) => {
+      grid.querySelectorAll(".theme-color-input").forEach((input) => {
         input.addEventListener("input", (e) => {
           const val = e.target.value;
           const key = e.target.getAttribute("data-key");
           const mode = getActiveMode();
 
-          // 1. Live Update UI
+          // 1. Live update the app and the swatch
           document.documentElement.style.setProperty(toCssVar(key), val);
           if (key === "accentPrimary") syncAccentInk(val);
-          e.target.nextElementSibling.textContent = val;
+          e.target.parentElement.style.background = val;
+          const hex = e.target.closest(".theme-swatch")?.querySelector("small");
+          if (hex) hex.textContent = val;
 
-          // 2. Save to LocalStorage
+          // 2. Save
           let themes = JSON.parse(localStorage.getItem("aiDubberThemes") || '{"dark":{}, "light":{}}');
           if (!themes[mode]) themes[mode] = {};
           themes[mode][key] = val;
           localStorage.setItem("aiDubberThemes", JSON.stringify(themes));
         });
+        // Done picking: the cards above show whether this is still a ready-made theme
+        input.addEventListener("change", () => renderPresetThemes());
       });
     };
 
-    // ── Preset Theme Dropdown ─────────────────────────────────────────────────
-    let presetDropdownOpen = false;
-    let activePresetName = null;
-
-    const closePresetDropdown = () => {
-      presetDropdownOpen = false;
-      const panel = document.getElementById("preset-theme-list");
-      const chevron = document.getElementById("preset-chevron");
-      if (panel) panel.style.gridTemplateRows = "0fr";
-      if (chevron) chevron.style.transform = "rotate(0deg)";
-    };
-
-    const openPresetDropdown = () => {
-      presetDropdownOpen = true;
-      const panel = document.getElementById("preset-theme-list");
-      const chevron = document.getElementById("preset-chevron");
-      if (panel) panel.style.gridTemplateRows = "1fr";
-      if (chevron) chevron.style.transform = "rotate(180deg)";
-    };
-
+    // Ready-made themes: one card each, drawn in its own colours; the one in use is ticked.
     const renderPresetThemes = () => {
-      const inner = document.getElementById("preset-theme-inner");
-      if (!inner) return;
+      const grid = document.getElementById("preset-theme-grid");
+      if (!grid) return;
       const mode = getActiveMode();
+      const inUse = presetInUse(mode);
 
-      inner.innerHTML = Object.entries(presetThemes)
+      grid.innerHTML = Object.entries(presetThemes)
+        .filter(([, variants]) => variants[mode])
         .map(([name, variants]) => {
-          const p = variants[mode];
-          const isActive = name === activePresetName;
+          const on = name === inUse;
           return `
-      <button data-preset="${name}"
-        class="preset-theme-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all duration-150 text-xs font-medium text-left
-               ${isActive ? "bg-[var(--accent-primary)] text-[var(--accent-ink)]" : "hover:bg-[var(--bg-hover)] text-[var(--text-primary)] hover:text-[var(--text-bright)]"}">
-        <span class="flex gap-0.5 shrink-0">
-          <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.bgBase}"></span>
-          <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.bgPanel}"></span>
-          <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.accentPrimary}"></span>
-        </span>
-        <span class="flex-1">${name}</span>
-        ${isActive ? `<i data-lucide="check" class="w-3.5 h-3.5 shrink-0"></i>` : ""}
-      </button>`;
+            <button type="button" data-preset="${escHtml(name)}" class="theme-card${on ? " is-active" : ""}" aria-pressed="${on}">
+              <span class="theme-mini">${themeMini(variants[mode])}</span>
+              <span class="theme-card__name">${escHtml(name)}</span>
+              ${on ? '<span class="theme-card__check"><i data-lucide="check"></i></span>' : ""}
+            </button>`;
         })
         .join("");
+      _lucideCreateIcons({ root: grid });
 
-      _lucideCreateIcons({ root: inner });
+      // Light / dark tiles: each drawn in the theme that mode uses
+      document.querySelectorAll("#settings-theme [data-mini]").forEach((el) => {
+        el.innerHTML = themeMini(themeFor(el.dataset.mini));
+      });
+      document.querySelectorAll("#settings-theme [data-mode-pick]").forEach((btn) => {
+        const on = btn.dataset.modePick === mode;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
 
-      // Update trigger button label & swatches
-      const triggerLabel = document.getElementById("preset-trigger-label");
-      const triggerSwatches = document.getElementById("preset-trigger-swatches");
-      if (activePresetName && presetThemes[activePresetName]) {
-        const p = presetThemes[activePresetName][mode];
-        triggerLabel.textContent = activePresetName;
-        triggerSwatches.innerHTML = `
-      <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.bgBase}"></span>
-      <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.bgPanel}"></span>
-      <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.accentPrimary}"></span>`;
-      } else {
-        triggerLabel.textContent = "Select a preset…";
-        triggerSwatches.innerHTML = "";
-      }
-
-      // Wire up click handlers
-      inner.querySelectorAll(".preset-theme-btn").forEach((btn) => {
+      grid.querySelectorAll(".theme-card").forEach((btn) => {
         btn.addEventListener("click", () => {
           const name = btn.getAttribute("data-preset");
           const mode = getActiveMode();
           const preset = presetThemes[name][mode];
-
-          activePresetName = name;
 
           Object.entries(preset).forEach(([key, val]) => {
             document.documentElement.style.setProperty(toCssVar(key), val);
@@ -11195,7 +11188,6 @@
           themes[mode] = { ...preset };
           localStorage.setItem("aiDubberThemes", JSON.stringify(themes));
 
-          closePresetDropdown();
           renderThemePickers();
           renderPresetThemes();
           showToast(`Applied "${name}" theme`, "success");
@@ -11203,20 +11195,12 @@
       });
     };
 
-    // Toggle dropdown on trigger click
-    document.getElementById("preset-theme-trigger").addEventListener("click", (e) => {
-      e.stopPropagation();
-      presetDropdownOpen ? closePresetDropdown() : openPresetDropdown();
+    // Light / dark tiles press the header's own switch, so the mode changes in one place.
+    document.querySelectorAll("#settings-theme [data-mode-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.dataset.modePick !== getActiveMode()) document.querySelector(`[data-theme-opt="${btn.dataset.modePick}"]`)?.click();
+      });
     });
-
-    // Close when clicking outside
-    document.addEventListener(
-      "click",
-      (e) => {
-        if (!e.target.closest("#preset-theme-dropdown-wrap")) closePresetDropdown();
-      },
-      true,
-    );
 
     // Handle Reset Button
     document.getElementById("btn-reset-theme").addEventListener("click", async () => {
@@ -11226,7 +11210,6 @@
         localStorage.removeItem("aiDubberThemes");
         applyStoredTheme();
         renderThemePickers();
-        activePresetName = null;
         renderPresetThemes();
         showToast("Theme colors reset to defaults", "success");
       }
@@ -12397,7 +12380,6 @@
         }
         renderSubtitles();
 
-        Stats.inc(Stats.keys.replacements);
         runSearch();
       });
 
@@ -12480,7 +12462,6 @@
         renderSubtitles();
         const deletedMsg = toDelete.length ? `, ${toDelete.length} removed (empty)` : "";
         showToast(`Replaced in ${count} subtitle${count !== 1 ? "s" : ""}${deletedMsg}.`, "success");
-        if (count > 0) Stats.inc(Stats.keys.replacements);
         runSearch();
       });
 
@@ -13088,7 +13069,6 @@
         renderProjectTabs();
         if (typeof updateGenerateAllButtonState === "function") updateGenerateAllButtonState();
         if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
-        Stats.inc(Stats.keys.lines, formattedSubs.length);
         maybeAutoSaveSubtitles(ref, formattedSubs);
         window.queueAutoTitleIdeas?.(ref);
         return true;
@@ -16925,6 +16905,14 @@
       const dirOf = (p) => p.replace(/[\\/][^\\/]*$/, "");
       const pathJoin = (dir, name) => (dir.includes("\\") ? `${dir}\\${name}` : `${dir}/${name}`);
       const baseOf = (p) => p.split(/[\\/]/).pop().replace(/\.[^.]+$/, "");
+      // The folder card: the series' folder name big, its path under it. The path is shown
+      // right-to-left so a long one keeps its end; the mark keeps its first "/" at the start.
+      const showFolder = (folder) => {
+        $("ds-folder").textContent = folder ? `\u200E${folder}` : "No folder selected";
+        $("ds-folder").title = folder;
+        $("ds-folder-name").textContent = folder.split(/[\\/]/).filter(Boolean).pop() || "Episodes folder";
+        $("ds-drop").classList.toggle("has-folder", !!folder);
+      };
       const epLabel = (f) => (f.episode !== null && f.episode !== undefined ? `EP${f.episode}` : f.name);
       const clampNum = (v, lo, hi, dflt) => Math.min(hi, Math.max(lo, Math.round(parseFloat(v) || dflt)));
       const joinMinutes = () => clampNum($("ds-join-minutes").value, 5, 180, 50);
@@ -17261,6 +17249,18 @@
         }
       };
       // A status pill: tone run / info / ok / warn / bad / wait / idle.
+      // The note beside the footer buttons: a bold head and the rest. Redrawn only when it
+      // changes (render runs every second while a part is dubbed).
+      let footNoteShown = "";
+      const setFootNote = (head, rest) => {
+        const sig = `${head}\n${rest}`;
+        if (sig === footNoteShown) return;
+        footNoteShown = sig;
+        const el = $("ds-foot-note");
+        el.replaceChildren();
+        if (head) el.appendChild(Object.assign(document.createElement("b"), { textContent: head }));
+        if (rest) el.appendChild(Object.assign(document.createElement("span"), { textContent: rest }));
+      };
       const pill = (tone, text, tip = "") => `<span class="ds-pill ds-pill--${tone}"${tip ? ` title="${esc(tip)}"` : ""}>${esc(text)}</span>`;
 
       // The finished part's export, under its steps (hands-free only: otherwise the user exports).
@@ -17380,10 +17380,7 @@
         $("ds-keep-full-row")?.classList.toggle("hidden", !handsFree() || !mergeWanted() || mergeScope() !== "series");
         // Episodes as tabs make no working files; the rest have joined parts and split tabs.
         $("ds-clean-row").classList.toggle("hidden", !handsFree() || episodeTabsShown());
-        const folder = plan?.folder || scan?.folder || "";
-        $("ds-folder").textContent = folder || "No folder selected";
-        $("ds-folder").title = folder;
-        $("ds-drop").classList.toggle("has-folder", !!folder);
+        showFolder(plan?.folder || scan?.folder || "");
         const show = !!(plan || scan);
         $("ds-intro").classList.toggle("is-hidden", show);
         $("ds-summary").classList.toggle("hidden", !show);
@@ -17534,12 +17531,16 @@
           btnStart.disabled = false;
           btnStart.textContent = "Stop";
           btnNext.classList.add("hidden");
+          setFootNote(u >= 0 ? `Dubbing part ${u + 1} of ${plan.parts.length}` : "", "You can close this window while it works");
         } else if (!plan) {
           btnStart.classList.remove("hidden");
-          btnStart.textContent = !parts.length ? "Start"
-            : ready ? `Start: dub part 1 of ${parts.length} (already ${scan.joinedParts ? "joined" : "merged"})`
-            : episodeTabsWanted() ? `Start: dub part 1 of ${parts.length} (${parts[0].episodes} episodes, one tab each)`
-            : `Start: join ${parts.length} part${parts.length === 1 ? "" : "s"} and dub part 1`;
+          // A short button; what it will do is in the note beside it.
+          btnStart.textContent = parts.length ? "Start dubbing" : "Start";
+          if (!parts.length) setFootNote("", scan ? "" : "Choose a folder to begin");
+          else setFootNote(`Part 1 of ${parts.length}`,
+            ready ? (scan.joinedParts ? "Parts already joined" : "Videos already merged")
+            : episodeTabsWanted() ? `${parts[0].episodes} episodes, one tab each`
+            : `Joins ${parts.length} part${parts.length === 1 ? "" : "s"} first`);
           btnStart.disabled = !parts.length;
           btnNext.classList.add("hidden");
         } else if (joining.length) {
@@ -17547,10 +17548,12 @@
           btnStart.classList.remove("hidden");
           btnStart.disabled = false;
           btnStart.textContent = "Stop joining";
+          setFootNote("", "");
           btnNext.classList.remove("hidden");
           btnNext.textContent = exportPending() ? `Export part ${exportPendingPart()} again` : u >= 0 ? `Continue part ${u + 1}` : `Next part: ${(nextIdx >= 0 ? nextIdx : joining[0]) + 1} of ${plan.parts.length}`;
         } else {
           btnStart.classList.add("hidden");
+          setFootNote("", "");
           const label = exportPending() ? `Export part ${exportPendingPart()} again` : u >= 0 ? `Continue part ${u + 1}` : nextIdx >= 0 ? `Next part: ${nextIdx + 1} of ${plan.parts.length}` : joining.length ? `Next part: ${joining[0] + 1} of ${plan.parts.length}` : toJoin.length ? "Continue joining"
             : mergesToRetry().length || wholeToRetry() ? "Join into one video again" : "";
           btnNext.textContent = label;
@@ -17582,12 +17585,12 @@
           }
         }
         if (handsFree() && (!exportPath || !exportPath.trim())) {
-          showToast("Hands-free exports each part: set the 'Save Path' in Settings first.", "error");
+          showToast("Hands-free exports each part: choose a 'Video save folder' in Settings ➔ Export first.", "error");
           document.getElementById("btn-open-settings")?.click();
           return false;
         }
         if (wanted("generate") && (!tempAudioPath || !tempAudioPath.trim())) {
-          showToast("Please set the 'Generated Audio Temp Path' in Settings first.", "error");
+          showToast("Please choose a 'Temporary voice folder' in Settings ➔ Voice first.", "error");
           document.getElementById("btn-open-settings")?.click();
           return false;
         }
@@ -18148,7 +18151,7 @@
           checkStop();
           if (g && g.ok === false && g.reason === "no-subtitles") return g;
           if (!g || g.ok === false) {
-            throw new Error(g?.reason === "settings" ? "Set the 'Generated Audio Temp Path' in Settings." : g?.reason === "vox-server" ? "Start the VoxCPM2 server first." : "Generate voices did not start.");
+            throw new Error(g?.reason === "settings" ? "Choose a 'Temporary voice folder' in Settings ➔ Voice." : g?.reason === "vox-server" ? "Start the VoxCPM2 server first." : "Generate voices did not start.");
           }
           if (g.stopped) throw stoppedError();
           return g;
@@ -18329,7 +18332,7 @@
               byReason.set(r, [...(byReason.get(r) || []), p]);
             });
           const lines = [...byReason].map(([r, tabs]) => `Tab ${tabNumbers(tabs)}: ${r}.`);
-          throw new Error(`${lines.join(" ")} Fix it or switch engine in Settings, then press Continue.`);
+          throw new Error(`${lines.join(" ")} Fix it, or pick another option in Settings ➔ Voice removal, then press Continue.`);
         }
         let note = `${b.total} of ${b.total} tabs`;
         if (retried) note += ` · ${retried} tab(s) needed a second try`;
@@ -19154,8 +19157,7 @@
         localStorage.setItem("lastPath:joinEpisodes", folder);
         scan = null;
         render();
-        $("ds-folder").textContent = folder;
-        $("ds-drop").classList.add("has-folder");
+        showFolder(folder);
         $("ds-intro").classList.add("is-hidden");
         $("ds-summary").classList.remove("hidden");
         $("ds-summary").classList.add("flex");
@@ -19176,8 +19178,7 @@
         } catch (e) {
           scan = null;
           render();
-          $("ds-folder").textContent = folder;
-          $("ds-drop").classList.add("has-folder");
+          showFolder(folder);
           $("ds-intro").classList.add("is-hidden");
           $("ds-summary").classList.remove("hidden");
           $("ds-summary").classList.add("flex");
@@ -21356,14 +21357,14 @@
       }
 
       if (!tempAudioPath || tempAudioPath.trim() === "") {
-        showToast("Please set the 'Generated Audio Temp Path' in Settings first.", "error");
+        showToast("Please choose a 'Temporary voice folder' in Settings ➔ Voice first.", "error");
         document.getElementById("btn-open-settings").click();
         return;
       }
 
       const _tempPathCheck = await window.electronAPI.checkPathExists(tempAudioPath);
       if (!_tempPathCheck.exists) {
-        showToast("Your 'Generated Audio Temp Path' no longer exists. Please update it in Settings.", "error");
+        showToast("Your 'Temporary voice folder' no longer exists. Please choose it again in Settings ➔ Voice.", "error");
         highlightSettingsField("setting-temp-path");
         return;
       }
@@ -21828,7 +21829,7 @@
       };
 
       if (isVoxCmp2Enabled && (!voxCmp2Data.serverUrl || voxCmp2Data.serverUrl.trim() === "")) {
-        showToast("Please enter your VoxCMP2 AI Server URL in Settings first.", "error");
+        showToast("Please enter the VoxCPM2 server address in Settings ➔ VoxCPM2 first.", "error");
         document.getElementById("btn-open-settings")?.click();
         return { success: false, error: "VoxCPM2 server URL not set" };
       }
@@ -22289,7 +22290,6 @@
           } else {
             showToast("Audio Generation Complete!", "success");
           }
-          Stats.inc(Stats.keys.lines, succeededCount);
         }
 
         return { success: true, count: succeededCount };
@@ -22356,7 +22356,7 @@
       }
 
       if (!tempAudioPath || tempAudioPath.trim() === "") {
-        showToast("Please set the 'Generated Audio Temp Path' in Settings first.", "error");
+        showToast("Please choose a 'Temporary voice folder' in Settings ➔ Voice first.", "error");
         document.getElementById("btn-open-settings")?.click();
         return { ok: false, reason: "settings" };
       }
@@ -22939,7 +22939,6 @@
               showToast(msg + " ⚡", "success");
             } else {
               showToast("Audio Generation Complete!", "success");
-              Stats.inc(Stats.keys.lines, succeededCount);
             }
           }
         }
@@ -22995,17 +22994,12 @@
     }
 
     mainVideo.addEventListener("loadedmetadata", () => {
-      const wasTabRestore = _isRestoringTab;
       _isRestoringTab = false; // clear immediately
 
       duration = mainVideo.duration;
       if (projects.length > 0) projects[activeProjectIndex].duration = duration;
       durationDisplay.textContent = formatTime(duration);
 
-      if (!wasTabRestore) {
-        Stats.inc(Stats.keys.videos);
-        Stats.inc(Stats.keys.minutes, mainVideo.duration / 60);
-      }
 
       updateAudioBlocks();
 
@@ -24755,7 +24749,7 @@
         btnAll.className = `${baseClasses} bg-[var(--bg-base)] border border-[var(--border-light)] text-[var(--text-muted)] opacity-60 cursor-not-allowed`;
         btnAll.innerHTML = `
             <i data-lucide="layers" class="w-4 h-4 text-[var(--text-muted)] shrink-0 opacity-50"></i>
-            <span class="truncate">Isolate All</span>
+            <span class="truncate">All tabs</span>
           `;
         btnAll.title = "Load videos in project tabs first to Isolate All Tabs";
       } else {
@@ -24763,7 +24757,7 @@
         btnAll.className = `${baseClasses} bg-[var(--bg-panel)] hover:bg-pink-500/10 border border-[var(--border-light)] hover:border-pink-500/40 text-[var(--text-primary)] cursor-pointer`;
         btnAll.innerHTML = `
             <i id="icon-isolate-all" data-lucide="layers" class="w-4 h-4 text-pink-400 shrink-0 group-hover:scale-110 transition-transform"></i>
-            <span id="text-isolate-all" class="truncate">Isolate All</span>
+            <span id="text-isolate-all" class="truncate">All tabs</span>
           `;
         btnAll.title = "Isolate BGM for ALL open project tabs";
       }
@@ -24956,7 +24950,7 @@
         targetProject.bgmError = "";
         const fallbackNote = data.fallbackReason ? ` ${data.fallbackReason}.` : "";
         if (!isBatch && data.method === "ffmpeg_fallback") {
-          showToast(`BGM is only FFmpeg phase cancellation - it may have almost no music.${fallbackNote} Fix it or switch engine in Settings, then isolate again.`, "warning");
+          showToast(`This BGM was made the quick FFmpeg way, so it may have almost no music left.${fallbackNote} Fix it, or pick another option in Settings ➔ Voice removal, then isolate again.`, "warning");
         }
 
         if (projects[activeProjectIndex] === targetProject) {
@@ -25132,7 +25126,7 @@
         if (fellBack.length) parts.push(`tab ${tabNos(fellBack)} only got FFmpeg phase cancellation (${fellBack[0].bgmFallbackReason || "the ML engine could not run"})`);
         if (failed.length) parts.push(`tab ${tabNos(failed)} failed (${failed[0].bgmError || "unknown error"})`);
         if (swapped) parts.push(swapped);
-        showToast(`BGM isolation: ${parts.join("; ")}. Fix it or switch engine in Settings, then isolate again.`, "warning");
+        showToast(`BGM isolation: ${parts.join("; ")}. Fix it, or pick another option in Settings ➔ Voice removal, then isolate again.`, "warning");
       } else if (!stoppedByUser && !opts.quiet && swapped) {
         showToast(`Completed BGM isolation for ${completed} of ${eligible.length} project(s), but ${swapped}.`, "warning");
       } else if (completed > 0) {
@@ -25885,14 +25879,14 @@
         // STEP 1: Render button clicked
         btnRender.addEventListener("click", async () => {
           if (!exportPath || exportPath.trim() === "") {
-            showToast("Please set the 'Save Path' in Settings first.", "error");
+            showToast("Please choose a 'Video save folder' in Settings ➔ Export first.", "error");
             document.getElementById("btn-open-settings").click(); // Auto-open settings for them
             return; // Stop execution
           }
 
           const _exportPathCheck = await window.electronAPI.checkPathExists(exportPath);
           if (!_exportPathCheck.exists) {
-            showToast("Your 'Save Path' no longer exists. Please update it in Settings.", "error");
+            showToast("Your 'Video save folder' no longer exists. Please choose it again in Settings ➔ Export.", "error");
             highlightSettingsField("setting-export-path");
             return;
           }
@@ -25952,7 +25946,7 @@
 
             const _renderPathCheck = await window.electronAPI.checkPathExists(activeRenderExportPath);
             if (!_renderPathCheck.exists) {
-              showToast("Your 'Save Path' no longer exists. Please update it in Settings.", "error");
+              showToast("Your 'Video save folder' no longer exists. Please choose it again in Settings ➔ Export.", "error");
               highlightSettingsField("setting-export-path");
               return;
             }
@@ -26970,7 +26964,7 @@
         async function requestTitleIdeas({ originalTitle = "", subtitlesContent = "", projectSubtitles = [] }) {
           const activeModel = localStorage.getItem("aiDubberModel") || "gemini-3.8-flash";
           const keys = JSON.parse(localStorage.getItem("aiDubberApiKeys") || "[]").filter(Boolean);
-          if (!keys.length && !window.textAi?.ready()) throw new Error("Please enter your Gemini API Key in Settings ➔ General.");
+          if (!keys.length && !window.textAi?.ready()) throw new Error("Please enter your Gemini API Key in Settings ➔ API Keys.");
           const res = await fetch("http://localhost:3001/api/suggest-movie-title", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
