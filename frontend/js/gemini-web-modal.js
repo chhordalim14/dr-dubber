@@ -397,7 +397,8 @@
       const ins = data.install || {};
       pill.className = 'gw-pill';
       pill.textContent = 'Not installed';
-      body.innerHTML = `<div class="gw-card">
+      body._html = null;
+      body.innerHTML =`<div class="gw-card">
           <div class="gw-h">${I.download}<span>Set up</span></div>
           <div style="font-size:14px;color:var(--text-bright);font-weight:600">Install the Router's Python part</div>
           <div class="gw-hint">It is the <code>gemini_webapi</code> library (about 20 MB) and installs into <code>DR Dubber Gemini Web</code> in your user folder. It uses Python 3.11 or newer if this PC has it, otherwise the Python that comes with DR Dubber.</div>
@@ -415,7 +416,7 @@
     pill.className = `gw-pill${useDubbing ? ' on' : ''}`;
     pill.textContent = useDubbing ? `On · ${ready} of ${accs.filter((a) => a.enabled).length} ready` : 'Off';
     const showAdd = addOpen == null ? !accs.length : addOpen;
-    body.innerHTML = `
+    const html = `
       <div class="gw-card">
         <div class="gw-h">${I.route}<span>How to use the Gmails</span></div>
         <div class="gw-modes">${MODES.map((m) => `<button type="button" data-mode="${m.key}" class="gw-mode${m.key === mode ? ' sel' : ''}"><i></i><span><b>${esc(m.label)}${m.best ? ' <em>Recommended</em>' : ''}</b><small>${esc(m.hint)}</small></span></button>`).join('')}</div>
@@ -434,6 +435,14 @@
         ${settings(accs)}
       </div>
       <div class="gw-note">${I.alert}<div><b>Use spare Gmails only.</b> The Router uses gemini.google.com the way a person does, with free accounts (about 600 credits each; a 3-minute clip costs about 6). Google's terms do not allow this, so a Gmail can be banned.</div></div>`;
+    // Nothing changed since the last 2-second redraw: leave the list alone (no jump, no flicker,
+    // and a button under the mouse is not swapped out mid-click).
+    if (html === body._html) return;
+    body._html = html;
+    // Swapping the whole list loses the browser's scroll anchor: put the scroll back where it was.
+    const top = body.scrollTop;
+    body.innerHTML = html;
+    body.scrollTop = top;
     // keep what the user was typing
     if (keep.email && body.querySelector('#gw-email')) body.querySelector('#gw-email').value = keep.email;
     if (keep.pass && body.querySelector('#gw-pass')) body.querySelector('#gw-pass').value = keep.pass;
@@ -442,7 +451,9 @@
       const f = focusKey.startsWith('code:') ? body.querySelector(`[data-code="${CSS.escape(focusKey.slice(5))}"]`)
         : focusKey.startsWith('pc:') ? body.querySelector(`[data-proxy-custom="${CSS.escape(focusKey.slice(3))}"]`)
           : body.querySelector(`#${CSS.escape(focusKey)}`);
-      if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) { } }
+      // preventScroll: focusing the last-clicked button (Add Gmail, More settings) used to scroll
+      // it back into view every 2 seconds.
+      if (f) { f.focus({ preventScroll: true }); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) { } }
     }
   }
 
@@ -477,6 +488,9 @@
   }
 
   async function onClick(e) {
+    // Handlers below change buttons in place ("Testing…", "Checking…"): the next redraw must run.
+    const gwBody = el.querySelector('#gw-body');
+    if (gwBody) gwBody._html = null;
     const t = e.target.closest('button');
     // A click anywhere else closes an open "⋯" menu.
     if (menuOpen && !(t && (t.dataset.act === 'menu' || t.closest('.gw-menu')))) { menuOpen = null; render(); }
