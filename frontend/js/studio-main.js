@@ -28408,6 +28408,19 @@
       }
 
       // ── STEP 2: Release all blob URLs for this project ──
+      // The tab on screen: let go of its video and BGM first. A player still pointing at a
+      // revoked blob reads it again and fails with ERR_FILE_NOT_FOUND. The next tab's restore
+      // sets both again.
+      if (index === activeProjectIndex) {
+        mainVideo.pause();
+        mainVideo.removeAttribute("src");
+        mainVideo.load();
+        if (typeof bgmAudio !== "undefined" && bgmAudio) {
+          bgmAudio.pause();
+          bgmAudio.removeAttribute("src");
+          bgmAudio.load();
+        }
+      }
       if (p.blobUrl && p.blobUrl.startsWith("blob:")) {
         URL.revokeObjectURL(p.blobUrl);
       }
@@ -28432,8 +28445,14 @@
           URL.revokeObjectURL(a.file);
         }
       });
+      // The closed tab's own undo history. The global pastStates belongs to the tab on screen:
+      // sweeping it when a background tab closes revoked the on-screen tab's BGM blob (every
+      // snapshot holds a copy of bgmTrack), so its BGM failed with ERR_FILE_NOT_FOUND - as when
+      // hands-free closes a finished part's tabs.
+      const closedHistory = index === activeProjectIndex ? pastStates : p.pastStates || [];
+
       // Also revoke any A1 blobs frozen in undo history for this project
-      pastStates.forEach((state) => {
+      closedHistory.forEach((state) => {
         (state.subs || []).forEach((sub) => {
           if (sub.audioUrl && sub.audioUrl.startsWith("blob:")) {
             URL.revokeObjectURL(sub.audioUrl);
@@ -28461,7 +28480,7 @@
 
       // Also destroy any Audio elements that were cached for undo-snapshot subtitles
       // (pastStates may hold subtitle IDs not in the current subtitles array)
-      pastStates.forEach((state) => {
+      closedHistory.forEach((state) => {
         (state.subs || []).forEach((sub) => {
           if (!closedSubIds.has(sub.id)) return; // only clean up this project's subs
           const audio = activeAudios[sub.id];
@@ -28480,8 +28499,9 @@
         }
       });
 
-      // Clear undo history — it belongs to the closed project, not the next one
-      pastStates = [];
+      // Clear the closed tab's undo history (the tab on screen keeps its own)
+      if (closedHistory === pastStates) pastStates = [];
+      p.pastStates = [];
 
       // ── STEP 4: Remove from array ──
       projects.splice(index, 1);
