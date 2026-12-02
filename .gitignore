@@ -91,3 +91,7 @@ voice-clone-test/
 
 # App data when run from the repo (exports, captures, caches, transcripts)
 storage/
+
+# Local editor settings
+.vscode/
+pyrightconfig.json
