@@ -35,6 +35,29 @@ module.exports = function createGeminiWebRoutes() {
         }
     });
 
+    // Settings › API Keys shows the Router's state without opening its window: the saved
+    // settings, the Gmails, and which were ready at the service's last answer. Starts nothing.
+    router.get('/summary', (req, res) => {
+        try {
+            const s = gw.settings();
+            const gmails = gw.accounts().filter(a => a.enabled);
+            const live = new Map(((gw.statusCache && gw.statusCache.accounts) || []).map(a => [a.id, a]));
+            const on = !!s.useForDubbing;
+            const mode = !on ? 'off' : s.taskSplit === true ? 'split' : s.gmailOnly === true ? 'only' : s.routerFirst !== false ? 'first' : 'shared';
+            res.json({
+                success: true,
+                installed: gw.envReady(),
+                on,
+                mode,
+                gmails: gmails.length,
+                ready: gmails.filter(a => (live.get(a.id) || {}).state === 'ready').length,
+                known: !!(gw.statusCache && gw.statusCache.at)
+            });
+        } catch (e) {
+            res.json({ success: false, error: e.message });
+        }
+    });
+
     // Install the newest gemini_webapi, check it with a test request, put the old one back if it fails.
     router.post('/lib-update', wrap(async () => ({ update: gw.startLibUpdate() })));
 
