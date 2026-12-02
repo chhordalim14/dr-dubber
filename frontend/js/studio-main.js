@@ -28411,7 +28411,8 @@
       // The tab on screen: let go of its video and BGM first. A player still pointing at a
       // revoked blob reads it again and fails with ERR_FILE_NOT_FOUND. The next tab's restore
       // sets both again.
-      if (index === activeProjectIndex) {
+      const onScreen = index === activeProjectIndex;
+      if (onScreen) {
         mainVideo.pause();
         mainVideo.removeAttribute("src");
         mainVideo.load();
@@ -28421,14 +28422,29 @@
           bgmAudio.load();
         }
       }
+      // What the closed tab holds. The tab on screen lives in the globals: its p.* copies are from
+      // the last tab switch (blobs made since are only in the globals), and its p.pastStates keeps
+      // undo steps the global history has dropped since (maxPastStates) - both are swept, or
+      // their blobs stay allocated until the app restarts. (Revoking a blob twice is harmless.)
+      const closedSubs = onScreen ? [...(p.subtitles || []), ...subtitles] : p.subtitles || [];
+      const closedDetached = onScreen ? [...(p.detachedAudios || []), ...detachedAudios] : p.detachedAudios || [];
+      const closedBgms = onScreen ? [p.bgmTrack, bgmTrack] : [p.bgmTrack];
+      // The closed tab's own undo history. The global pastStates belongs to the tab on screen:
+      // sweeping it when a background tab closes revoked the on-screen tab's BGM blob (every
+      // snapshot holds a copy of bgmTrack), so its BGM failed with ERR_FILE_NOT_FOUND - as when
+      // hands-free closes a finished part's tabs.
+      const closedHistory = [...new Set(onScreen ? [...pastStates, ...(p.pastStates || [])] : p.pastStates || [])];
+
       if (p.blobUrl && p.blobUrl.startsWith("blob:")) {
         URL.revokeObjectURL(p.blobUrl);
       }
-      if (p.bgmTrack && p.bgmTrack.src && p.bgmTrack.src.startsWith("blob:")) {
-        URL.revokeObjectURL(p.bgmTrack.src);
-      }
+      closedBgms.forEach((bgm) => {
+        if (bgm && bgm.src && bgm.src.startsWith("blob:")) {
+          URL.revokeObjectURL(bgm.src);
+        }
+      });
       // Release A1 audio blob URLs held by each subtitle row
-      (p.subtitles || []).forEach((sub) => {
+      closedSubs.forEach((sub) => {
         if (sub.audioUrl && sub.audioUrl.startsWith("blob:")) {
           URL.revokeObjectURL(sub.audioUrl);
         }
@@ -28437,7 +28453,7 @@
         }
       });
       // Split/detached clips hold blob URLs too — same cleanup as subtitles
-      (p.detachedAudios || []).forEach((a) => {
+      closedDetached.forEach((a) => {
         if (a.url && a.url.startsWith("blob:")) {
           URL.revokeObjectURL(a.url);
         }
@@ -28445,11 +28461,6 @@
           URL.revokeObjectURL(a.file);
         }
       });
-      // The closed tab's own undo history. The global pastStates belongs to the tab on screen:
-      // sweeping it when a background tab closes revoked the on-screen tab's BGM blob (every
-      // snapshot holds a copy of bgmTrack), so its BGM failed with ERR_FILE_NOT_FOUND - as when
-      // hands-free closes a finished part's tabs.
-      const closedHistory = index === activeProjectIndex ? pastStates : p.pastStates || [];
 
       // Also revoke any A1 blobs frozen in undo history for this project
       closedHistory.forEach((state) => {
@@ -28464,7 +28475,7 @@
       // Also sweep pastStates snapshots — they may reference subtitle IDs from this
       // project that no longer exist, and their audioUrls point to server files
       // that will be cleaned up by cache-clear or server restart.
-      const closedSubIds = new Set([...(p.subtitles || []).map((s) => s.id), ...(p.detachedAudios || []).map((a) => a.id)]);
+      const closedSubIds = new Set([...closedSubs.map((s) => s.id), ...closedDetached.map((a) => a.id)]);
 
       // Destroy live Audio elements for current subtitles
       closedSubIds.forEach((id) => {
@@ -28500,7 +28511,7 @@
       });
 
       // Clear the closed tab's undo history (the tab on screen keeps its own)
-      if (closedHistory === pastStates) pastStates = [];
+      if (onScreen) pastStates = [];
       p.pastStates = [];
 
       // ── STEP 4: Remove from array ──
