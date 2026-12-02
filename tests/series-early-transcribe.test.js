@@ -249,8 +249,9 @@ describe('startEarlyTranscribe: which part', () => {
 
 // The server saves an early transcript as it came (holes and all); the batch must not reuse one
 // with holes, or it keeps them for good - it is transcribed again, as the batch's own rule says.
-describe('loadSavedBatchResult: only complete results are reused', () => {
-    const fns = cut(dai, '  function isIncompleteResult(result) {', '  async function processSingleBatchItem(');
+// One that only used a fallback model is reused: asking a busy Google again falls back the same way.
+describe('loadSavedBatchResult: saved results with holes are not reused', () => {
+    const fns = cut(dai, '  function hasHoles(result) {', '  async function processSingleBatchItem(');
     const load = (saved) => new Function('fetch', `${fns}; return loadSavedBatchResult;`)(
         async () => ({ json: async () => (saved ? { found: true, result: saved } : { found: false }) }));
     const lines = [{ start: '00:00:01.00', end: '00:00:02.00', text: 'ក' }];
@@ -264,12 +265,28 @@ describe('loadSavedBatchResult: only complete results are reused', () => {
         ['lines left without Khmer', { repair: { stillUntranslated: 2 } }],
         ['a quota error in the repair', { repair: { quotaError: 'daily quota' } }],
         ['a failed missed-dialogue check', { repair: { gapsFailed: 1 } }],
-        ['pieces from a fallback model', { repair: {}, fallbackModels: ['gemini-3.6-flash'] }]
+        ['a fallback model and a failed missed-dialogue check', { repair: { gapsFailed: 1 }, fallbackModels: ['gemini-3-flash-preview'] }]
     ]) {
         test(`${what}: not reused (transcribed again)`, async () => {
             assert.equal(await load({ data: lines, early: true, ...saved })('http://x', '/s/a.mp4'), null);
         });
     }
+
+    // 2026-12-02: the asked model was busy all evening, every early chunk fell back, and all 13 early
+    // tabs were thrown away and sent to Gemini again (about an hour) - falling back once more.
+    test('an early result from a fallback model is reused, with its fallback models kept for the note', async () => {
+        const r = await load({ data: lines, repair: {}, fallbackModels: ['gemini-3-flash-preview', 'gemini-3.6-flash'], early: true })('http://x', '/s/a.mp4');
+        assert.equal(r.success, true);
+        assert.equal(r.data.length, 1);
+        assert.deepEqual(r.fallbackModels, ['gemini-3-flash-preview', 'gemini-3.6-flash']);
+    });
+    test('a non-early result from a fallback model is still not reused', async () => {
+        assert.equal(await load({ data: lines, repair: {}, fallbackModels: ['gemini-3.6-flash'] })('http://x', '/s/a.mp4'), null);
+    });
+    test('the series reports a reused fallback tab like a fresh one (item.fallbackModels)', () => {
+        assert.match(dai, /item\.fallbackModels = transcribeResult\.fallbackModels \|\| \[\];/);
+        assert.ok(dai.includes('fallbackTabs: pendingItems.filter(q => reachedTab(q) && q.fallbackModels?.length)'));
+    });
     test('nothing saved, or no lines: null', async () => {
         assert.equal(await load(null)('http://x', '/s/a.mp4'), null);
         assert.equal(await load({ data: [] })('http://x', '/s/a.mp4'), null);

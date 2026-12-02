@@ -1554,12 +1554,25 @@
   }
 
   // A result with holes: lines left without Khmer, a missed-dialogue check that failed or was
-  // cut short, a quota error, or pieces from a fallback model (they split lines differently).
-  // Never reused from disk - it is transcribed again - and the app never saves one itself.
-  function isIncompleteResult(result) {
+  // cut short, or a quota error. Never reused from disk - it is transcribed again.
+  // Incomplete: holes, or pieces from a fallback model (they split lines differently). The app
+  // never saves an incomplete result itself.
+  function hasHoles(result) {
     const repair = (result && result.repair) || {};
-    return repair.stillUntranslated > 0 || !!repair.translateError || !!repair.quotaError || !!repair.gapsFailed || !!repair.gapsSkippedForTime ||
-      ((result && result.fallbackModels) || []).length > 0;
+    return repair.stillUntranslated > 0 || !!repair.translateError || !!repair.quotaError || !!repair.gapsFailed || !!repair.gapsSkippedForTime;
+  }
+  function isIncompleteResult(result) {
+    return hasHoles(result) || ((result && result.fallbackModels) || []).length > 0;
+  }
+
+  // An early transcript (Dub Whole Series, the next part) from a fallback model is reused: Google
+  // falls back when the asked model is busy, and asking again while it is busy falls back the same
+  // way - on 2026-12-02 all 13 early tabs were thrown away for that and sent to Gemini again (about
+  // an hour, twice the requests). The part's own Transcribe step keeps fallback results too; its
+  // note names the tabs (item.fallbackModels), so they can be re-transcribed by hand.
+  function isReusableSavedResult(result) {
+    if (!result || !Array.isArray(result.data) || !result.data.length) return false;
+    return result.early ? !hasHoles(result) : !isIncompleteResult(result);
   }
 
   async function loadSavedBatchResult(backendBase, filePath, signal) {
@@ -1572,8 +1585,8 @@
       });
       const data = await res.json();
       // The server keeps an early transcript (Dub Whole Series, the next part) as it came, holes
-      // and all: reusing that one would keep its holes for good, as the batch never asks again.
-      return data.found && data.result && Array.isArray(data.result.data) && data.result.data.length && !isIncompleteResult(data.result)
+      // and all: reusing one with holes would keep them for good, as the batch never asks again.
+      return data.found && isReusableSavedResult(data.result)
         ? { success: true, ...data.result }
         : null;
     } catch (e) {

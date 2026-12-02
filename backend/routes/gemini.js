@@ -2680,8 +2680,8 @@ function createGeminiRouter(options = {}) {
             // itself (batch-result, as Batch Transcribe saves it), so it is there for that part's
             // Transcribe step even when the app misses this answer (2026-11-17: polls timed out
             // behind Generate voices and 4 finished tabs were lost). Kept with its repair report
-            // and fallback models: the batch reuses it only when it is complete
-            // (dai-transcribe-studio.js isIncompleteResult); one with holes is asked again.
+            // and fallback models: the batch reuses it unless it has holes
+            // (dai-transcribe-studio.js isReusableSavedResult); one with holes is asked again.
             if (saveResult === true && sourceFilePath) {
                 try {
                     saveBatchResult(BATCH_RESULTS_DIR, sourceFilePath, { data, repair: repair || {}, fallbackModels, early: true });
