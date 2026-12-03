@@ -3332,12 +3332,11 @@ ${JSON.stringify(chunk)}`;
                 keyPool, model, signal: abortCtrl.signal, strength: 'fit'
             });
             if (!out.ok) return geminiFailureResponse(res, out.result);
-            const byId = new Map(out.results.map(r => [r.id, r.text]));
-            const condensedSubtitles = subtitles.map((s, i) => {
-                const id = String(s.id ?? i);
-                return byId.has(id) ? { ...s, text: byId.get(id) } : s;
-            });
-            res.json({ success: true, subtitles: condensedSubtitles, condensedCount: out.results.length });
+            // The app reads { results: [{ id, condensedText }] } (requestFastCondense). From
+            // 2026-11-05 to 2026-12-03 this answered { subtitles, condensedCount } instead, and
+            // every shortened line was thrown away: rushed lines stayed rushed in every series.
+            const results = out.results.map(r => ({ id: r.id, condensedText: r.text }));
+            res.json({ success: true, results, count: results.length });
         } catch (e) {
             if (e.name === 'AbortError') return res.json({ success: false, error: 'CANCELLED' });
             res.status(500).json({ success: false, error: e.message });
