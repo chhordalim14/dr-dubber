@@ -303,6 +303,140 @@
       matchLeftovers(moved, lines, matches);
       if (matches.filter(Boolean).length === before) break;
     }
+    matchRuns(subs, lines, matches);
+    return absorbContained(subs, lines, matches);
+  }
+
+  // A subtitle Gemini Web put far from its words (measured 2026-12-03: five lines all at 116.5-
+  // 117.3 s whose subtitles show from 118 to 145 s, others 10-30 s early) matches nothing, so it
+  // was voiced at its wrong time AND its subtitles, with no line, got lines of their own: the
+  // same words said twice. Each such subtitle, in transcription order, is given the run of
+  // on-screen lines no subtitle shows over, between its matched neighbours and within RUN_SHIFT
+  // of its own time, that are nearly all its letters (each line ABSORB_HELD of its letters in
+  // the subtitle, the run RUN_COVER of the subtitle's letters). Fills `matches` in place.
+  const RUN_SHIFT = 30; // s
+  const RUN_COVER = 0.8;
+  const RUN_MIN = 6; // letters: a short line could be found anywhere
+  function matchRuns(subs, lines, matches) {
+    const S = prepare(subs || []);
+    const L = prepare(lines || []).filter((l) => l.start !== null && l.end !== null && l.end > l.start && l.text).sort((a, b) => a.start - b.start);
+    const order = S.filter((s) => s.start !== null).sort((a, b) => a.start - b.start || a.i - b.i).map((s) => s.i);
+    const isFree = (l) => !matches.some((m) => m && overlapOf(m.start, m.end, l.start, l.end) > 0.5 * (l.end - l.start));
+    order.forEach((i, at) => {
+      const s = S[i];
+      if (matches[i] || s.text.length < RUN_MIN) return;
+      const prev = order.slice(0, at).reverse().find((j) => matches[j]);
+      const next = order.slice(at + 1).find((j) => matches[j]);
+      const lo = prev !== undefined ? matches[prev].end - 0.05 : -Infinity;
+      const hi = next !== undefined ? matches[next].start + 0.05 : Infinity;
+      const room = L.filter((l) => l.start >= lo && l.end <= hi && Math.abs(l.start - s.start) <= RUN_SHIFT && isFree(l));
+      let best = null;
+      for (let a = 0; a < room.length; a++) {
+        const left = new Map(s.counts);
+        let held = 0;
+        for (let b = a; b < room.length; b++) {
+          const l = room[b];
+          // A line in between that is not this subtitle's text ends the run.
+          if (commonLetters(l.counts, left) / l.text.length < ABSORB_HELD) break;
+          for (const [ch, k] of l.counts) {
+            const have = left.get(ch) || 0, take = Math.min(have, k);
+            if (take) left.set(ch, have - take);
+            held += take;
+          }
+          const cover = held / s.text.length;
+          if (cover >= RUN_COVER && (!best || cover > best.cover + 1e-9 || (Math.abs(cover - best.cover) < 1e-9 && Math.abs(room[a].start - s.start) < Math.abs(best.run[0].start - s.start)))) {
+            best = { cover, run: room.slice(a, b + 1) };
+          }
+        }
+      }
+      if (!best) return;
+      const ps = best.run.map((l) => ({ start: l.start, end: l.end, weight: l.text.length }));
+      for (let k = 1; k < ps.length; k++) if (ps[k].start - ps[k - 1].end <= JOIN_GAP) ps[k - 1].end = ps[k].start;
+      const total = ps.reduce((a, p) => a + p.weight, 0);
+      matches[i] = {
+        start: ps[0].start,
+        end: ps[ps.length - 1].end,
+        parts: ps.length > 1 ? ps.map((p) => ({ start: p.start, end: p.end, share: p.weight / total })) : null,
+      };
+    });
+    return matches;
+  }
+
+  // A long subtitle the transcription made of several on-screen lines (Gemini Web joins short
+  // lines: its subtitles held 14 Chinese letters a median, the API's 7) is paired only with the
+  // lines within MAX_SHIFT of its own times, and Gemini Web's times are rough. Its other lines
+  // then had "no subtitle", got a line of their own (Dub Whole Series' missing lines) and were
+  // said twice: measured 2026-12-03, 63 of 935 such lines in 6 parts, most 0-2 s after the line
+  // that already said them. Here an on-screen line no matched subtitle shows over, right after
+  // (or before) a matched subtitle and within ABSORB_GAP of it, joins it as one more part when
+  // the letters that subtitle has not shown yet hold nearly all of the line's. Nothing is taken
+  // past another matched subtitle or past a free line that did not join. Fills `matches` (same
+  // order as subs) in place and returns it.
+  const ABSORB_GAP = 3; // s
+  const ABSORB_HELD = 0.9;
+  const ABSORB_MIN = 3; // letters: a lone "你" or "啊" said again is its own line
+  function absorbContained(subs, lines, matches) {
+    const S = prepare(subs || []);
+    const L = prepare(lines || []).filter((l) => l.start !== null && l.end !== null && l.end > l.start).sort((a, b) => a.start - b.start);
+    const inside = (m, l) => overlapOf(m.start, m.end, l.start, l.end) > 0.5 * (l.end - l.start);
+    const isFree = (l) => !matches.some((m) => m && inside(m, l));
+    // The subtitle's letters its lines on screen do not show yet. A line it was given that it
+    // mostly does not hold (the neighbour's "我警告你" given to "我对你没意思…我怎么会嫁给你") does
+    // not use up its letters.
+    const leftOf = (i) => {
+      const m = matches[i];
+      const left = new Map(S[i].counts);
+      let used = 0;
+      L.forEach((l) => {
+        if (!inside(m, l) || !l.text || commonLetters(l.counts, S[i].counts) / l.text.length < ABSORB_HELD) return;
+        for (const [ch, k] of l.counts) {
+          const have = left.get(ch) || 0;
+          const take = Math.min(have, k);
+          if (take) left.set(ch, have - take);
+          used += take;
+        }
+      });
+      return { left, used };
+    };
+    const join = (i, l, after) => {
+      const m = matches[i];
+      const { used } = leftOf(i);
+      const old = m.parts ? m.parts.map((p) => ({ ...p, weight: p.share * Math.max(1, used) })) : [{ start: m.start, end: m.end, weight: Math.max(1, used) }];
+      const piece = { start: l.start, end: l.end, weight: l.text.length };
+      const ps = after ? [...old, piece] : [piece, ...old];
+      for (let k = 1; k < ps.length; k++) if (ps[k].start - ps[k - 1].end <= JOIN_GAP) ps[k - 1].end = ps[k].start;
+      const total = ps.reduce((a, p) => a + p.weight, 0);
+      matches[i] = {
+        start: ps[0].start,
+        end: ps[ps.length - 1].end,
+        parts: ps.map((p) => ({ start: p.start, end: p.end, share: p.weight / total })),
+      };
+    };
+    const tryJoin = (l, after) => {
+      if (l.text.length < ABSORB_MIN || !isFree(l)) return false;
+      // The matched subtitle just before the line (after = true) or just after it.
+      let pick = -1;
+      matches.forEach((m, i) => {
+        if (!m || !S[i].text) return;
+        if (after ? m.end > l.start + 0.05 : m.start < l.end - 0.05) return;
+        if (pick < 0 || (after ? m.end > matches[pick].end : m.start < matches[pick].start)) pick = i;
+      });
+      if (pick < 0) return false;
+      const m = matches[pick];
+      const from = after ? m.end : l.end, to = after ? l.start : m.start;
+      if (to - from > ABSORB_GAP) return false;
+      // A free line between them that did not join keeps them apart.
+      if (L.some((o) => o !== l && o.start >= from - 0.05 && o.end <= to + 0.05 && o.text && isFree(o))) return false;
+      const { left } = leftOf(pick);
+      if (commonLetters(l.counts, left) / l.text.length < ABSORB_HELD) return false;
+      join(pick, l, after);
+      return true;
+    };
+    for (let changed = true, round = 0; changed && round < 20; round++) {
+      changed = false;
+      L.forEach((l) => { if (tryJoin(l, true)) changed = true; });
+      L.slice().reverse().forEach((l) => { if (tryJoin(l, false)) changed = true; });
+    }
     return matches;
   }
 
@@ -343,5 +477,5 @@
     return out;
   }
 
-  return { MAX_SHIFT, FAR_SHIFT, MIN_HELD, MIN_SHARE, JOIN_GAP, normText, matchSubtitles, matchLeftovers, driftShifted, matchFollowingDrift, uncoveredLines, placeUnmatched, pairLines };
+  return { MAX_SHIFT, FAR_SHIFT, MIN_HELD, MIN_SHARE, JOIN_GAP, normText, matchSubtitles, matchLeftovers, matchRuns, absorbContained, driftShifted, matchFollowingDrift, uncoveredLines, placeUnmatched, pairLines };
 });
