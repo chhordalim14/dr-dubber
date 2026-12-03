@@ -58,6 +58,7 @@ function makeSeries({ parts = 3, outcome = () => 'done', renderMs = 10, dubMs = 
     const pathJoin = (...p) => p.join('/');
     const mergeWanted = () => merge;
     const mergeScope = () => scope;
+    const brandPreset = () => ''; // Intro & Outro: the preset Export Settings uses
     // "Delete the joined and split working files" (off unless the test turns it on).
     const cleanWorkingWanted = () => !!env.clean;
     const keepFullOnlyWanted = () => !!env.keepFullOnly;

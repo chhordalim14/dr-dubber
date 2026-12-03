@@ -234,6 +234,12 @@ function parseTimeToSeconds(timeStr) {
     return isNaN(val) ? 0 : val;
 }
 
+// "5:03" / "1:02:03" for a clip's place in a note.
+function fmtClipTime(sec) {
+    const t = Math.max(0, Math.round(sec)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), r = t % 60;
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
+}
+
 function formatSrtTimestamp(seconds) {
     const secNum = Math.max(0, parseFloat(seconds) || 0);
     if (isNaN(secNum) || !isFinite(secNum)) return '00:00:00,000';
@@ -1318,7 +1324,12 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         // Intro & Outro clips joined before/after the export (lib/branding.js; the route sets
         // these from the saved setting, never from the page). Video exports only.
         introPath = null,
-        outroPath = null
+        outroPath = null,
+        // The Intro & Outro lineup (lib/branding.js forRender, set by the route from the saved
+        // presets): { before: [path], inserts: [{ at, path }], after: [path], partOfJoin }.
+        // 'at' is seconds of this export's own video; partOfJoin: a tab of a joined video, whose
+        // other tabs take the inserts outside it.
+        brandLineup = null
     } = options;
     // Notes for the page about a finished export (a clip that had to be left out).
     const exportWarnings = [...(options._warnings || [])];
@@ -1583,19 +1594,48 @@ async function renderVideo(options, onProgress, onComplete, onError) {
 
         // Intro & Outro: each clip checked now (a clip that can't be read is left out, the export
         // goes on), joined in after the main picture and mix are finished (see below).
-        const brandClips = [];
-        for (const [slot, clipPath] of [['intro', introPath], ['outro', outroPath]]) {
-            if (!clipPath) continue;
-            const info = fs.existsSync(clipPath) ? await probeMediaFile(clipPath) : null;
-            if (info && info.videoStream && info.duration > 0) {
-                brandClips.push({ slot, path: clipPath, duration: info.duration, hasAudio: info.hasAudio });
-            } else {
-                console.warn(`[Render] The ${slot} clip can't be read, exported without it: ${clipPath}`);
-                exportWarnings.push(`Exported without the ${slot}: "${path.basename(clipPath)}" could not be read.`);
+        const lineupIn = {
+            before: [...(introPath ? [introPath] : []), ...((brandLineup && brandLineup.before) || [])],
+            inserts: (brandLineup && brandLineup.inserts) || [],
+            after: [...((brandLineup && brandLineup.after) || []), ...(outroPath ? [outroPath] : [])],
+        };
+        const clipInfo = new Map();
+        const readClip = async (clipPath) => {
+            if (!clipInfo.has(clipPath)) {
+                const info = fs.existsSync(clipPath) ? await probeMediaFile(clipPath) : null;
+                clipInfo.set(clipPath, info && info.videoStream && info.duration > 0 ? { duration: info.duration, hasAudio: info.hasAudio } : null);
+                if (!clipInfo.get(clipPath)) {
+                    console.warn(`[Render] The clip can't be read, exported without it: ${clipPath}`);
+                    exportWarnings.push(`Exported without "${path.basename(clipPath)}": it could not be read.`);
+                }
+            }
+            return clipInfo.get(clipPath);
+        };
+        const brandClips = []; // { slot: 'before'|'at'|'after', path, duration, hasAudio, at }
+        for (const slot of ['before', 'after']) {
+            for (const clipPath of lineupIn[slot]) {
+                const info = typeof clipPath === 'string' ? await readClip(clipPath) : null;
+                if (info) brandClips.push({ slot, path: clipPath, ...info });
             }
         }
-        const introClip = brandClips.find((c) => c.slot === 'intro') || null;
-        const outroClip = brandClips.find((c) => c.slot === 'outro') || null;
+        // Inside the video: only where it has a picture to cut (a tab of a joined video leaves the
+        // others' times to them; a whole video names a time past its end).
+        const mainLenKnown = effectiveVideoDuration && effectiveVideoDuration > 0 ? effectiveVideoDuration : null;
+        for (const ins of lineupIn.inserts) {
+            const at = +(ins && ins.at);
+            if (!ins || typeof ins.path !== 'string' || !(at >= 0)) continue;
+            if (mainLenKnown && at >= mainLenKnown - 0.05) {
+                if (!(brandLineup && brandLineup.partOfJoin)) {
+                    exportWarnings.push(`"${path.basename(ins.path)}" was not joined in: it is placed at ${fmtClipTime(at)}, after the video ends (${fmtClipTime(mainLenKnown)}).`);
+                }
+                continue;
+            }
+            const info = await readClip(ins.path);
+            if (info) brandClips.push({ slot: 'at', path: ins.path, at: Math.max(0, at), ...info });
+        }
+        const beforeLen = brandClips.filter((c) => c.slot === 'before').reduce((n, c) => n + c.duration, 0);
+        // A time of the video -> its time in the export (after the clips before it).
+        const exportTimeOf = (t) => t + beforeLen + brandClips.filter((c) => c.slot === 'at' && c.at <= t).reduce((n, c) => n + c.duration, 0);
 
         // 3. Build Filter Graph for Audio & Video
         const filterComplex = [];
@@ -1915,8 +1955,14 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             } else {
                 filterComplex.push(`[${currentVideoTag}]null[final_video]`);
                 softSrtInputIndex = nextInputIndex++;
-                if (introClip) args.push('-itsoffset', introClip.duration.toFixed(3)); // the lines start after the intro
-                args.push('-i', validSrtPath);
+                let softSrt = validSrtPath;
+                if (brandClips.some((c) => c.slot !== 'after')) {
+                    // The lines move with the video: after the clips before it and inside it.
+                    softSrt = path.join(tempDir, 'subtitles_soft.srt');
+                    const cues = parseSrtCues(fs.readFileSync(validSrtPath, 'utf8'));
+                    fs.writeFileSync(softSrt, cues.map((c, k) => `${k + 1}\n${formatSrtTimestamp(exportTimeOf(c.start))} --> ${formatSrtTimestamp(exportTimeOf(c.end - 0.001))}\n${c.text}\n`).join('\n'), 'utf8');
+                }
+                args.push('-i', softSrt);
             }
         } else {
             filterComplex.push(`[${currentVideoTag}]null[final_video]`);
@@ -1938,9 +1984,9 @@ async function renderVideo(options, onProgress, onComplete, onError) {
 
         // Intro & Outro joined in: each clip fitted inside the export's frame (black bars when its
         // shape differs), at the export's frame rate, its sound at the same loudness as the dub
-        // (or silence when it has none); the main part cut to its length here instead of by -t.
-        // In this same encode, so the picture settings match all through (Dub Whole Series
-        // copy-joins its tabs, which needs that).
+        // (or silence when it has none); the main part cut to its length here instead of by -t,
+        // and cut again at each time a clip plays inside it. In this same encode, so the picture
+        // settings match all through (Dub Whole Series copy-joins its tabs, which needs that).
         let finalAudioTag = 'clean_audio';
         let totalDuration = effectiveVideoDuration && effectiveVideoDuration > 0 ? effectiveVideoDuration : null;
         if (brandClips.length) {
@@ -1949,28 +1995,54 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             const rateNum = (r) => { const [n, d] = String(r).split('/').map(Number); return d ? n / d : n; };
             const rateOk = (r) => typeof r === 'string' && /^\d+(\/\d+)?$/.test(r) && rateNum(r) > 5 && rateNum(r) <= 121;
             const rate = exportFrameRate(vs) || (vs && rateOk(vs.avg_frame_rate) ? vs.avg_frame_rate : vs && rateOk(vs.r_frame_rate) ? vs.r_frame_rate : '30');
-            // Unknown length (no -t either way before): the main part is not cut.
+            // Unknown length (no -t either way before): the main part's last piece is not cut.
             const mainLen = totalDuration;
-            const cut = (f) => (mainLen ? `${f}=duration=${mainLen.toFixed(3)},` : '');
-            filterComplex.push(`[${finalVideoTag}]${cut('trim')}setpts=PTS-STARTPTS[main_seg_v]`);
-            filterComplex.push(`[clean_audio]${cut('atrim')}asetpts=PTS-STARTPTS[main_seg_a]`);
+            const inserts = brandClips.filter((c) => c.slot === 'at').sort((x, y) => x.at - y.at);
+            // Where the video is cut: each insert's time (two at one time play one after the other).
+            const cuts = [...new Set(inserts.map((c) => +c.at.toFixed(3)).filter((t) => t > 0.05))];
+            const pieces = [0, ...cuts].map((from, k) => ({ from, to: k < cuts.length ? cuts[k] : mainLen }));
+            const ts = (t) => t.toFixed(3);
+            const trimArgs = (pc) => [pc.from > 0 ? `start=${ts(pc.from)}` : '', pc.to ? `end=${ts(pc.to)}` : ''].filter(Boolean).join(':');
+            if (pieces.length === 1) {
+                const cut = (f) => (mainLen ? `${f}=duration=${mainLen.toFixed(3)},` : '');
+                filterComplex.push(`[${finalVideoTag}]${cut('trim')}setpts=PTS-STARTPTS[main_seg_v0]`);
+                filterComplex.push(`[clean_audio]${cut('atrim')}asetpts=PTS-STARTPTS[main_seg_a0]`);
+            } else {
+                filterComplex.push(`[${finalVideoTag}]split=${pieces.length}${pieces.map((_, k) => `[main_src_v${k}]`).join('')}`);
+                filterComplex.push(`[clean_audio]asplit=${pieces.length}${pieces.map((_, k) => `[main_src_a${k}]`).join('')}`);
+                pieces.forEach((pc, k) => {
+                    filterComplex.push(`[main_src_v${k}]trim=${trimArgs(pc)},setpts=PTS-STARTPTS[main_seg_v${k}]`);
+                    filterComplex.push(`[main_src_a${k}]atrim=${trimArgs(pc)},asetpts=PTS-STARTPTS[main_seg_a${k}]`);
+                });
+            }
+            // Each use of a clip is an input of its own: a clip played twice is read twice, never
+            // held in memory between its two places.
+            let segN = 0;
             const seg = (clip) => {
                 const idx = nextInputIndex++;
                 args.push('-i', clip.path);
                 const d = clip.duration.toFixed(3);
-                const v = `${clip.slot}_seg_v`, a = `${clip.slot}_seg_a`;
+                const v = `brand_seg_v${segN}`, a = `brand_seg_a${segN}`;
+                segN++;
                 filterComplex.push(`[${idx}:v]scale=${canvasW}:${canvasH}:force_original_aspect_ratio=decrease,pad=${canvasW}:${canvasH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=${rate},format=yuv420p,trim=duration=${d},setpts=PTS-STARTPTS[${v}]`);
                 filterComplex.push(clip.hasAudio
                     ? `[${idx}:a]${loudnessFilter}aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,apad,atrim=duration=${d},asetpts=PTS-STARTPTS[${a}]`
                     : `anullsrc=r=44100:cl=stereo,atrim=duration=${d},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[${a}]`);
                 return `[${v}][${a}]`;
             };
-            const parts = [introClip && seg(introClip), '[main_seg_v][main_seg_a]', outroClip && seg(outroClip)].filter(Boolean);
-            filterComplex.push(`${parts.join('')}concat=n=${parts.length}:v=1:a=1[branded_v][branded_a]`);
+            const order = [];
+            brandClips.filter((c) => c.slot === 'before').forEach((c) => order.push(seg(c)));
+            pieces.forEach((pc, k) => {
+                if (k > 0) inserts.filter((c) => +c.at.toFixed(3) === pc.from).forEach((c) => order.push(seg(c)));
+                else inserts.filter((c) => !(+c.at.toFixed(3) > 0.05)).forEach((c) => order.push(seg(c))); // at 0:00: before the video
+                order.push(`[main_seg_v${k}][main_seg_a${k}]`);
+            });
+            brandClips.filter((c) => c.slot === 'after').forEach((c) => order.push(seg(c)));
+            filterComplex.push(`${order.join('')}concat=n=${order.length}:v=1:a=1[branded_v][branded_a]`);
             finalVideoTag = 'branded_v';
             finalAudioTag = 'branded_a';
             totalDuration = mainLen ? mainLen + brandClips.reduce((s, c) => s + c.duration, 0) : null;
-            console.log(`[Render] Intro & Outro: ${brandClips.map((c) => `${c.slot} ${path.basename(c.path)} (${c.duration.toFixed(1)} s)`).join(', ')} at ${canvasW}x${canvasH}, ${rate} fps`);
+            console.log(`[Render] Intro & Outro: ${brandClips.map((c) => `${c.slot === 'at' ? `at ${fmtClipTime(c.at)}` : c.slot} ${path.basename(c.path)} (${c.duration.toFixed(1)} s)`).join(', ')} at ${canvasW}x${canvasH}, ${rate} fps`);
         }
         const progressDuration = totalDuration || videoDuration;
 
@@ -2092,14 +2164,15 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                 // Still failing with an intro/outro joined in: the dub matters more than the clip -
                 // export it once more without them, and say so.
                 if (brandClips.length && job.status !== 'cancelled') {
-                    console.warn(`[Render Auto-Fallback] FFmpeg failed (exit code ${code}) with the intro/outro joined in. Exporting without them...`);
+                    console.warn(`[Render Auto-Fallback] FFmpeg failed (exit code ${code}) with the Intro & Outro clips joined in. Exporting without them...`);
                     try { if (!outputPreexisted && fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch (e) { }
                     return renderVideo({
                         ...options,
                         _job: job,
                         introPath: null,
                         outroPath: null,
-                        _warnings: [...exportWarnings, `Exported without the intro/outro: joining ${brandClips.map((c) => `"${path.basename(c.path)}"`).join(' and ')} failed. Try another copy of the clip (an MP4 works best).`],
+                        brandLineup: null,
+                        _warnings: [...exportWarnings, `Exported without the Intro & Outro clips: joining ${[...new Set(brandClips.map((c) => `"${path.basename(c.path)}"`))].join(' and ')} failed. Try another copy of the clip (an MP4 works best).`],
                         _outputPreexisted: outputPreexisted
                     }, onProgress, onComplete, onError);
                 }

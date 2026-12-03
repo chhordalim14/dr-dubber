@@ -29,22 +29,30 @@ module.exports = function createRenderRouter({
 }) {
     const router = express.Router();
 
-    // Intro & Outro settings (Export Settings): { intro, outro } each { path, name, exists } or null.
-    router.get('/branding', (req, res) => {
-        res.json({ success: true, ...(branding ? branding.get() : { intro: null, outro: null }) });
-    });
-    // { slot: 'intro' | 'outro', path: file or null to clear }
-    router.post('/branding', express.json(), async (req, res) => {
+    // Intro & Outro (its own page; lib/branding.js): the clip library, the presets, the active one.
+    const brandingRoute = (fn) => async (req, res) => {
         if (!branding) return res.status(500).json({ success: false, error: 'Intro & Outro is not available.' });
-        const { slot, path: clip } = req.body || {};
         try {
-            const p = clip ? resolveLocalFilePath(clip) : null;
-            if (clip && !p) return res.status(400).json({ success: false, error: 'That file cannot be used.' });
-            res.json({ success: true, ...(await branding.set(slot, p)) });
+            res.json({ success: true, ...(await fn(req.body || {})) });
         } catch (e) {
             res.status(e.status || 500).json({ success: false, error: e.message });
         }
+    };
+    router.get('/branding', (req, res) => {
+        res.json({ success: true, ...(branding ? branding.get() : { clips: [], presets: [], active: null }) });
     });
+    // { paths: [file] }: added to the library.
+    router.post('/branding/clips', express.json(), brandingRoute(async ({ paths }) => {
+        const list = (Array.isArray(paths) ? paths : [paths]).slice(0, 50).map((p) => resolveLocalFilePath(p)).filter(Boolean);
+        if (!list.length) throw Object.assign(new Error('That file cannot be used.'), { status: 400 });
+        return branding.addClips(list);
+    }));
+    router.post('/branding/clips/remove', express.json(), brandingRoute(({ id }) => branding.removeClip(String(id || ''))));
+    // { id?, name, items: [{ clipId, place, at }] }: a new preset (no id) or a changed one.
+    router.post('/branding/presets', express.json({ limit: '1mb' }), brandingRoute((body) => branding.savePreset(body)));
+    router.post('/branding/presets/remove', express.json(), brandingRoute(({ id }) => branding.deletePreset(String(id || ''))));
+    // { id: preset or null }: what exports use when they don't name one.
+    router.post('/branding/active', express.json(), brandingRoute(({ id }) => branding.setActive(id ? String(id) : null)));
     // Renders the server took but hasn't started yet (it checks the video's own audio first),
     // by token. They count as going: a page whose request was lost on the way (see
     // /render-progress) must wait for its own, not send it again - two renders of one file.
@@ -186,8 +194,25 @@ module.exports = function createRenderRouter({
         }
 
         // Intro & Outro, from the saved setting only (an Audio Only export has no picture to join).
-        const clips = (branding && !isAudioOnly) ? branding.forRender(renderOpts.introOutro) : { introPath: null, outroPath: null, missing: [] };
-        if (clips.missing.length) console.warn(`[Render] Intro/outro clip not found, exported without it: ${clips.missing.join(', ')}`);
+        // renderOpts.lineup (Dub Whole Series, a tab of a joined video): { preset, before, after,
+        // offset, prev }; renderOpts.introOutro: the same from an export queued before presets.
+        const lineup = renderOpts.lineup && typeof renderOpts.lineup === 'object' ? renderOpts.lineup : {};
+        const clips = (branding && !isAudioOnly)
+            ? await branding.forRender({
+                preset: typeof lineup.preset === 'string' ? lineup.preset : undefined,
+                before: lineup.before !== false,
+                after: lineup.after !== false,
+                offset: lineup.offset,
+                prev: (Array.isArray(lineup.prev) ? lineup.prev : []).map((p) => resolveLocalFilePath(p)).filter(Boolean),
+                which: renderOpts.introOutro,
+            }).catch((e) => {
+                console.warn(`[Render] Intro & Outro could not be read, exported without it: ${e.message}`);
+                return null;
+            })
+            : null;
+        const brandLineup = clips ? { before: clips.before, inserts: clips.inserts, after: clips.after, partOfJoin: !!lineup.joined } : null;
+        const missingClips = clips ? clips.missing : [];
+        if (missingClips.length) console.warn(`[Render] Intro & Outro clip not found, exported without it: ${missingClips.join(', ')}`);
 
         // 5. Run render and wait for completion
         renderVideo({
@@ -221,15 +246,17 @@ module.exports = function createRenderRouter({
             dialogueMastering: renderOpts.dialogueMastering === undefined ? true : !(renderOpts.dialogueMastering === false || renderOpts.dialogueMastering === 'false' || renderOpts.dialogueMastering === 0 || renderOpts.dialogueMastering === '0'),
             normalizeLoudness: renderOpts.normalizeLoudness === undefined ? true : !(renderOpts.normalizeLoudness === false || renderOpts.normalizeLoudness === 'false' || renderOpts.normalizeLoudness === 0 || renderOpts.normalizeLoudness === '0'),
             originalAudioPath,
-            introPath: clips.introPath,
-            outroPath: clips.outroPath,
+            // Set after ...renderOpts: a request's own clip paths are never used.
+            introPath: null,
+            outroPath: null,
+            brandLineup,
             outputPath
         },
         (progress, eta) => { },
         (outputFile, info = {}) => {
             if (!res.headersSent) {
                 const warnings = [...(info.warnings || [])];
-                if (clips.missing.length) warnings.unshift(`Exported without the ${clips.missing.join(' and ')}: the clip is not there any more. Choose it again in Export Settings → Intro & Outro.`);
+                if (missingClips.length) warnings.unshift(`Exported without ${missingClips.map((n) => `"${n}"`).join(' and ')}: the clip is not there any more. Add it again in Intro & Outro.`);
                 res.json({ success: true, message: 'Render completed successfully', outputPath: outputFile, ...(warnings.length ? { warning: warnings.join(' ') } : {}) });
             }
         },

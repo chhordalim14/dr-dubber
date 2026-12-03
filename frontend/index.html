@@ -1219,6 +1219,7 @@
   <link rel="stylesheet" href="css/text-ai.css" />
   <link rel="stylesheet" href="css/vox.css" />
   <link rel="stylesheet" href="css/fix-rushed.css" />
+  <link rel="stylesheet" href="css/intro-outro.css" />
   <script src="app.js"></script>
 
 </head>
@@ -1548,6 +1549,15 @@
                     <span class="truncate">Dub Whole Series</span>
                   </button>
                   <span class="dw-desc">All steps for a whole series, in one go</span>
+                </div>
+                <div class="dw-item">
+                  <button id="btn-intro-outro" title="Your intro, outro and other clips, placed before, inside and after every video export"
+                    onclick="window.introOutro && window.introOutro.open()"
+                    class="group flex items-center gap-2 px-3 py-2.5 bg-[var(--bg-panel)] hover:bg-emerald-500/10 border border-[var(--border-light)] hover:border-emerald-500/40 rounded-xl text-xs font-semibold text-[var(--text-primary)] transition-all active:scale-[0.97]">
+                    <i data-lucide="clapperboard" class="w-4 h-4 text-emerald-400 shrink-0 group-hover:scale-110 transition-transform"></i>
+                    <span class="truncate">Intro &amp; Outro</span>
+                  </button>
+                  <span class="dw-desc">Clips before, inside and after every export</span>
                 </div>
                 <div class="dw-item dw-item--accent">
                   <button id="btn-open-daitranscribe-deck" title="Open DAI-Transcribe Batch Studio"
@@ -3572,6 +3582,19 @@
                 <input id="ds-keep-full" type="checkbox" class="ds-switch ds-switch--sm" checked>
                 <span>Keep only the joined full video (remove part files)</span>
               </label>
+            </div>
+            <!-- Intro & Outro: the preset this series' exports get (js/intro-outro.js) -->
+            <div id="ds-branding-row" class="ds-hf-sub ds-branding" title="The clips each exported video gets. Joined into one video: the before clips once at its start, the after clips once at its end, and each inside clip at its time of the joined video. Not joined: every exported tab gets them all.">
+              <div class="ds-branding-head">
+                <i data-lucide="clapperboard"></i>
+                <span>Intro &amp; Outro</span>
+                <span id="ds-branding-where" class="ds-branding-where"></span>
+              </div>
+              <div class="ds-branding-line">
+                <select id="ds-branding-preset" class="ds-select-sm ds-branding-select" aria-label="Intro & Outro preset"></select>
+                <button type="button" id="ds-branding-edit" class="ds-chip-btn ds-branding-edit"><i data-lucide="pencil"></i>Edit</button>
+              </div>
+              <div id="ds-branding-summary" class="ds-branding-sum"></div>
             </div>
             <div id="ds-clean-row" class="ds-hf-sub" title="Once every part is exported (and joined, if you asked for that), the joined parts in &quot;DR Dubber Joined&quot; and their split tabs in &quot;DR Dubber Split&quot; that this series made are deleted - they are copies of the episodes, often many GB. Your episodes and the dubbed videos are never touched.">
               <label class="ds-inline-switch">
@@ -5875,6 +5898,82 @@
     </div>
   </div>
 
+  <!-- ── INTRO & OUTRO page: clip library + presets placing clips before / inside / after every
+       video export (js/intro-outro.js, backend/lib/branding.js) ── -->
+  <div id="modal-intro-outro" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[1000] hidden"
+    role="dialog" aria-modal="true" aria-labelledby="io-title">
+    <div class="io-window animate-modal-center">
+      <div class="io-head">
+        <span class="io-head-icon"><i data-lucide="clapperboard"></i></span>
+        <div class="min-w-0 flex-1">
+          <h2 id="io-title" class="io-head-title">Intro &amp; Outro</h2>
+          <p class="io-head-sub">Your clips, placed where you want them in every video export</p>
+        </div>
+        <span id="io-saved" class="io-saved" aria-live="polite"></span>
+        <button type="button" id="io-close" class="io-icon-btn" title="Close"><i data-lucide="x"></i></button>
+      </div>
+
+      <div class="io-body">
+        <!-- Presets -->
+        <aside class="io-presets">
+          <div class="io-col-head">
+            <span>Presets</span>
+            <button type="button" id="io-preset-new" class="io-btn io-btn--sm" title="A new, empty preset"><i data-lucide="plus"></i>New</button>
+          </div>
+          <div id="io-preset-list" class="io-preset-list custom-scrollbar"></div>
+          <button type="button" id="io-none" class="io-preset io-preset--none" title="Exports get no clips (Dub Whole Series can still pick a preset)">
+            <span class="io-preset-name">No intro &amp; outro</span>
+            <span class="io-preset-sum">Exports get no clips</span>
+          </button>
+          <p class="io-hint">The preset marked <b>Used for exports</b> goes into every video export. Dub Whole Series can pick another one.</p>
+        </aside>
+
+        <!-- The preset's lineup -->
+        <main class="io-main custom-scrollbar">
+          <div id="io-empty" class="io-empty hidden">
+            <i data-lucide="layers"></i>
+            <h3>Make your first preset</h3>
+            <p>A preset is a lineup: which clips play before the video, at which times inside it, and after it.
+              Keep one per channel or series.</p>
+            <button type="button" id="io-first-preset" class="io-btn io-btn--primary"><i data-lucide="plus"></i>New preset</button>
+          </div>
+          <div id="io-editor" class="hidden">
+            <div class="io-editor-head">
+              <input id="io-preset-name" class="io-name-input" maxlength="60" spellcheck="false" aria-label="Preset name">
+              <button type="button" id="io-use" class="io-btn"></button>
+              <button type="button" id="io-dup" class="io-icon-btn" title="Duplicate this preset"><i data-lucide="copy"></i></button>
+              <button type="button" id="io-del" class="io-icon-btn io-danger" title="Delete this preset"><i data-lucide="trash-2"></i></button>
+            </div>
+            <div class="io-strip-card">
+              <div id="io-strip" class="io-strip"></div>
+              <div class="io-strip-foot">
+                <span id="io-total"></span>
+                <label class="io-example" title="Only for this drawing: the marks inside the video are placed on a video this long">
+                  Example video length <input id="io-example" value="20:00" spellcheck="false">
+                </label>
+              </div>
+            </div>
+            <div id="io-lanes" class="io-lanes"></div>
+          </div>
+        </main>
+
+        <!-- Clip library -->
+        <aside class="io-library">
+          <div class="io-col-head">
+            <span>Clip library</span>
+            <button type="button" id="io-add-clips" class="io-btn io-btn--sm io-btn--primary"><i data-lucide="plus"></i>Add clips</button>
+          </div>
+          <div id="io-player-box" class="io-player is-empty">
+            <video id="io-player" controls playsinline preload="metadata"></video>
+            <div class="io-player-empty"><i data-lucide="play"></i></div>
+            <div id="io-player-name" class="io-player-name">Pick a clip to preview it</div>
+          </div>
+          <div id="io-clip-list" class="io-clip-list custom-scrollbar"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
   <div id="modal-render-config"
     class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[300] hidden opacity-0 transition-opacity duration-300"
     onclick="closeRenderConfigModal()">
@@ -6044,36 +6143,24 @@
           <p class="text-[10px] text-[var(--text-muted)] -mt-1">Pro broadcast vocal strip (80Hz low-cut, 3.2kHz presence clarity, optical compressor) so dialogue sits cleanly in front of music.</p>
         </div>
 
-        <!-- ── INTRO & OUTRO: joined onto every video export, every project (backend/lib/branding.js) ── -->
+        <!-- ── INTRO & OUTRO: the preset joined into every video export (js/intro-outro.js) ── -->
         <div id="render-branding-row" class="flex flex-col gap-2 p-3 rounded-xl bg-[var(--bg-base)] border border-[var(--border-light)]">
-          <label class="text-xs text-[var(--text-secondary)] font-medium flex items-center gap-2">
-            <i data-lucide="video" class="w-3.5 h-3.5 text-emerald-400"></i>
+          <label class="text-xs text-[var(--text-secondary)] font-medium flex items-center gap-2" for="branding-preset">
+            <i data-lucide="clapperboard" class="w-3.5 h-3.5 text-emerald-400"></i>
             Intro &amp; Outro
           </label>
-          <p class="text-[10px] text-[var(--text-muted)] -mt-1">Joined before and after every video export, in every
-            project. Fitted to the export's size, at the same loudness.</p>
+          <p class="text-[10px] text-[var(--text-muted)] -mt-1">Your clips joined before, inside and after every video export.
+            Fitted to the export's size, at the same loudness.</p>
           <div class="flex items-center gap-2">
-            <span class="text-[11px] text-[var(--text-secondary)] font-medium shrink-0" style="min-width: 40px">Intro</span>
-            <span id="branding-intro-name" class="flex-1 min-w-0 truncate text-[11px] text-[var(--text-muted)]">None</span>
-            <button type="button" id="branding-intro-choose" onclick="chooseBrandingClip('intro')"
-              class="h-7 rounded-lg text-[11px] font-semibold border border-[var(--border-light)] text-[var(--text-secondary)] hover:border-cyan-400/50 transition-all shrink-0"
-              style="padding: 0 10px">Choose</button>
-            <button type="button" id="branding-intro-clear" onclick="clearBrandingClip('intro')" title="Remove the intro"
-              class="h-7 w-7 rounded-lg border border-[var(--border-light)] text-[var(--text-secondary)] hover:text-red-400 transition-all shrink-0 items-center justify-center hidden">
-              <i data-lucide="x" class="w-3.5 h-3.5"></i>
-            </button>
+            <select id="branding-preset" onchange="setBrandingPreset(this.value)"
+              class="flex-1 min-w-0 h-8 rounded-lg bg-[var(--bg-panel)] border border-[var(--border-light)] text-[11px] text-[var(--text-primary)] px-2">
+              <option value="">No intro &amp; outro</option>
+            </select>
+            <button type="button" onclick="window.introOutro && window.introOutro.open(document.getElementById('branding-preset').value)"
+              class="h-8 rounded-lg text-[11px] font-semibold border border-[var(--border-light)] text-[var(--text-secondary)] hover:border-emerald-400/50 transition-all shrink-0 inline-flex items-center gap-1.5"
+              style="padding: 0 10px"><i data-lucide="pencil" class="w-3.5 h-3.5"></i>Edit</button>
           </div>
-          <div class="flex items-center gap-2">
-            <span class="text-[11px] text-[var(--text-secondary)] font-medium shrink-0" style="min-width: 40px">Outro</span>
-            <span id="branding-outro-name" class="flex-1 min-w-0 truncate text-[11px] text-[var(--text-muted)]">None</span>
-            <button type="button" id="branding-outro-choose" onclick="chooseBrandingClip('outro')"
-              class="h-7 rounded-lg text-[11px] font-semibold border border-[var(--border-light)] text-[var(--text-secondary)] hover:border-cyan-400/50 transition-all shrink-0"
-              style="padding: 0 10px">Choose</button>
-            <button type="button" id="branding-outro-clear" onclick="clearBrandingClip('outro')" title="Remove the outro"
-              class="h-7 w-7 rounded-lg border border-[var(--border-light)] text-[var(--text-secondary)] hover:text-red-400 transition-all shrink-0 items-center justify-center hidden">
-              <i data-lucide="x" class="w-3.5 h-3.5"></i>
-            </button>
-          </div>
+          <p id="branding-preset-summary" class="text-[10px] text-[var(--text-muted)]"></p>
         </div>
 
         <!-- ── SUBTITLE VISUAL STYLE PRESETS ── -->
@@ -6628,6 +6715,7 @@
   <script src="js/vox-groups.js"></script>
 <script src="js/transcribe-stepper.js"></script>
 <script src="js/studio-main.js"></script>
+<script src="js/intro-outro.js"></script>
 <script src="js/vox-gallery.js"></script>
 <script src="js/voice-capture.js"></script>
 <script src="js/vox-speakers.js"></script>

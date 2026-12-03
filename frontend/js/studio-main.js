@@ -17091,6 +17091,7 @@
         if (lost.length) lostExportsNote = `Part ${lost.map((k) => k + 1).join(", ")} wasn't fully exported when the app closed. Continue exports the rest.`;
       }
 
+      let wantedBrandPreset = ""; // the Intro & Outro preset saved, until the list is filled
       // Remembered settings.
       try {
         const prefs = JSON.parse(localStorage.getItem("aiDubberSeriesPrefs") || "null");
@@ -17105,6 +17106,7 @@
           if (typeof prefs.episodeTabs === "boolean") $("ds-episodes").checked = prefs.episodeTabs;
           if (typeof prefs.cleanWorking === "boolean") $("ds-clean").checked = prefs.cleanWorking;
           if (typeof prefs.keepFullOnly === "boolean" && $("ds-keep-full")) $("ds-keep-full").checked = prefs.keepFullOnly;
+          if (typeof prefs.brandPreset === "string") wantedBrandPreset = prefs.brandPreset;
         }
         // "Each episode its own tab" is new: the first time, every episode's own video plus the
         // whole series joined once at the end (with Hands-free).
@@ -17128,6 +17130,35 @@
         }
         sel.addEventListener("change", () => { try { localStorage.setItem(key, sel.value); } catch (e) { } });
       });
+      // Intro & Outro preset for this series' exports: "" the one Export Settings uses, "none"
+      // no clips, else a preset id (js/intro-outro.js keeps them).
+      const brandPreset = () => ($("ds-branding-preset")?.options.length ? $("ds-branding-preset").value : wantedBrandPreset);
+      function fillBrandingPresets(d) {
+        const sel = $("ds-branding-preset");
+        if (!sel || !d) return;
+        const keep = sel.options.length ? sel.value : wantedBrandPreset;
+        const opts = [["", "Same as Export Settings"], ...d.presets.map((p) => [p.id, p.name]), ["none", "No intro & outro"]];
+        sel.innerHTML = opts.map(([v, t]) => `<option value="${v.replace(/"/g, "&quot;")}">${t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]))}</option>`).join("");
+        sel.value = opts.some(([v]) => v === keep) ? keep : ""; // a deleted preset: Export Settings' one
+        showBrandingSummary();
+      }
+      function showBrandingSummary() {
+        const el = $("ds-branding-summary");
+        const io = window.introOutro;
+        if (!el || !io) return;
+        const d = io.data();
+        const v = brandPreset();
+        const p = v === "none" ? null : d.presets.find((x) => x.id === (v || d.active));
+        const ins = p ? p.items.filter((it) => it.place === "at").length : 0;
+        el.textContent = !p ? "No clips are joined in." : `${p.name}: ${io.summary(p)}${ins && mergeWanted() ? " · inside clips at their time of the joined video" : ""}`;
+      }
+      window.addEventListener("load", () => window.introOutro?.onChange(fillBrandingPresets));
+      $("ds-branding-preset")?.addEventListener("change", () => { savePrefs(); render(); });
+      $("ds-branding-edit")?.addEventListener("click", () => {
+        const v = brandPreset();
+        window.introOutro?.open(v && v !== "none" ? v : undefined);
+      });
+
       const savePrefs = () => {
         const prefs = { joinMinutes: joinMinutes(), splitMinutes: splitMinutes(), episodeTabs: $("ds-episodes").checked };
         OPTIONAL_STEPS.forEach((k) => { prefs[k] = $(`ds-step-${k}`).checked; });
@@ -17137,6 +17168,7 @@
         prefs.cleanWorking = $("ds-clean").checked;
         if ($("ds-keep-full")) prefs.keepFullOnly = $("ds-keep-full").checked;
         prefs.colorFilter = colorSel.value;
+        prefs.brandPreset = brandPreset();
         try { localStorage.setItem("aiDubberSeriesPrefs", JSON.stringify(prefs)); } catch (e) { }
       };
       // Hands-free: each finished part is exported and the next part starts by itself.
@@ -17380,6 +17412,13 @@
         $("ds-keep-full-row")?.classList.toggle("hidden", !handsFree() || !mergeWanted() || mergeScope() !== "series");
         // Episodes as tabs make no working files; the rest have joined parts and split tabs.
         $("ds-clean-row").classList.toggle("hidden", !handsFree() || episodeTabsShown());
+        // Intro & Outro: the preset hands-free exports get (by hand, Export Settings has it).
+        $("ds-branding-row")?.classList.toggle("hidden", !handsFree());
+        if ($("ds-branding-where")) {
+          $("ds-branding-where").textContent = !mergeWanted() ? "on every tab"
+            : mergeScope() === "series" ? "on the full video" : "on each part video";
+        }
+        showBrandingSummary();
         showFolder(plan?.folder || scan?.folder || "");
         const show = !!(plan || scan);
         $("ds-intro").classList.toggle("is-hidden", show);
@@ -18677,22 +18716,39 @@
         return plan.exportDir || "";
       }
 
-      // Intro & Outro (Export Settings) when the tabs are joined into one video: only the first tab
-      // of what is joined gets the intro and only the last the outro, so the joined video has
-      // each once (the joiner copies the tabs as they are). Not joined: every tab gets both.
+      // Intro & Outro (js/intro-outro.js) for a part's exports, in each item's config.lineup (the
+      // server takes the clips from the preset; backend/lib/branding.js forRender):
+      //   not joined - every tab gets the whole lineup, its inside clips at their time of the tab.
+      //   joined     - only the first tab of the joined video gets the before clips and only the
+      //                last the after clips; each inside clip goes to the tab its time falls in:
+      //                `offset` (the earlier parts of a whole-series video) plus the lengths of
+      //                `prev` (this part's earlier tabs) is where the tab starts in the joined video.
       function setIntroOutroPlaces(i, items) {
+        const preset = brandPreset() || undefined; // undefined: the one Export Settings uses
         if (!mergeWanted()) {
-          items.forEach((it) => { if (it.config) delete it.config.introOutro; });
+          items.forEach((it) => {
+            if (!it.config) return;
+            delete it.config.introOutro;
+            it.config.lineup = { preset };
+          });
           return;
         }
         const wholeSeries = mergeScope() === "series";
         const firstPart = !wholeSeries || i === 0;
         const lastPart = !wholeSeries || i === plan.parts.length - 1;
+        const offset = wholeSeries ? plan.parts.slice(0, i).reduce((s, p) => s + (p.duration || 0), 0) : 0;
+        const paths = items.map((it) => it.config?.videoFilePath || null);
         items.forEach((it, k) => {
           if (!it.config) return;
-          const intro = firstPart && k === 0;
-          const outro = lastPart && k === items.length - 1;
-          it.config.introOutro = intro && outro ? "both" : intro ? "intro" : outro ? "outro" : "none";
+          delete it.config.introOutro;
+          it.config.lineup = {
+            preset,
+            joined: true,
+            before: firstPart && k === 0,
+            after: lastPart && k === items.length - 1,
+            offset,
+            prev: paths.slice(0, k).filter(Boolean),
+          };
         });
       }
 
@@ -19146,6 +19202,7 @@
 
       $("btn-dub-series")?.addEventListener("click", () => {
         fillColorOptions(); // Custom presets saved since
+        window.introOutro?.load(); // Intro & Outro presets, maybe changed since
         modal.classList.remove("hidden");
         render();
       });
@@ -25547,59 +25604,6 @@
       const renderFilenameInput = document.getElementById("render-filename-input");
       const btnConfirmStartRender = document.getElementById("btn-confirm-start-render");
 
-      // ── Intro & Outro (Export Settings): one clip before, one after every video export, kept by
-      // the server for every project (backend/lib/branding.js). ──
-      const showBrandingClips = (data) => {
-        ["intro", "outro"].forEach((slot) => {
-          const clip = data && data[slot];
-          const name = document.getElementById(`branding-${slot}-name`);
-          const clear = document.getElementById(`branding-${slot}-clear`);
-          if (name) {
-            name.textContent = clip ? (clip.exists ? clip.name : `${clip.name} (not found)`) : "None";
-            name.title = clip ? clip.path : "";
-            name.style.color = clip ? (clip.exists ? "var(--text-primary)" : "#f87171") : "";
-          }
-          if (clear) {
-            clear.classList.toggle("hidden", !clip);
-            clear.classList.toggle("flex", !!clip);
-          }
-        });
-      };
-      const refreshBrandingClips = async () => {
-        try {
-          const data = await (await fetch("http://localhost:3001/api/branding")).json();
-          if (data.success) showBrandingClips(data);
-        } catch (_) { /* server busy: the row keeps what it showed */ }
-      };
-      const saveBrandingClip = async (slot, clipPath) => {
-        try {
-          const res = await fetch("http://localhost:3001/api/branding", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ slot, path: clipPath }),
-          });
-          const data = await res.json();
-          if (!data.success) throw new Error(data.error || "Could not save it.");
-          showBrandingClips(data);
-          showToast(clipPath ? `The ${slot} is joined onto every video export now.` : `Exports no longer get an ${slot}.`, "success");
-        } catch (e) {
-          showToast(`${slot === "intro" ? "Intro" : "Outro"}: ${e.message}`, "error");
-        }
-      };
-      window.chooseBrandingClip = async (slot) => {
-        if (!window.electronAPI?.openFile) return showToast("Choosing a clip needs the desktop app.", "error");
-        const result = await window.electronAPI.openFile({
-          title: slot === "intro" ? "Choose the intro clip" : "Choose the outro clip",
-          filters: [
-            { name: "Video", extensions: ["mp4", "mov", "m4v", "mkv", "webm", "avi"] },
-            { name: "All Files", extensions: ["*"] },
-          ],
-        });
-        if (!result || result.canceled || !result.filePath) return;
-        saveBrandingClip(slot, result.filePath);
-      };
-      window.clearBrandingClip = (slot) => saveBrandingClip(slot, null);
-
       window.closeRenderConfigModal = () => {
         modalRenderConfig.classList.remove("opacity-100");
         renderConfigPanel.classList.remove("scale-100");
@@ -25839,7 +25843,7 @@
         }
 
         modalRenderConfig.classList.remove("hidden");
-        refreshBrandingClips();
+        window.introOutro?.load(); // Intro & Outro preset (js/intro-outro.js)
         setTimeout(() => {
           modalRenderConfig.classList.add("opacity-100");
           renderConfigPanel.classList.add("scale-100");
@@ -27727,10 +27731,11 @@
             if (!proj) return;
             const audioOnly = /\.mp3$/i.test(item.config?.outputFileName || "");
             const exportDir = item.config.exportPath; // the series' own folder
-            const introOutro = item.config.introOutro; // its place in a joined video (setIntroOutroPlaces)
+            const { introOutro, lineup } = item.config; // its place in a joined video (setIntroOutroPlaces)
             Object.assign(item, buildConfigSnapshot(proj, item.config.outputFileName, audioOnly, "mp3"));
             if (exportDir) item.config.exportPath = exportDir;
-            if (introOutro) item.config.introOutro = introOutro;
+            if (lineup) item.config.lineup = lineup;
+            else if (introOutro) item.config.introOutro = introOutro;
             refreshed++;
           });
           return refreshed;

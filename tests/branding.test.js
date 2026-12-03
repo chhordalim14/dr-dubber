@@ -18,80 +18,148 @@ const probe = async (p) => {
     return { videoStream: { codec_name: 'h264' }, duration: m ? +m[1] : 3, hasAudio: true };
 };
 
-test('a clip is saved, read back and cleared; nothing set means no clips', async () => {
+const file = (dir) => path.join(dir, 'branding.json');
+
+test('clips are added to the library once, read back by another copy of the app, and removed', async () => {
     const dir = tmp();
-    const b = createBranding({ file: path.join(dir, 'branding.json'), probe });
-    assert.deepEqual(b.get(), { intro: null, outro: null });
-    assert.deepEqual(b.forRender(), { introPath: null, outroPath: null, missing: [] });
-    const intro = touch(dir, 'intro_3.mp4');
-    const r = await b.set('intro', intro);
-    assert.equal(r.intro.name, 'intro_3.mp4');
-    assert.equal(r.intro.exists, true);
-    assert.equal(b.forRender().introPath, intro);
-    // Another copy of the app reads the same file.
-    assert.equal(createBranding({ file: path.join(dir, 'branding.json'), probe }).get().intro.path, intro);
-    await b.set('intro', null);
-    assert.equal(b.get().intro, null);
+    const b = createBranding({ file: file(dir), probe });
+    assert.deepEqual(b.get(), { clips: [], presets: [], active: null });
+    const r = await b.addClips([touch(dir, 'intro_3.mp4'), touch(dir, 'sub_2.mp4')]);
+    assert.deepEqual(r.errors, []);
+    assert.equal(r.added.length, 2);
+    assert.deepEqual(r.clips.map((c) => [c.name, c.duration, c.exists]), [['intro_3.mp4', 3, true], ['sub_2.mp4', 2, true]]);
+    const again = await b.addClips([path.join(dir, 'intro_3.mp4')]);
+    assert.equal(again.clips.length, 2, 'the same file is not added twice');
+    assert.equal(again.added[0], r.added[0]);
+    assert.equal(createBranding({ file: file(dir), probe }).get().clips.length, 2);
+    await b.savePreset({ name: 'A', items: [{ clipId: r.added[0], place: 'before' }, { clipId: r.added[1], place: 'after' }] });
+    const left = b.removeClip(r.added[0]);
+    assert.deepEqual(left.clips.map((c) => c.name), ['sub_2.mp4']);
+    assert.deepEqual(left.presets[0].items.map((it) => it.place), ['after'], 'gone from the preset too');
 });
 
-test('which clips an export gets: both, intro, outro, none', async () => {
+test('not a video, too long or missing are turned away; the others are still added', async () => {
     const dir = tmp();
-    const b = createBranding({ file: path.join(dir, 'branding.json'), probe });
-    const intro = touch(dir, 'intro_3.mp4'), outro = touch(dir, 'outro_2.mp4');
-    await b.set('intro', intro);
-    await b.set('outro', outro);
-    const pick = (w) => { const r = b.forRender(w); return [r.introPath && 'intro', r.outroPath && 'outro'].filter(Boolean).join('+') || 'none'; };
-    assert.equal(pick(undefined), 'intro+outro');
-    assert.equal(pick('both'), 'intro+outro');
-    assert.equal(pick('intro'), 'intro');
-    assert.equal(pick('outro'), 'outro');
-    assert.equal(pick('none'), 'none');
-    assert.equal(pick('anything else'), 'intro+outro');
+    const b = createBranding({ file: file(dir), probe });
+    const r = await b.addClips([touch(dir, 'notes.txt'), touch(dir, `episode_${MAX_CLIP_SECONDS + 1}.mp4`), path.join(dir, 'gone.mp4'), touch(dir, 'ok_4.mp4')]);
+    assert.equal(r.errors.length, 3);
+    assert.match(r.errors[0], /not a video/);
+    assert.match(r.errors[1], /can be up to/);
+    assert.match(r.errors[2], /not there/);
+    assert.deepEqual(r.clips.map((c) => c.name), ['ok_4.mp4']);
+});
+
+test('presets: the first becomes active; saved, renamed, switched and deleted', async () => {
+    const dir = tmp();
+    const b = createBranding({ file: file(dir), probe });
+    const [c] = (await b.addClips([touch(dir, 'logo_2.mp4')])).added;
+    const a = b.savePreset({ name: 'Channel A', items: [{ clipId: c, place: 'before' }] });
+    assert.equal(a.active, a.id);
+    const second = b.savePreset({ name: '  Channel   B ', items: [{ clipId: c, place: 'at', at: 65.5 }] });
+    assert.equal(second.active, a.id, 'a second preset does not take over');
+    assert.equal(second.presets[1].name, 'Channel B');
+    assert.equal(second.presets[1].items[0].at, 65.5);
+    b.savePreset({ id: a.id, name: 'Main', items: [] });
+    assert.equal(b.get().presets[0].name, 'Main');
+    assert.equal(b.setActive(second.id).active, second.id);
+    assert.equal(b.deletePreset(second.id).active, null, 'the active one deleted: none');
+    assert.throws(() => b.savePreset({ name: 'x', items: [{ clipId: 'nope', place: 'before' }] }), /not in the library/);
+    assert.throws(() => b.savePreset({ name: 'x', items: [{ clipId: c, place: 'at', at: 0 }] }), /time after 0:00/);
+    assert.throws(() => b.savePreset({ name: 'x', items: [{ clipId: c, place: 'middle' }] }), /before, at a time, or after/);
+    assert.throws(() => b.setActive('gone'), /deleted/);
+});
+
+test('what an export gets: the active preset or the one it names, in lineup order', async () => {
+    const dir = tmp();
+    const b = createBranding({ file: file(dir), probe });
+    const [logo, intro, sub, outro, next] = (await b.addClips(['logo_1.mp4', 'intro_3.mp4', 'sub_2.mp4', 'outro_4.mp4', 'next_5.mp4'].map((n) => touch(dir, n)))).added;
+    const p = (n) => path.join(dir, n);
+    const main = b.savePreset({ name: 'Main', items: [
+        { clipId: intro, place: 'before' }, { clipId: logo, place: 'before' },
+        { clipId: sub, place: 'at', at: 600 }, { clipId: sub, place: 'at', at: 300 },
+        { clipId: outro, place: 'after' }, { clipId: next, place: 'after' },
+    ] });
+    const other = b.savePreset({ name: 'Other', items: [{ clipId: logo, place: 'after' }] });
+    let r = await b.forRender();
+    assert.deepEqual(r.before, [p('intro_3.mp4'), p('logo_1.mp4')]);
+    assert.deepEqual(r.inserts, [{ at: 300, path: p('sub_2.mp4') }, { at: 600, path: p('sub_2.mp4') }], 'by time');
+    assert.deepEqual(r.after, [p('outro_4.mp4'), p('next_5.mp4')]);
+    assert.equal(r.preset, 'Main');
+    r = await b.forRender({ preset: other.id });
+    assert.deepEqual([r.before, r.after], [[], [p('logo_1.mp4')]]);
+    assert.equal((await b.forRender({ preset: 'deleted-one' })).preset, 'Main', 'a deleted preset: the active one');
+    assert.deepEqual(await b.forRender({ preset: 'none' }), { before: [], inserts: [], after: [], missing: [], preset: null });
+    b.setActive(null);
+    assert.equal((await b.forRender()).preset, null, 'no active preset: no clips');
+    assert.equal((await b.forRender({ preset: main.id })).before.length, 2);
+});
+
+test('a tab of a joined video: before/after only at its ends, inside clips by its offset', async () => {
+    const dir = tmp();
+    const b = createBranding({ file: file(dir), probe });
+    const [intro, sub] = (await b.addClips([touch(dir, 'intro_3.mp4'), touch(dir, 'sub_2.mp4')])).added;
+    b.savePreset({ name: 'Main', items: [{ clipId: intro, place: 'before' }, { clipId: sub, place: 'at', at: 700 }] });
+    // Earlier tabs of this part: two videos of 120 s and 180 s; earlier parts: 300 s.
+    const prev = [touch(dir, 'tab1_120.mp4'), touch(dir, 'tab2_180.mp4')];
+    const r = await b.forRender({ before: false, after: false, offset: 300, prev });
+    assert.deepEqual(r.before, []);
+    assert.deepEqual(r.inserts, [{ at: 100, path: path.join(dir, 'sub_2.mp4') }], '700 - (300 + 120 + 180)');
+    // The first version's per-tab places still work for an export queued before presets.
+    assert.deepEqual((await b.forRender('outro')).before, []);
+    assert.deepEqual((await b.forRender('none')).inserts, []);
 });
 
 test('a clip that was deleted is left out and named, not an error', async () => {
     const dir = tmp();
-    const b = createBranding({ file: path.join(dir, 'branding.json'), probe });
+    const b = createBranding({ file: file(dir), probe });
     const intro = touch(dir, 'intro_3.mp4');
-    await b.set('intro', intro);
+    const [id] = (await b.addClips([intro])).added;
+    b.savePreset({ name: 'Main', items: [{ clipId: id, place: 'before' }] });
     fs.unlinkSync(intro);
-    const r = b.forRender();
-    assert.equal(r.introPath, null);
-    assert.deepEqual(r.missing, ['intro (intro_3.mp4)']);
-    assert.equal(b.get().intro.exists, false);
+    const r = await b.forRender();
+    assert.deepEqual(r.before, []);
+    assert.deepEqual(r.missing, ['intro_3.mp4']);
+    assert.equal(b.get().clips[0].exists, false);
 });
 
-test('not a video, too long, missing file or unknown slot are turned away', async () => {
+test('the first version\'s intro and outro become the library and an active "Default" preset', async () => {
     const dir = tmp();
-    const b = createBranding({ file: path.join(dir, 'branding.json'), probe });
-    await assert.rejects(b.set('intro', touch(dir, 'notes.txt')), /not a video/);
-    await assert.rejects(b.set('outro', touch(dir, `episode_${MAX_CLIP_SECONDS + 1}.mp4`)), /can be up to/);
-    await assert.rejects(b.set('intro', path.join(dir, 'gone.mp4')), /not there/);
-    await assert.rejects(b.set('logo', touch(dir, 'a_3.mp4')), /Unknown slot/);
-    assert.deepEqual(b.get(), { intro: null, outro: null }, 'nothing saved');
+    const intro = touch(dir, 'intro_3.mp4'), outro = touch(dir, 'outro_2.mp4');
+    fs.writeFileSync(file(dir), JSON.stringify({ intro, outro }));
+    const b = createBranding({ file: file(dir), probe });
+    const g = b.get();
+    assert.deepEqual(g.clips.map((c) => c.name), ['intro_3.mp4', 'outro_2.mp4']);
+    assert.equal(g.presets[0].name, 'Default');
+    assert.equal(g.active, g.presets[0].id);
+    assert.deepEqual(b.get().presets[0].id, g.presets[0].id, 'kept, not made again on each read');
+    const r = await b.forRender();
+    assert.deepEqual([r.before, r.after], [[intro], [outro]]);
 });
 
-test('a damaged settings file (e.g. zeroed by a crash) means no clips', () => {
+test('a damaged settings file (e.g. zeroed by a crash) means no clips', async () => {
     const dir = tmp();
-    const file = path.join(dir, 'branding.json');
-    fs.writeFileSync(file, Buffer.alloc(64));
-    assert.deepEqual(createBranding({ file, probe }).forRender(), { introPath: null, outroPath: null, missing: [] });
+    fs.writeFileSync(file(dir), Buffer.alloc(64));
+    assert.deepEqual(await createBranding({ file: file(dir), probe }).forRender(), { before: [], inserts: [], after: [], missing: [], preset: null });
 });
 
 test('the clips come only from the saved setting, never from an export request', () => {
     const route = fs.readFileSync(path.join(repo, 'backend', 'routes', 'render.js'), 'utf8');
     const call = route.slice(route.indexOf('renderVideo({'));
-    // Set after ...renderOpts, so a request's own introPath/outroPath is always replaced.
-    assert.ok(call.indexOf('...renderOpts') < call.indexOf('introPath: clips.introPath'));
-    assert.match(call, /outroPath: clips\.outroPath/);
+    // Set after ...renderOpts, so a request's own clip paths are always replaced.
+    assert.ok(call.indexOf('...renderOpts') < call.indexOf('introPath: null'));
+    assert.ok(call.indexOf('...renderOpts') < call.indexOf('brandLineup,'));
+    assert.match(call, /outroPath: null/);
 });
 
-test('Dub Whole Series: joined tabs get the intro on the first and the outro on the last only', () => {
+test('Dub Whole Series: a joined video gets the before clips once, the after clips once, inside clips by offset', () => {
     const js = fs.readFileSync(path.join(repo, 'frontend', 'js', 'studio-main.js'), 'utf8');
     assert.match(js, /setIntroOutroPlaces\(i, items\);\s*seriesExports\.set\(part/);
-    assert.match(js, /it\.config\.introOutro = intro && outro \? "both" : intro \? "intro" : outro \? "outro" : "none";/);
+    assert.match(js, /before: firstPart && k === 0,\s*after: lastPart && k === items\.length - 1,\s*offset,\s*prev: paths\.slice\(0, k\)/);
     // A failed tab rendered again keeps its place.
-    assert.match(js, /const introOutro = item\.config\.introOutro;[\s\S]{0,300}if \(introOutro\) item\.config\.introOutro = introOutro;/);
+    assert.match(js, /const \{ introOutro, lineup \} = item\.config;[\s\S]{0,300}if \(lineup\) item\.config\.lineup = lineup;/);
+    // The route reads the lineup and asks the saved presets for the clips.
+    const route = fs.readFileSync(path.join(repo, 'backend', 'routes', 'render.js'), 'utf8');
+    assert.match(route, /branding\.forRender\(\{[\s\S]{0,400}offset: lineup\.offset,[\s\S]{0,200}prev:/);
 });
 
 // ── Real exports (FFmpeg) ──
@@ -141,5 +209,38 @@ test('a clip that cannot be read is left out with a note, and the export still c
     fs.writeFileSync(bad, 'not a video');
     const r = await exportWith(dir, 'broken.mp4.out.mp4', { introPath: bad, outroPath: path.join(dir, 'outro.mp4') });
     assert.equal(info(r.out).duration, 7, '6 s + 1 s outro');
-    assert.match(r.warnings.join(' '), /without the intro/);
+    assert.match(r.warnings.join(' '), /without "broken\.mp4"/);
+});
+
+// The picture's colour at time t (one pixel, the frame averaged): [r, g, b].
+function colorAt(f, t) {
+    const raw = spawnSync(FF, ['-v', 'error', '-ss', String(t), '-i', f, '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout;
+    return [...raw.subarray(0, 3)];
+}
+
+test('a clip placed inside the video plays there: the video is cut and goes on after it', { skip: !FF && 'FFmpeg not found', timeout: 180000 }, async () => {
+    const dir = tmp();
+    makeClips(dir);
+    const red = path.join(dir, 'outro.mp4'); // 1 s, red, no sound
+    const r = await exportWith(dir, 'inside.mp4', {
+        brandLineup: { before: [path.join(dir, 'intro.mp4')], inserts: [{ at: 3, path: red }, { at: 30, path: red }], after: [red] },
+    });
+    // 2 s intro + 3 s + 1 s red + 3 s + 1 s red; the clip at 30 s is past the 6 s video's end.
+    assert.deepEqual(info(r.out), { duration: 10, size: '720x1280', fps: '25/1', frames: 250, audio: true });
+    assert.match(r.warnings.join(' '), /"outro\.mp4" was not joined in: it is placed at 0:30, after the video ends/);
+    // Red with black bars above and below (a landscape clip in a portrait frame).
+    const isRed = ([R, G, B]) => R > 60 && G < 30 && B < 30;
+    assert.ok(isRed(colorAt(r.out, 5.5)), 'the inside clip at 2 s + 3 s');
+    assert.ok(!isRed(colorAt(r.out, 4.5)) && !isRed(colorAt(r.out, 6.5)), 'the video before and after it');
+    assert.ok(isRed(colorAt(r.out, 9.5)), 'the after clip');
+    const errs = spawnSync(FF, ['-v', 'error', '-i', r.out, '-f', 'null', '-'], { encoding: 'utf8' }).stderr.trim();
+    assert.equal(errs, '', 'decodes cleanly');
+});
+
+test('a tab of a joined video says nothing about inside clips that belong to the other tabs', { skip: !FF && 'FFmpeg not found', timeout: 180000 }, async () => {
+    const dir = tmp();
+    makeClips(dir);
+    const r = await exportWith(dir, 'tab.mp4', { brandLineup: { before: [], inserts: [{ at: 30, path: path.join(dir, 'outro.mp4') }], after: [], partOfJoin: true } });
+    assert.deepEqual(r.warnings, []);
+    assert.equal(info(r.out).duration, 6);
 });

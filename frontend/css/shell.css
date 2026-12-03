@@ -5788,6 +5788,64 @@ body.kbd-nav .app-header button:focus-visible {
   font-size: 12.5px;
 }
 
+/* Intro & Outro: the preset this series' exports get (js/intro-outro.js) */
+#modal-dub-series .ds-branding {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 6px;
+}
+
+#modal-dub-series .ds-branding-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+#modal-dub-series .ds-branding-head svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+}
+
+#modal-dub-series .ds-branding-where {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+#modal-dub-series .ds-branding-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+#modal-dub-series .ds-branding-select {
+  flex: 1;
+  min-width: 0;
+}
+
+#modal-dub-series .ds-branding-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+#modal-dub-series .ds-branding-edit svg {
+  width: 12px;
+  height: 12px;
+}
+
+#modal-dub-series .ds-branding-sum {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 
 /* Parts list */
 /* The left column scrolls, so the list shows every part. */
