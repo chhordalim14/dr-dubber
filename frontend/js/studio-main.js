@@ -18184,33 +18184,81 @@
         // get the free time after them, or Gemini shortens them and they are voiced again.
         // Not repeated until none are left: taking the worst rushing out is enough, and a
         // line that is only a little fast keeps its full translation.
-        setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Checking rushed lines`);
+        // Edge says the lines that still need a stretch again at their own pace (natural, not
+        // stretched); what is left is a small stretch. VoxCPM2 takes its pace from the actor.
+        // Those lines are voiced again WHILE Gemini shortens the rushed ones: the two sets don't
+        // overlap (a line sent to Gemini waits, and gets its own pace once its new text is voiced).
+        // One after the other, Microsoft sat idle for the whole Gemini wait and Gemini for the
+        // whole re-voicing (2026-12-03: 778 of 1666 lines re-paced in one part).
+        const edge = !voxCmp2Load().enabled; // the engine Generate All uses (g.vox is unset on a Continue with every line voiced)
+        const partLabel = `Part ${plan.current + 1}/${plan.parts.length}`;
+        setLabel(`${partLabel} · Checking rushed lines`);
+        const fitPlan = planFastLinesAllTabs();
+        const waiting = new Map([...fitPlan.toShorten].map(([proj, list]) => [proj, new Set(list.map((s) => String(s.id)))]));
+        const isWaiting = (proj, sub) => !!waiting.get(proj)?.has(String(sub.id));
+        let slowed = 0, pacedEarly = 0, pacedLate = 0;
+        if (edge) {
+          slowed = fillShortVoicesAllTabs(); // a voice to be slowed is said slower instead
+          pacedEarly = nativePaceAllTabs({ skip: isWaiting });
+        }
+        let voicingLabel = pacedEarly ? `Voicing ${pacedEarly} line(s) at their own pace` : "";
+        let shortenLabel = fitPlan.total ? `Shortening ${fitPlan.total} rushed line(s)` : "";
+        const showBoth = () => setLabel([partLabel, voicingLabel, shortenLabel].filter(Boolean).join(" · "));
+        showBoth();
+        let voiceFailed = null; // no new Gemini request after the voicing beside it failed
         const s0 = Date.now();
-        const fit = await fitFastLinesAllTabs({
-          checkStop,
-          onProgress: (done, total) => setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Shortening rushed lines ${done}/${total}`),
+        const shortening = shortenFastLines(fitPlan.toShorten, {
+          checkStop: () => {
+            checkStop();
+            if (voiceFailed) throw voiceFailed;
+          },
+          onProgress: (done, total) => {
+            shortenLabel = `Shortening rushed lines ${done}/${total}`;
+            showBoth();
+          },
+        }).finally(() => {
+          took.shorten += Date.now() - s0;
+          shortenLabel = "";
+          showBoth();
         });
-        took.shorten += Date.now() - s0;
-        if (fit.shortened) {
-          setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Voicing ${fit.shortened} shortened line(s)`);
+        const voicing = !pacedEarly ? Promise.resolve() : (async () => {
+          g = await runGenerate();
+          await voiceMissingLines();
+        })().catch((e) => {
+          voiceFailed = e;
+          throw e;
+        }).finally(() => {
+          voicingLabel = "";
+          showBoth();
+        });
+        const [sh, vo] = await Promise.allSettled([shortening, voicing]);
+        if (sh.status === "rejected") throw sh.reason;
+        if (vo.status === "fulfilled" && pacedEarly) refitPacedLinesAllTabs();
+        // Answers that came in are put in even when the step stops here (as Fix Rushed Lines does):
+        // Continue voices them instead of asking Gemini again.
+        const shortened = sh.value.apply();
+        if (vo.status === "rejected") throw vo.reason;
+        if (sh.value.stopError) throw sh.value.stopError;
+        const fit = { extended: fitPlan.extended, shortened };
+        if (shortened) {
+          setLabel(`${partLabel} · Voicing ${shortened} shortened line(s)`);
           g = await runGenerate();
           await voiceMissingLines();
           refitShortenedLinesAllTabs();
         }
-        let slowed = fillShortVoicesAllTabs();
-        // Edge says the lines that still need a stretch again at their own pace (natural, not
-        // stretched); what is left is a small stretch. VoxCPM2 takes its pace from the actor.
-        let paced = 0;
-        if (!voxCmp2Load().enabled) { // the engine Generate All uses (g.vox is unset on a Continue with every line voiced)
-          paced = nativePaceAllTabs();
-          if (paced) {
-            setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Voicing ${paced} line(s) at their own pace`);
+        slowed = fillShortVoicesAllTabs();
+        if (edge) {
+          // The lines that waited for Gemini: shortened and voiced, or left as they were.
+          pacedLate = nativePaceAllTabs({ skip: (proj, sub) => !isWaiting(proj, sub) });
+          if (pacedLate) {
+            setLabel(`${partLabel} · Voicing ${pacedLate} line(s) at their own pace`);
             g = await runGenerate();
             await voiceMissingLines();
             refitPacedLinesAllTabs();
             slowed = fillShortVoicesAllTabs();
           }
         }
+        const paced = pacedEarly + pacedLate;
         // Last check: no subtitle on screen goes out silent. Match's "Subtitles with no line" asked
         // Gemini once; if it did not answer (2026-11-09: Gmails signed out, "Gmails only" on), the
         // export went out with the actor's lines silent - 6 subtitles in a row at a piece's end.
@@ -18253,7 +18301,7 @@
         if (paced) note += ` · ${paced} line(s) said at their own pace to fit the actor`;
         if (slowed) note += ` · ${slowed} short voice(s) slowed to last as long as the actor`;
         if (rescued) note += ` · ${rescued} subtitle(s) that had no voice got one`;
-        const times = [["voicing", took.voice], ["shortening (Gemini)", took.shorten], ["missing lines (Gemini)", took.rescue]]
+        const times = [["voicing", took.voice], [pacedEarly ? "shortening (Gemini, beside the voicing)" : "shortening (Gemini)", took.shorten], ["missing lines (Gemini)", took.rescue]]
           .filter(([, ms]) => ms >= 1000).map(([what, ms]) => `${what} ${fmtDur(ms / 1000)}`);
         if (times.length) note += ` · time: ${times.join(", ")}`;
         return note;
@@ -20306,13 +20354,16 @@
     // fixes as Fix Rushed Lines, without the dialog: move the line's end into the free
     // time before the next line (no text change), then have Gemini shorten the lines that are
     // still clearly rushed. Shortened lines are left "idle" for Generate to voice again.
-    // The tabs are shortened at once, one API key each (like the series' Transcribe): one tab
-    // after another, a busy Google held up the whole step for every tab in turn.
+    // Done in two halves so the series can voice other lines while Gemini works
+    // (planFastLinesAllTabs, then shortenFastLines and its apply()); fitFastLinesAllTabs does both.
     const SERIES_FIT_SPEED = 1.3; // only lines that clearly sound rushed are rewritten
-    const SERIES_FIT_MAX_PARALLEL = 6; // tabs shortened at once (Batch Transcribe's cap)
+    const SERIES_FIT_MAX_PARALLEL = 6; // Gemini requests at once (Batch Transcribe's cap)
     // Fewer on a small PC (Settings > Performance, js/pc-profile.js).
     const seriesFitAtOnce = () => (typeof pcLimit === "function" ? pcLimit("fitTabs", SERIES_FIT_MAX_PARALLEL) : SERIES_FIT_MAX_PARALLEL);
-    async function fitFastLinesAllTabs({ onProgress = () => { }, checkStop = () => { } } = {}) {
+
+    // The local half: a rushed line gets the free time after it, and the lines still clearly
+    // rushed are listed for Gemini (project -> [sub]). Nothing is asked yet.
+    function planFastLinesAllTabs() {
       saveCurrentProjectState(); // the open tab's edits live in `subtitles`
       const tabDuration = (proj) => (proj.duration > 0 ? proj.duration : Infinity); // not the open tab's length
       let extended = 0;
@@ -20336,60 +20387,93 @@
           }
         }
       }
-
+      refreshActiveTabFromProject(); // the open tab shows the moved ends (and a later save keeps them)
       const total = [...toShorten.values()].reduce((n, l) => n + l.length, 0);
-      let shortened = 0, done = 0;
-      const geminiKeys = getFastGeminiConfig().keys;
-      // No Gemini key but CodeCraft set up: one worker; the server sends it to CodeCraft.
-      const keys = geminiKeys.length ? geminiKeys : (window.textAi?.ready() ? [""] : []);
-      if (total && keys.length) {
-        const tabs = [...toShorten];
-        let next = 0;
-        let stopError = null; // the first Stop: no worker starts another request after it
+      return { extended, toShorten, total };
+    }
+
+    // The keys a shortening request may start on: Settings' API keys and the Gemini Web Router's
+    // ready Gmails, in the order the router page asks for text work (Smart Split: Gmails first,
+    // API keys as backups). Each is a lane of its own. Only Settings' keys used to count, so one
+    // API key and five Gmails shortened one tab at a time.
+    async function fastShortenKeys() {
+      let keys = getFastGeminiConfig().keys;
+      try {
+        if (window.geminiRouterKeys) await window.geminiRouterKeys();
+        const pool = typeof window.getActiveApiKeys === "function" ? window.getActiveApiKeys("text") : null;
+        if (Array.isArray(pool) && pool.length) keys = pool.filter(Boolean);
+      } catch (e) { /* the Settings keys alone */ }
+      // No key at all but CodeCraft set up: one lane; the server sends it to CodeCraft.
+      return keys.length ? keys : (window.textAi?.ready() ? [""] : []);
+    }
+
+    // The Gemini half. The listed lines go FAST_CONDENSE_CHUNK to a request (ids are only unique
+    // within a tab), and the requests are shared by every lane, so a tab with many rushed lines no
+    // longer keeps one key busy while the others wait. Each lane starts on its own key, the others
+    // as backups. Answers are kept, not put in the tabs: apply() does that, by id and only where
+    // the line still says what was sent, so the tabs may be voiced (and saved) meanwhile.
+    // stopError: the first Stop - no lane starts another request after it.
+    async function shortenFastLines(toShorten, { onProgress = () => { }, checkStop = () => { } } = {}) {
+      const jobs = [];
+      for (const [proj, list] of toShorten) {
+        for (let i = 0; i < list.length; i += FAST_CONDENSE_CHUNK) jobs.push({ proj, chunk: list.slice(i, i + FAST_CONDENSE_CHUNK) });
+      }
+      const total = jobs.reduce((n, j) => n + j.chunk.length, 0);
+      const answers = []; // { proj, id, sent, text }
+      let stopError = null;
+      const keys = jobs.length ? await fastShortenKeys() : [];
+      if (jobs.length && keys.length) {
+        let next = 0, done = 0;
         const worker = async (w) => {
-          // This worker's own key first, the others as backups.
           const apiKeys = [keys[w], ...keys.filter((k, i) => i !== w)];
-          while (next < tabs.length && !stopError) {
-            const [proj, list] = tabs[next++];
-            // One request per tab chunk: ids are only unique within a tab.
-            for (let i = 0; i < list.length && !stopError; i += FAST_CONDENSE_CHUNK) {
-              try {
-                checkStop();
-              } catch (e) {
-                stopError = stopError || e;
-                return;
-              }
-              const chunk = list.slice(i, i + FAST_CONDENSE_CHUNK);
-              onProgress(done, total);
-              const results = await requestFastCondense(chunk, { proj, quiet: true, apiKeys });
-              done += chunk.length;
-              (results || []).forEach((r) => {
-                const sub = chunk.find((s) => String(s.id) === String(r.id));
-                const text = String(r.condensedText || "").trim();
-                if (!sub || !text || text === String(sub.text).trim() || !isSpeakableText(text)) return;
-                if (fastSpokenLength(text) >= fastSpokenLength(sub.text)) return; // no shorter: keep the line as it is
-                sub.text = text;
-                sub.speed = 1.0;
-                sub.audioStatus = "idle"; // Generate voices it again
-                sub._fitShortened = true;
-                shortened++;
-              });
+          while (next < jobs.length && !stopError) {
+            try {
+              checkStop();
+            } catch (e) {
+              stopError = stopError || e;
+              return;
             }
+            const { proj, chunk } = jobs[next++];
+            onProgress(done, total);
+            const results = await requestFastCondense(chunk, { proj, quiet: true, apiKeys });
+            done += chunk.length;
+            (results || []).forEach((r) => {
+              const sub = chunk.find((s) => String(s.id) === String(r.id));
+              const text = String(r.condensedText || "").trim();
+              if (!sub || !text || text === String(sub.text).trim() || !isSpeakableText(text)) return;
+              if (fastSpokenLength(text) >= fastSpokenLength(sub.text)) return; // no shorter: keep the line as it is
+              answers.push({ proj, id: String(sub.id), sent: sub.text, text });
+            });
           }
         };
-        // Every worker is waited for, so no answer lands in a tab after this returns.
-        await Promise.all(Array.from({ length: Math.min(seriesFitAtOnce(), keys.length, tabs.length) }, (_, w) => worker(w)));
+        // Every lane is waited for, so no answer comes in after this returns.
+        await Promise.all(Array.from({ length: Math.min(seriesFitAtOnce(), keys.length, jobs.length) }, (_, w) => worker(w)));
         onProgress(done, total);
-        // Stopped: the open tab still shows what was changed before the Stop (its next save
-        // would otherwise write the old lines back).
-        if (stopError) {
-          refreshActiveTabFromProject();
-          throw stopError;
-        }
       }
+      const apply = () => {
+        saveCurrentProjectState();
+        let shortened = 0;
+        for (const a of answers) {
+          const sub = (a.proj.subtitles || []).find((s) => String(s.id) === a.id);
+          if (!sub || sub.text !== a.sent) continue; // gone or edited since it was sent
+          // Its own pace was worked out for the longer text (nativeRateOf drops it): said normally again.
+          Object.assign(sub, { text: a.text, speed: 1.0, audioStatus: "idle", _fitShortened: true });
+          shortened++;
+        }
+        refreshActiveTabFromProject();
+        return shortened;
+      };
+      return { apply, stopError, asked: total };
+    }
 
-      refreshActiveTabFromProject();
-      return { extended, shortened, rushed: total };
+    // Both halves, one after the other. Stopped: what was answered before the Stop is still put in
+    // (the open tab shows it), then the Stop is thrown.
+    async function fitFastLinesAllTabs({ onProgress = () => { }, checkStop = () => { } } = {}) {
+      const plan = planFastLinesAllTabs();
+      const s = await shortenFastLines(plan.toShorten, { onProgress, checkStop });
+      const shortened = s.apply();
+      if (s.stopError) throw s.stopError;
+      return { extended: plan.extended, shortened, rushed: plan.total };
     }
 
     // ── VoxCPM2: rushed lines shortened before they are voiced ──
@@ -20741,14 +20825,16 @@
     }
 
     // Marks the voiced lines that need a stretch to be voiced again at their own pace (left idle
-    // for Generate). Returns how many.
-    function nativePaceAllTabs() {
+    // for Generate). Returns how many. skip(proj, sub): lines left for later (the ones Gemini is
+    // shortening - their new text gets its own pace once it is voiced).
+    function nativePaceAllTabs({ skip = null } = {}) {
       saveCurrentProjectState();
       let marked = 0;
       for (const proj of projects) {
         for (const sub of proj.subtitles || []) {
           const speed = parseFloat(sub.speed) || 1.0;
           if (sub.audioStatus !== "ready" || !isSpeakableText(sub.text) || Math.abs(speed - 1) < NATIVE_MIN_CHANGE) continue;
+          if (skip && skip(proj, sub)) continue;
           const was = nativeRateOf(sub);
           const rate = Math.max(NATIVE_MIN_RATE, Math.min(NATIVE_MAX_RATE, Math.round(((1 + was / 100) * speed - 1) * 100)));
           if (rate === was) continue; // already at the limit: the stretch stays

@@ -18,12 +18,13 @@ const ScreenSync = require('../frontend/js/screen-sync.js');
 
 // keys: the API keys in Settings. delayMs: how long each fake Gemini answer takes (to see
 // requests overlap). env.maxParallel: most requests that were running at once.
-function makeEnv({ condense, missing = () => [], split = () => [], keys = ['k1'], delayMs = 0 }) {
+// pool: what window.getActiveApiKeys('text') gives (Settings keys and the router's ready Gmails).
+function makeEnv({ condense, missing = () => [], split = () => [], keys = ['k1'], delayMs = 0, pool = null }) {
   const env = {
     projects: [], activeProjectIndex: -1, subtitles: [], activeAudios: {}, duration: 0,
     requests: [], running: 0, maxParallel: 0, cancelled: [],
   };
-  const factory = new Function('env', 'condense', 'missing', 'split', 'keysJson', 'delayMs', 'KhmerSpeech', 'ScreenSync', `
+  const factory = new Function('env', 'condense', 'missing', 'split', 'keysJson', 'delayMs', 'KhmerSpeech', 'ScreenSync', 'pool', `
     let { projects, activeProjectIndex, subtitles, activeAudios, duration } = env;
     const saveCurrentProjectState = () => { }, renderSubtitles = () => { }, updateContextualControls = () => { };
     const showToast = () => { }, saveStateToPast = () => { }, saveProjectStateDirectly = () => { };
@@ -33,6 +34,7 @@ function makeEnv({ condense, missing = () => [], split = () => [], keys = ['k1']
     const document = { getElementById: () => null, querySelector: () => null };
     const CSS = { escape: (s) => s };
     const window = { KhmerSpeech, ScreenSync, defaultVoiceFor: (g) => (g === 'Female' ? 'Female' : 'Male') };
+    if (pool) Object.assign(window, { geminiRouterKeys: async () => ({ keys: pool }), getActiveApiKeys: (task) => (task === 'text' ? pool : []) });
     const fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
       if (url.endsWith('/api/cancel-transcribe')) {
@@ -56,9 +58,9 @@ function makeEnv({ condense, missing = () => [], split = () => [], keys = ['k1']
     };
     ${voiceSlotSrc}
     ${fastBlock}
-    return { shortenForVoxCpm2, fillMissingScreenLinesAllTabs, splitJoinedLinesAllTabs, joinedLinesOf, fitFastLinesAllTabs, refitShortenedLinesAllTabs, countRushedLinesAllTabs, fillShortVoicesAllTabs, nativePaceAllTabs, refitPacedLinesAllTabs, boostVoicesOverMusic, musicLevelDb, analyzeSubPace, settleMatchedSubtitles, setProjects: (p) => { projects = p; }, setActive: (i, live) => { activeProjectIndex = i; subtitles = live; }, getLive: () => subtitles };
+    return { planFastLinesAllTabs, shortenFastLines, shortenForVoxCpm2, fillMissingScreenLinesAllTabs, splitJoinedLinesAllTabs, joinedLinesOf, fitFastLinesAllTabs, refitShortenedLinesAllTabs, countRushedLinesAllTabs, fillShortVoicesAllTabs, nativePaceAllTabs, refitPacedLinesAllTabs, boostVoicesOverMusic, musicLevelDb, analyzeSubPace, settleMatchedSubtitles, setProjects: (p) => { projects = p; }, setActive: (i, live) => { activeProjectIndex = i; subtitles = live; }, getLive: () => subtitles };
   `);
-  return { env, api: factory(env, condense, missing, split, JSON.stringify(keys), delayMs, KhmerSpeech, ScreenSync) };
+  return { env, api: factory(env, condense, missing, split, JSON.stringify(keys), delayMs, KhmerSpeech, ScreenSync, pool) };
 }
 
 // A line: text slot [start, end], voice of baseDur seconds.
@@ -206,10 +208,61 @@ describe('fit rushed lines (Dub Whole Series)', () => {
     assert.equal(api.countRushedLinesAllTabs(), 1, 'still a little fast: reported, not chased');
   });
 
+  test('Gmails from the router are lanes too: one API key and two Gmails shorten three tabs at once', async () => {
+    const pool = ['gweb:a', 'gweb:b', 'k1'];
+    const { env, api } = makeEnv({ condense: (subs) => subs.map((s) => ({ id: s.id, condensedText: 'ទៅ!' })), keys: ['k1'], pool, delayMs: 30 });
+    const tabs = [1, 2, 3].map(() => ({ duration: 60, subtitles: [line('a', 0, 1, 3), line('b', 1.05, 3, 1)] }));
+    api.setProjects(tabs);
+    const r = await api.fitFastLinesAllTabs();
+    assert.equal(r.shortened, 3);
+    assert.equal(env.maxParallel, 3);
+    assert.deepEqual(env.requests.map((b) => b.apiKey).sort(), [...pool].sort(), 'each lane starts on its own key');
+  });
+
+  test('a tab with many rushed lines is spread over every lane, 40 lines a request', async () => {
+    const { env, api } = makeEnv({ condense: (subs) => subs.map((s) => ({ id: s.id, condensedText: 'ទៅ!' })), keys: ['k1', 'k2', 'k3'], delayMs: 30 });
+    // 100 rushed lines with no room after them: 3 requests (40 + 40 + 20), all at once.
+    const subs = Array.from({ length: 100 }, (_, k) => line(`l${k}`, k * 2, k * 2 + 1, 3));
+    api.setProjects([{ duration: 199.2, subtitles: subs }]); // the last line has no room after it either
+    const r = await api.fitFastLinesAllTabs();
+    assert.equal(r.shortened, 100);
+    assert.deepEqual(env.requests.map((b) => b.subtitles.length), [40, 40, 20]);
+    assert.equal(env.maxParallel, 3);
+  });
+
+  test('shortening keeps its answers until apply(): the tabs can be voiced and saved meanwhile', async () => {
+    const { api } = makeEnv({ condense: (subs) => subs.map((s) => ({ id: s.id, condensedText: 'ទៅ!' })) });
+    const tab = { duration: 60, subtitles: [line('a', 0, 1, 3), line('b', 1.05, 3, 1), line('c', 3.05, 4, 3), line('d', 4.05, 6, 1)] };
+    api.setProjects([tab]);
+    const plan = api.planFastLinesAllTabs();
+    assert.equal(plan.total, 2);
+    const s = await api.shortenFastLines(plan.toShorten);
+    assert.equal(tab.subtitles[0].text, line('a', 0, 1, 3).text, 'nothing put in yet');
+    assert.equal(tab.subtitles[0].audioStatus, 'ready');
+    // Meanwhile the tab was saved (new objects) and line c was edited by hand.
+    tab.subtitles = tab.subtitles.map((x) => ({ ...x }));
+    tab.subtitles[2].text = 'ខ្ញុំកែដោយដៃ';
+    assert.equal(s.apply(), 1);
+    assert.equal(tab.subtitles[0].text, 'ទៅ!');
+    assert.equal(tab.subtitles[0].audioStatus, 'idle');
+    assert.equal(tab.subtitles[0]._fitShortened, true);
+    assert.equal(tab.subtitles[2].text, 'ខ្ញុំកែដោយដៃ', 'an edited line keeps the edit');
+  });
+
+  test('Dub Whole Series voices the own-pace lines while Gemini shortens, then the shortened ones', () => {
+    const main = src.replace(/\r\n/g, '\n');
+    const step = main.slice(main.indexOf('      async function generateStep() {'), main.indexOf('      function noEngineInstalled(p) {'));
+    assert.match(step, /Promise\.allSettled\(\[shortening, voicing\]\)/);
+    assert.ok(step.indexOf('nativePaceAllTabs({ skip: isWaiting })') < step.indexOf('shortenFastLines('), 'own-pace lines marked before Gemini is asked');
+    assert.ok(step.indexOf('sh.value.apply()') > step.indexOf('Promise.allSettled('), 'answers put in only once the voicing beside them is done');
+    assert.match(step, /nativePaceAllTabs\(\{ skip: \(proj, sub\) => !isWaiting\(proj, sub\) \}\)/, 'the waiting lines get their pace afterwards');
+  });
+
   test('Dub Whole Series runs the rushed-line fix once per part, not until none are left', () => {
     const main = src.replace(/\r\n/g, '\n');
     const step = main.slice(main.indexOf('      async function generateStep() {'), main.indexOf('      function noEngineInstalled(p) {'));
-    assert.equal((step.match(/await fitFastLinesAllTabs\(/g) || []).length, 1);
+    assert.equal((step.match(/planFastLinesAllTabs\(\)/g) || []).length, 1);
+    assert.equal((step.match(/shortenFastLines\(/g) || []).length, 1);
     assert.ok(!/for \(let round/.test(step), 'no repeat rounds');
     assert.match(step, /const stillRushed = countRushedLinesAllTabs\(\);/);
   });
@@ -310,7 +363,7 @@ describe('short voices last as long as the actor', () => {
 
   test('Dub Whole Series fills short voices after the rushed-line fix', () => {
     const gen = src.slice(src.indexOf('      async function generateStep() {'), src.indexOf('      function noEngineInstalled('));
-    assert.ok(gen.indexOf('fillShortVoicesAllTabs()') > gen.indexOf('fitFastLinesAllTabs('));
+    assert.ok(gen.lastIndexOf('fillShortVoicesAllTabs()') > gen.indexOf('sh.value.apply()'));
   });
 });
 
@@ -327,6 +380,15 @@ describe("Edge's own pace instead of a stretch", () => {
     assert.equal(fast.ttsRate, 20);
     assert.equal(fine.audioStatus, 'ready');
     assert.equal(tiny.audioStatus, 'ready', 'a 2% stretch is not heard: not voiced again');
+  });
+
+  test('skip: lines waiting for Gemini are left for later', () => {
+    const { api } = makeEnv({ condense: () => [] });
+    const tab = { duration: 60, subtitles: [{ ...line('a', 0, 2, 1.5), speed: 0.85 }, { ...line('b', 2.05, 4, 2.4), speed: 1.2 }] };
+    api.setProjects([tab]);
+    assert.equal(api.nativePaceAllTabs({ skip: (proj, sub) => sub.id === 'b' }), 1);
+    assert.equal(tab.subtitles[0].audioStatus, 'idle');
+    assert.equal(tab.subtitles[1].audioStatus, 'ready');
   });
 
   test('never slower than -15% or faster than +35%; a line already at the limit is not voiced again', () => {
@@ -367,7 +429,7 @@ describe("Edge's own pace instead of a stretch", () => {
 
   test('Dub Whole Series voices the stretched lines again at their own pace, with Edge only', () => {
     const gen = src.slice(src.indexOf('      async function generateStep() {'), src.indexOf('      function noEngineInstalled('));
-    assert.match(gen, /if \(!voxCmp2Load\(\)\.enabled\) \{[\s\S]*nativePaceAllTabs\(\)[\s\S]*runGenerate\(\)[\s\S]*refitPacedLinesAllTabs\(\)[\s\S]*fillShortVoicesAllTabs\(\)/);
+    assert.match(gen, /const edge = !voxCmp2Load\(\)\.enabled;[\s\S]*if \(edge\) \{[\s\S]*nativePaceAllTabs\(\{ skip: isWaiting \}\)[\s\S]*runGenerate\(\)[\s\S]*refitPacedLinesAllTabs\(\)[\s\S]*fillShortVoicesAllTabs\(\)/);
     assert.ok(gen.indexOf('countRushedLinesAllTabs()') > gen.indexOf('refitPacedLinesAllTabs()'), 'rushed lines counted after');
   });
 
