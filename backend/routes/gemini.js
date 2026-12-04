@@ -916,6 +916,12 @@ const TRANSCRIBE_MAX_LANES = 24;
 const transcribeProgress = new Map(); // requestId -> { done, total }
 const activeTranscribeRequests = new Map(); // requestId -> AbortController
 const TRANSCRIBE_EMOTIONS = ['Neutral', 'Angry', 'Sad', 'Whisper', 'Excited', 'Royal', 'Romantic', 'Fear'];
+// Transcribe listens first and translates after, as two requests (the way DAI Dubber Pro's
+// "3.5 Transcribe" works). The audio request only writes down what is said: the original words,
+// when, who and how. The Khmer comes from a text request over the whole transcript afterwards
+// (translateSourceLines - the same translation Translate SRT uses), so one request no longer has
+// to hear, time, tell speakers apart and translate at once. No "text" here: the Khmer is not
+// asked of the audio request at all.
 const TRANSCRIBE_RESPONSE_SCHEMA = {
     type: 'ARRAY',
     items: {
@@ -923,14 +929,13 @@ const TRANSCRIBE_RESPONSE_SCHEMA = {
         properties: {
             start: { type: 'STRING' },
             end: { type: 'STRING' },
-            text: { type: 'STRING' },
             originalText: { type: 'STRING' },
             speaker: { type: 'STRING' },
             gender: { type: 'STRING', enum: ['Male', 'Female'] },
             emotion: { type: 'STRING', enum: TRANSCRIBE_EMOTIONS }
         },
-        required: ['start', 'end', 'text', 'originalText', 'speaker', 'gender'],
-        propertyOrdering: ['start', 'end', 'originalText', 'text', 'speaker', 'gender', 'emotion']
+        required: ['start', 'end', 'originalText', 'speaker', 'gender'],
+        propertyOrdering: ['start', 'end', 'originalText', 'speaker', 'gender', 'emotion']
     }
 };
 
@@ -1023,7 +1028,7 @@ function pieceMemoryFor(key, totalSec, chunks) {
     const now = Date.now();
     for (const [k, e] of pieceMemory) if (now - e.at > PIECE_MEMORY_TTL_MS) pieceMemory.delete(k);
     const kept = pieceMemory.get(key);
-    if (kept && Math.abs(kept.totalSec - totalSec) < 0.5 && kept.outs.some(Boolean)) {
+    if (kept && Math.abs(kept.totalSec - totalSec) < 0.5 && (kept.outs.some(Boolean) || kept.heard)) {
         kept.at = now;
         return kept;
     }
@@ -1082,18 +1087,22 @@ function parseJsonArrayLoose(raw) {
     return null;
 }
 
-function buildTranscribePrompt({ clipSec, glossaryHint, genreGuidance, previousLines, video = false }) {
+// The listening request. Only the original language: the Khmer is written afterwards from this
+// transcript (translateSourceLines). genreGuidance is the Khmer register - nothing to hear, so it
+// is not sent here; the translation gets it.
+function buildTranscribePrompt({ clipSec, glossaryHint, previousLines, video = false }) {
     const clipLen = clipSec > 0 ? clipSec.toFixed(1) : null;
     const contextHint = previousLines && previousLines.length
-        ? `\n\nPREVIOUS DIALOGUE (context only, for consistent names and pronouns; do NOT repeat these lines):\n${previousLines.map(l => `- [${l.gender || '?'}] ${l.originalText || ''} => ${l.text}`).join('\n')}`
+        ? `\n\nPREVIOUS DIALOGUE (context only, for consistent speaker names; do NOT repeat these lines):\n${previousLines.map(l => `- [${l.gender || '?'}] ${l.speaker ? `${l.speaker}: ` : ''}${l.originalText || ''}`).join('\n')}`
         : '';
-    return `You are an elite master film/TV dialogue adapter and dubbing director specializing in Asian and Chinese drama (C-Drama: 古装/宫斗/仙侠/武侠/现代甜宠/总裁/动作) localization into cinematic, natural and highly readable Khmer.
+    const namesHint = glossaryHint
+        ? `\n\nNAMES (the glossary and character sheet below are for writing names correctly and telling who speaks - do NOT translate anything):${glossaryHint}`
+        : '';
+    return `You are an expert transcriber of film and TV dialogue, specializing in Asian and Chinese drama (C-Drama: 古装/宫斗/仙侠/武侠/现代甜宠/总裁/动作).
 
 TASK:
-Listen to the audio carefully and transcribe and translate all spoken dialogue into NATURAL, SPEAKABLE Khmer lines for professional voice dubbing, each one taking about as long to say as the original line.
-
-${KHMER_DUBBING_RULES}
-${glossaryHint}${contextHint}
+Listen to the audio carefully and write down every spoken line in its ORIGINAL language, exactly as it is said, with its exact timing, who says it, the speaker's gender and the emotion.
+Do NOT translate. The lines are translated into Khmer afterwards from what you write, so every line must be complete and word for word: a word you leave out or mishear is lost from the dub.${namesHint}${contextHint}
 
 TIMESTAMPS & ACTING RULES:
 1. Exact Timestamps:
@@ -1105,15 +1114,13 @@ TIMESTAMPS & ACTING RULES:
 2. What to include:
    - Only real spoken dialogue and narration. Skip background music, song lyrics, sound effects, breathing, and crowd noise.
    - Never invent, summarize, or skip dialogue. If the clip has no speech, return [].
-   - "originalText" is the exact words spoken in the original language.
-   - Size each "text" to its own start-to-end duration: about ${KHMER_SYLLABLES_PER_SEC} Khmer syllables per second (a 2-second line is about ${Math.round(2 * KHMER_SYLLABLES_PER_SEC)} syllables), plus the short pause before the next line. The meaning comes first (rule 0): when it cannot fit, a line may run a little over - never cut what it means.
-   - "text" is written in Khmer script only: never leave a word in Chinese or put in a word from any other language or script (Arabic, Thai, Japanese...). Write names and places in Khmer letters.
+   - "originalText" is the exact words spoken, in the original language and its own script (Chinese in Chinese characters), with punctuation (，。？！…) that shows how it is said. Write names the way the character sheet writes them.
 
 3. Speaker, Gender & Emotion:
    - speaker: WHO says this line, so each character keeps one voice through the whole series. A character on the CHARACTER SHEET: their name exactly as written there in the original language (e.g. 赵淑芬), the name before "=" even when the line calls them another way the sheet lists ("also written"). Anyone else: a short role in the original language that stays the same for that person in every line (母亲, 助理, 司机, 记者...). "?" only when it truly cannot be told. Work it out from the voice and the scene: a line calling "妈" is spoken TO the mother, by her child; "韩总，..." is said to 韩总, not by him. Never use a title several people can share as the name (韩总 can be any 韩 in charge): name the person, or an unnamed family member by role (韩父, 韩母).${video ? `
    - You also see the picture: the speaker is the person whose mouth moves (or who the camera shows talking) during the line; the same face and the same voice is the same person in every line. A voice heard from off screen or a phone is whoever is on the other end, not the person shown.` : ''}
    - gender: "Male" or "Female" - the gender of the voice actually speaking this line. Judge by the voice you hear, not by who is being talked about.
-   - emotion: "Neutral", "Angry", "Sad", "Whisper", "Excited", "Royal", "Romantic", "Fear".${genreGuidance}
+   - emotion: how the line is spoken, from the voice you hear: "Neutral", "Angry", "Sad", "Whisper", "Excited", "Royal" (a ruler or commander speaking with authority), "Romantic", "Fear". Most lines are "Neutral".
 
 4. Output Format:
    - Output ONLY a valid JSON array of objects with the exact schema below. No markdown, no extra text.
@@ -1124,7 +1131,6 @@ SCHEMA:
     "start": "00:00.00",
     "end": "00:02.50",
     "originalText": "Original spoken dialogue",
-    "text": "Natural Khmer line sized to start-end",
     "speaker": "韩峥",
     "gender": "Male",
     "emotion": "Neutral"
@@ -1767,7 +1773,9 @@ async function retranslateCues(targets, allCues, { keys, model, promptOpts, glos
     return { fixed };
 }
 
-async function repairTranscript({ cues, sourceFile, totalSec, keys, model, promptOpts, glossary, workDir, signal, progress, checkGaps = true, stayOnModel = false, maxLanes = TRANSCRIBE_MAX_LANES, useTextAi = false }) {
+// translate: false - only the gaps are listened to again; the caller translates the whole
+// transcript afterwards and then calls translateLeftovers itself (Transcribe).
+async function repairTranscript({ cues, sourceFile, totalSec, keys, model, promptOpts, glossary, workDir, signal, progress, checkGaps = true, stayOnModel = false, maxLanes = TRANSCRIBE_MAX_LANES, useTextAi = false, translate = true }) {
     const report = { gapsFound: 0, gapsChecked: 0, linesAdded: 0, retranslated: 0, stillUntranslated: 0 };
 
     if (checkGaps && sourceFile && totalSec > 0) {
@@ -1837,6 +1845,14 @@ async function repairTranscript({ cues, sourceFile, totalSec, keys, model, promp
         cues.sort((a, b) => a._start - b._start);
     }
 
+    if (translate) await translateLeftovers({ cues, keys, model, promptOpts, glossary, signal, progress, report, useTextAi });
+    console.log('[Repair]', JSON.stringify(report));
+    return report;
+}
+
+// Lines still without Khmer get translated with their neighbours as context; Khmer lines with a
+// stray Chinese word get it removed. Fills report.retranslated / stillUntranslated.
+async function translateLeftovers({ cues, keys, model, promptOpts, glossary, signal, progress, report, useTextAi = false }) {
     const targets = cues.map((cue, index) => ({ cue, index })).filter(({ cue }) => cueNeedsTranslation(cue));
     if (targets.length && !report.quotaError) {
         if (progress) progress.note = `Translating ${targets.length} line(s) that came back without Khmer…`;
@@ -1853,7 +1869,6 @@ async function repairTranscript({ cues, sourceFile, totalSec, keys, model, promp
         }
     }
     report.stillUntranslated = cues.filter(cueNeedsTranslation).length;
-    console.log('[Repair]', JSON.stringify(report));
     return report;
 }
 
@@ -2123,6 +2138,102 @@ const TRANSLATE_RESPONSE_SCHEMA = {
 };
 
 const TRANSLATE_BATCH_SIZE = 120;
+
+// Translate lines of original dialogue into Khmer: TRANSLATE_BATCH_SIZE lines per request, the
+// batches spread over the text lanes, each batch seeing the 4 lines before it. Used by Translate
+// SRT and by Transcribe (after listening). sourceLines: [{ text, gender?, speaker?, start?, end?,
+// seconds?, maxSyllables? }]. Returns { results, failure }: results[i] is { i, text, gender,
+// emotion? } or null; a line with a known gender keeps it.
+async function translateSourceLines({ sourceLines, keyPool, model, genreGuidance, glossary, glossaryHint = '', sheetHint = '', signal, usage, rawParts = [], tag = 'Translate' }) {
+    const results = new Array(sourceLines.length).fill(null);
+    const systemInstruction = { parts: [{ text: buildTranslateSystemPrompt({ genreGuidance }) }] };
+
+    const translateBatch = async (key, indexes, previousLines, preferBackup = false) => {
+        const payload = {
+            systemInstruction,
+            contents: [{
+                role: 'user',
+                parts: [{ text: buildTranslateUserPrompt({
+                    lines: indexes.map(i => translatePromptLine(i, sourceLines[i])),
+                    glossaryHint, sheetHint, previousLines
+                }) }]
+            }],
+            generationConfig: {
+                responseMimeType: 'application/json',
+                responseSchema: TRANSLATE_RESPONSE_SCHEMA,
+                maxOutputTokens: 32768
+            }
+        };
+        const result = await generateText(key, model, payload, signal, { preferBackup, thinking: 'medium' });
+        if (!result.success) return result;
+        addTokenUsage(usage, result);
+        rawParts.push(result.text || '');
+        const wanted = new Set(indexes);
+        for (const item of parseJsonArrayLoose(result.text) || []) {
+            const i = Number(item && item.i);
+            if (!wanted.has(i)) continue;
+            let clean = sanitizeKhmerDialogue(item.text || '');
+            if (glossary) clean = applyGlossary(clean, glossary);
+            if (clean && KHMER_CHAR_RE.test(clean)) results[i] = { ...item, text: clean, ...(sourceLines[i].gender && { gender: sourceLines[i].gender }) };
+        }
+        return result;
+    };
+
+    const batchStarts = [];
+    for (let start = 0; start < sourceLines.length; start += TRANSLATE_BATCH_SIZE) batchStarts.push(start);
+    const laneCount = Math.max(1, Math.min(textLaneCount(keyPool), TRANSCRIBE_MAX_LANES, batchStarts.length));
+    let failure = null;
+
+    const runLane = async (lane) => {
+        const keys = textLaneKeys(keyPool, lane);
+        const from = Math.floor(lane * batchStarts.length / laneCount);
+        const to = Math.floor((lane + 1) * batchStarts.length / laneCount);
+        for (let b = from; b < to; b++) {
+            if (failure || (signal && signal.aborted)) return;
+            const start = batchStarts[b];
+            const indexes = [];
+            for (let i = start; i < Math.min(start + TRANSLATE_BATCH_SIZE, sourceLines.length); i++) indexes.push(i);
+            const previousLines = [];
+            for (let i = Math.max(0, start - 4); i < start; i++) {
+                if (results[i]) previousLines.push({ source: sourceLines[i].text, text: results[i].text, gender: results[i].gender });
+                else if (sourceLines[i].text) previousLines.push({ source: sourceLines[i].text, gender: sourceLines[i].gender });
+            }
+
+            const attempt = async (idx, preferBackup = false) => {
+                let r = null;
+                let otherRetries = 0;
+                const startedAt = Date.now();
+                for (let retry = 0; ; retry++) {
+                    const out = await tryKeysOnce(keys, async (key) => {
+                        const res = await translateBatch(key, idx, previousLines, preferBackup);
+                        return res.success ? { ok: true, res } : { ok: false, result: res };
+                    });
+                    r = out.ok ? out.res : out.result;
+                    if (r.success || failure || !geminiShouldRetry(r, otherRetries, startedAt)) return r;
+                    const busy = isGeminiBusy(r);
+                    const wait = geminiRetryWaitMs(r, busy ? retry : otherRetries);
+                    console.warn(`[${tag}] ${r.error === 'RATE_LIMIT_EXCEEDED' ? 'Rate-limited' : 'Google busy'}, retrying lines ${idx[0] + 1}-${idx[idx.length - 1] + 1} in ${Math.round(wait / 1000)}s: ${r.message || r.error}`);
+                    if (!busy) otherRetries++;
+                    await sleepAbortable(wait, signal);
+                }
+            };
+            const result = await attempt(indexes);
+            if (!result.success) { failure = failure || result; return; }
+
+            const missing = indexes.filter(i => !results[i] && sourceLines[i].text);
+            if (missing.length) {
+                console.warn(`[${tag}] Retrying ${missing.length} skipped line(s)`);
+                const retry = await attempt(missing, true);
+                if (!retry.success) { failure = failure || retry; return; }
+            }
+        }
+    };
+
+    await Promise.all(Array.from({ length: laneCount }, (_, lane) => runLane(lane).catch((e) => {
+        if (e.name !== 'AbortError') failure = failure || { status: 500, error: e.message };
+    })));
+    return { results, failure };
+}
 
 const EMOTION_BATCH = 120;
 const EMOTION_RESPONSE_SCHEMA = {
@@ -2594,27 +2705,50 @@ function createGeminiRouter(options = {}) {
                 }
             };
 
-            await Promise.all(Array.from({ length: laneCount }, (_, lane) => runLane(lane).catch((e) => {
-                if (e.name !== 'AbortError') failure = failure || { status: 500, error: e.message };
-            })));
-            if (abortCtrl.signal.aborted) return res.json({ success: false, error: 'CANCELLED' });
-            if (failure) return geminiFailureResponse(res, failure);
-            progress.phase = 'polish';
-            const allCues = chunkCues.flat();
+            // A try whose translation failed kept what was heard (pieces.heard): only the
+            // translation is asked again, not the audio.
+            const heard = pieces && pieces.heard;
+            let allCues;
+            let repair = null;
+            if (heard) {
+                console.log(`[Transcribe] ${heard.cues.length} line(s) heard on the last try - only translating them again`);
+                allCues = heard.cues.map(c => ({ ...c }));
+                repair = { ...heard.repair };
+                heard.modelsUsed.forEach(m => modelsUsed.add(m));
+                heard.fellBackModels.forEach(m => fellBackModels.add(m));
+                heard.rawParts.forEach((r, i) => { rawParts[i] = r; });
+                progress.done = progress.total;
+                progress.phase = 'polish';
+            } else {
+                await Promise.all(Array.from({ length: laneCount }, (_, lane) => runLane(lane).catch((e) => {
+                    if (e.name !== 'AbortError') failure = failure || { status: 500, error: e.message };
+                })));
+                if (abortCtrl.signal.aborted) return res.json({ success: false, error: 'CANCELLED' });
+                if (failure) return geminiFailureResponse(res, failure);
+                progress.phase = 'polish';
+                allCues = chunkCues.flat();
+
+                try {
+                    repair = await repairTranscript({
+                        cues: allCues, sourceFile: totalSec > 0 ? inputFile : null, totalSec, keys: keyPool, model,
+                        promptOpts, glossary, workDir, signal: abortCtrl.signal, progress, stayOnModel: !!stayOnModel, maxLanes: laneCap,
+                        checkGaps: !saverOn || anyTruncated,
+                        translate: false // the whole transcript is translated below
+                    });
+                } catch (e) {
+                    if (e.name === 'AbortError' || abortCtrl.signal.aborted) throw e;
+                    console.warn('[Repair] skipped:', e.message);
+                }
+                if (pieces && allCues.length) {
+                    pieces.heard = {
+                        cues: allCues.map(c => ({ ...c })), repair: repair || {}, modelsUsed: [...modelsUsed],
+                        fellBackModels: [...fellBackModels], rawParts: [...rawParts]
+                    };
+                }
+            }
+            allCues.sort((a, b) => a._start - b._start);
             const fallbackModels = [...fellBackModels];
             if (fallbackModels.length) console.warn(`[Transcribe] Some chunks used a fallback model: ${fallbackModels.join(', ')} (asked for ${resolveGeminiModel(model)})`);
-
-            let repair = null;
-            try {
-                repair = await repairTranscript({
-                    cues: allCues, sourceFile: totalSec > 0 ? inputFile : null, totalSec, keys: keyPool, model,
-                    promptOpts, glossary, workDir, signal: abortCtrl.signal, progress, stayOnModel: !!stayOnModel, maxLanes: laneCap,
-                    checkGaps: !saverOn || anyTruncated
-                });
-            } catch (e) {
-                if (e.name === 'AbortError' || abortCtrl.signal.aborted) throw e;
-                console.warn('[Repair] skipped:', e.message);
-            }
 
             if (allCues.length === 0) {
                 return res.status(422).json({ success: false, error: 'No spoken dialogue was detected in this audio.' });
@@ -2629,6 +2763,51 @@ function createGeminiRouter(options = {}) {
                 : glossary;
             const lineGlossaryHint = glossaryPromptHint(lineGlossary);
 
+            // ── Translate what was heard ──
+            // The character sheet first (it used to be made after the tab, for the next episode
+            // only; now this episode's translation uses it too - the same one request), then the
+            // whole transcript as text, 120 lines per request with the lines before as context.
+            progress.note = `Translating ${allCues.length} line(s) into Khmer`;
+            const sheet = (sourceFilePath && allCues.length >= CHARACTER_SHEET_MIN_LINES)
+                ? await prepareCharacterSheet({
+                    lines: allCues.map(c => ({ text: c.originalText, gender: c.gender })),
+                    sourceFilePath, glossary: lineGlossary, glossaryHint: lineGlossaryHint, keys: textKeys(keyPool), model,
+                    signal: abortCtrl.signal, usage: promptOpts.usage
+                })
+                : seriesSheet;
+            if (abortCtrl.signal.aborted) return res.json({ success: false, error: 'CANCELLED' });
+            const sheetHint = formatSheetForPrompt(sheet || seriesSheet);
+            const sourceLines = allCues.map((c, i) => {
+                const seconds = c._end > c._start ? Number((c._end - c._start).toFixed(2)) : null;
+                const room = seconds ? secondsWithPause(c._start, c._end, allCues[i + 1] ? allCues[i + 1]._start : null) : null;
+                const line = { text: c.originalText || '', gender: c.gender || null, start: c._start, end: c._end, seconds, maxSyllables: khmerMaxSyllables(room || seconds) };
+                if (c.speaker && c.speaker !== '?') line.speaker = c.speaker;
+                return line;
+            });
+            const translated = await translateSourceLines({
+                sourceLines, keyPool: textKeys(keyPool), model, genreGuidance: promptOpts.genreGuidance,
+                glossary: lineGlossary, glossaryHint: lineGlossaryHint, sheetHint,
+                signal: abortCtrl.signal, usage: promptOpts.usage, tag: 'Transcribe'
+            });
+            if (abortCtrl.signal.aborted) return res.json({ success: false, error: 'CANCELLED' });
+            if (translated.failure) {
+                console.warn(`[Transcribe] Translation failed; the ${allCues.length} heard line(s) are kept for the next try:`, translated.failure.error || translated.failure.message);
+                return geminiFailureResponse(res, translated.failure);
+            }
+            translated.results.forEach((r, i) => {
+                if (!r) return;
+                const c = allCues[i];
+                c.text = r.text;
+                if (!c.gender && r.gender) c.gender = r.gender;
+                if (!c.emotion && r.emotion) c.emotion = r.emotion; // the emotion heard in the voice wins
+            });
+            repair = repair || { gapsFound: 0, gapsChecked: 0, linesAdded: 0, retranslated: 0, stillUntranslated: 0 };
+            await translateLeftovers({
+                cues: allCues, keys: keyPool, model, promptOpts: { ...promptOpts, glossaryHint: lineGlossaryHint, sheetHint },
+                glossary: lineGlossary, signal: abortCtrl.signal, progress, report: repair
+            });
+            progress.note = null;
+
             let reviewed = 0;
             if (review !== false) {
                 const reviewTexts = allCues.map(c => c.text);
@@ -2637,7 +2816,7 @@ function createGeminiRouter(options = {}) {
                     lines: allCues.map((c, i) => ({ source: c.originalText || '', gender: c.gender, seconds: secondsWithPause(c._start, c._end, allCues[i + 1] ? allCues[i + 1]._start : null) })),
                     texts: reviewTexts,
                     apply: (i, text) => { allCues[i].text = text; allCues[i]._reviewed = true; },
-                    genre: genreRegister, glossary: lineGlossary, glossaryHint: lineGlossaryHint, sheetHint: formatSheetForPrompt(seriesSheet),
+                    genre: genreRegister, glossary: lineGlossary, glossaryHint: lineGlossaryHint, sheetHint,
                     keyPool: textKeys(keyPool), model, signal: abortCtrl.signal, usage: promptOpts.usage, tag: 'Transcribe',
                     share: true // with the other tabs being transcribed (sharedReview)
                 });
@@ -2649,7 +2828,7 @@ function createGeminiRouter(options = {}) {
                 texts: allCues.map(c => c.text),
                 apply: (i, text) => { allCues[i].text = text; },
                 genre: genreRegister, glossary: lineGlossary, keyPool: textKeys(keyPool), model, signal: abortCtrl.signal,
-                sheetHint: formatSheetForPrompt(seriesSheet), tag: 'Transcribe', usage: promptOpts.usage
+                sheetHint, tag: 'Transcribe', usage: promptOpts.usage
             });
             console.log(`[Transcribe] ${allCues.length} lines${videoName ? ` (${videoName})` : ''}: ${formatTokenUsage(promptOpts.usage)}`);
 
@@ -2666,12 +2845,6 @@ function createGeminiRouter(options = {}) {
                 }
             }
 
-            if (sourceFilePath && allCues.length >= CHARACTER_SHEET_MIN_LINES) {
-                prepareCharacterSheet({
-                    lines: allCues.map(c => ({ text: c.originalText, gender: c.gender, khmer: c.text })),
-                    sourceFilePath, glossary: lineGlossary, glossaryHint: lineGlossaryHint, keys: textKeys(keyPool), model, usage: createTokenUsage()
-                }).catch(e => console.warn('[Sheet] Series sheet update failed:', e.message));
-            }
             const nameClashes = seriesNameClashes(sourceFilePath, req.fullGlossary || glossary);
 
             const data = finalizeCues(allCues);
@@ -2823,7 +2996,6 @@ function createGeminiRouter(options = {}) {
                 return res.status(400).json({ success: false, error: 'No subtitle lines found in the SRT.' });
             }
 
-            const results = new Array(sourceLines.length).fill(null);
             const rawParts = [];
             const usage = createTokenUsage();
 
@@ -2832,92 +3004,11 @@ function createGeminiRouter(options = {}) {
             });
             if (abortCtrl.signal.aborted) return res.json({ success: false, error: 'CANCELLED' });
             const sheetHint = formatSheetForPrompt(sheet);
-            const systemInstruction = { parts: [{ text: buildTranslateSystemPrompt({ genreGuidance }) }] };
 
-            const translateBatch = async (key, indexes, previousLines, preferBackup = false) => {
-                const payload = {
-                    systemInstruction,
-                    contents: [{
-                        role: 'user',
-                        parts: [{ text: buildTranslateUserPrompt({
-                            lines: indexes.map(i => translatePromptLine(i, sourceLines[i])),
-                            glossaryHint, sheetHint, previousLines
-                        }) }]
-                    }],
-                    generationConfig: {
-                        responseMimeType: 'application/json',
-                        responseSchema: TRANSLATE_RESPONSE_SCHEMA,
-                        maxOutputTokens: 32768
-                    }
-                };
-                const result = await generateText(key, model, payload, abortCtrl.signal, { preferBackup, thinking: 'medium' });
-                if (!result.success) return result;
-                addTokenUsage(usage, result);
-                rawParts.push(result.text || '');
-                const wanted = new Set(indexes);
-                for (const item of parseJsonArrayLoose(result.text) || []) {
-                    const i = Number(item && item.i);
-                    if (!wanted.has(i)) continue;
-                    let clean = sanitizeKhmerDialogue(item.text || '');
-                    if (glossary) clean = applyGlossary(clean, glossary);
-                    if (clean && KHMER_CHAR_RE.test(clean)) results[i] = { ...item, text: clean, ...(sourceLines[i].gender && { gender: sourceLines[i].gender }) };
-                }
-                return result;
-            };
-
-            const batchStarts = [];
-            for (let start = 0; start < sourceLines.length; start += TRANSLATE_BATCH_SIZE) batchStarts.push(start);
-            const laneCount = Math.max(1, Math.min(textLaneCount(keyPool), TRANSCRIBE_MAX_LANES, batchStarts.length));
-            let failure = null;
-
-            const runLane = async (lane) => {
-                const keys = textLaneKeys(keyPool, lane);
-                const from = Math.floor(lane * batchStarts.length / laneCount);
-                const to = Math.floor((lane + 1) * batchStarts.length / laneCount);
-                for (let b = from; b < to; b++) {
-                    if (failure || abortCtrl.signal.aborted) return;
-                    const start = batchStarts[b];
-                    const indexes = [];
-                    for (let i = start; i < Math.min(start + TRANSLATE_BATCH_SIZE, sourceLines.length); i++) indexes.push(i);
-                    const previousLines = [];
-                    for (let i = Math.max(0, start - 4); i < start; i++) {
-                        if (results[i]) previousLines.push({ source: sourceLines[i].text, text: results[i].text, gender: results[i].gender });
-                        else if (sourceLines[i].text) previousLines.push({ source: sourceLines[i].text, gender: sourceLines[i].gender });
-                    }
-
-                    const attempt = async (idx, preferBackup = false) => {
-                        let r = null;
-                        let otherRetries = 0;
-                        const startedAt = Date.now();
-                        for (let retry = 0; ; retry++) {
-                            const out = await tryKeysOnce(keys, async (key) => {
-                                const res = await translateBatch(key, idx, previousLines, preferBackup);
-                                return res.success ? { ok: true, res } : { ok: false, result: res };
-                            });
-                            r = out.ok ? out.res : out.result;
-                            if (r.success || failure || !geminiShouldRetry(r, otherRetries, startedAt)) return r;
-                            const busy = isGeminiBusy(r);
-                            const wait = geminiRetryWaitMs(r, busy ? retry : otherRetries);
-                            console.warn(`[Translate] ${r.error === 'RATE_LIMIT_EXCEEDED' ? 'Rate-limited' : 'Google busy'}, retrying lines ${idx[0] + 1}-${idx[idx.length - 1] + 1} in ${Math.round(wait / 1000)}s: ${r.message || r.error}`);
-                            if (!busy) otherRetries++;
-                            await sleepAbortable(wait, abortCtrl.signal);
-                        }
-                    };
-                    const result = await attempt(indexes);
-                    if (!result.success) { failure = failure || result; return; }
-
-                    const missing = indexes.filter(i => !results[i] && sourceLines[i].text);
-                    if (missing.length) {
-                        console.warn(`[Translate] Retrying ${missing.length} skipped line(s)`);
-                        const retry = await attempt(missing, true);
-                        if (!retry.success) { failure = failure || retry; return; }
-                    }
-                }
-            };
-
-            await Promise.all(Array.from({ length: laneCount }, (_, lane) => runLane(lane).catch((e) => {
-                if (e.name !== 'AbortError') failure = failure || { status: 500, error: e.message };
-            })));
+            const { results, failure } = await translateSourceLines({
+                sourceLines, keyPool, model, genreGuidance, glossary, glossaryHint, sheetHint,
+                signal: abortCtrl.signal, usage, rawParts, tag: 'Translate'
+            });
             if (abortCtrl.signal.aborted) return res.json({ success: false, error: 'CANCELLED' });
             if (failure) return geminiFailureResponse(res, failure);
 

@@ -199,7 +199,8 @@ describe('meaning first, natural Khmer sentences', () => {
     });
 
     test('Transcribe and the timeline fit keep the meaning too', () => {
-        assert.match(serverSource, /The meaning comes first \(rule 0\): when it cannot fit, a line may run a little over - never cut what it means/);
+        // Transcribe's Khmer is written by the same translation as Translate SRT (meaning first, above).
+        assert.match(serverSource, /await translateSourceLines\(\{\s+sourceLines, keyPool: textKeys\(keyPool\)[\s\S]*?tag: 'Transcribe'/);
         assert.match(serverSource, /Never cut a word the sentence needs to make sense/);
     });
 
@@ -292,5 +293,63 @@ describe('Khmer review pass', () => {
         }
         assert.equal((serverSource.match(/if \(review !== false\)/g) || []).length, 2);
         assert.ok(serverSource.indexOf('reviewed = await reviewKhmerLines') < serverSource.indexOf("const fitted = fitToTime === false"));
+    });
+});
+
+// Transcribe listens first and translates after, as DAI Dubber Pro's "3.5 Transcribe" does: the
+// audio request writes the original words, times, speaker, gender and emotion only, and the whole
+// transcript is translated as text afterwards (the user judged DAI's translations more faithful).
+describe('Transcribe: listen first, then translate', () => {
+    const pickFn = (name) => {
+        const at = serverSource.indexOf(`\nfunction ${name}(`);
+        const end = at >= 0 ? serverSource.indexOf('\n}\n', at) : -1;
+        const m = at >= 0 && end > at ? [serverSource.slice(at, end + 3)] : null;
+        assert.ok(m, `${name} moved - update this test`);
+        return new Function(`${m[0]}\nreturn ${name};`)();
+    };
+    const buildTranscribePrompt = pickFn('buildTranscribePrompt');
+
+    test('the audio request asks for the original words only, no Khmer', () => {
+        const p = buildTranscribePrompt({ clipSec: 120, glossaryHint: '', previousLines: [] });
+        assert.match(p, /in its ORIGINAL language/);
+        assert.match(p, /Do NOT translate/);
+        assert.ok(!p.includes('"text"'), 'no Khmer "text" field in the schema');
+        assert.ok(!p.includes(KHMER_DUBBING_RULES.slice(0, 40)), 'the Khmer rules go with the translation, not the audio');
+        assert.match(p, /No timestamp may exceed 120\.0/);
+    });
+
+    test('the schema has no Khmer field', () => {
+        const schema = serverSource.match(/const TRANSCRIBE_RESPONSE_SCHEMA = \{[\s\S]*?\n\};/)[0];
+        assert.ok(!/\btext: \{/.test(schema));
+        assert.match(schema, /required: \['start', 'end', 'originalText', 'speaker', 'gender'\]/);
+    });
+
+    test('earlier lines go along by speaker and original words; names are for spelling, not translating', () => {
+        const p = buildTranscribePrompt({ clipSec: 60, glossaryHint: '\n\nGLOSSARY X', previousLines: [{ gender: 'Male', speaker: '韩峥', originalText: '你去哪？' }] });
+        assert.match(p, /- \[Male\] 韩峥: 你去哪？/);
+        assert.match(p, /NAMES \([^)]*do NOT translate anything\):\n\nGLOSSARY X/);
+    });
+
+    test('the route: gaps listened to without translating, then sheet, translation, leftovers, review, fit', () => {
+        const route = serverSource.slice(serverSource.indexOf("router.post('/transcribe'"), serverSource.indexOf("router.post('/repair-subtitles'"));
+        assert.match(route, /translate: false \/\/ the whole transcript is translated below/);
+        const order = ['await prepareCharacterSheet(', 'await translateSourceLines(', 'await translateLeftovers(', 'reviewed = await reviewKhmerLines', 'const fitted = fitToTime === false']
+            .map((s) => route.indexOf(s));
+        assert.ok(order.every((at) => at > 0), String(order));
+        assert.deepEqual([...order].sort((a, b) => a - b), order);
+        assert.match(route, /if \(!c\.emotion && r\.emotion\) c\.emotion = r\.emotion;/, 'the emotion heard in the voice wins');
+    });
+
+    test('a failed translation keeps what was heard: the next try only translates', () => {
+        const route = serverSource.slice(serverSource.indexOf("router.post('/transcribe'"), serverSource.indexOf("router.post('/repair-subtitles'"));
+        assert.match(route, /const heard = pieces && pieces\.heard;/);
+        assert.match(route, /pieces\.heard = \{\s+cues: allCues\.map\(c => \(\{ \.\.\.c \}\)\)/);
+        assert.ok(route.indexOf('pieces.heard = {') < route.indexOf('await translateSourceLines('));
+        assert.match(serverSource, /kept\.outs\.some\(Boolean\) \|\| kept\.heard/);
+    });
+
+    test('Translate SRT and Transcribe share one translation', () => {
+        assert.equal((serverSource.match(/await translateSourceLines\(\{/g) || []).length, 2);
+        assert.equal((serverSource.match(/responseSchema: TRANSLATE_RESPONSE_SCHEMA,\n\s+maxOutputTokens: 32768/g) || []).length, 1);
     });
 });
