@@ -56,9 +56,13 @@ test('another job running is checked again later (counted), a missing setting is
     assert.match(source, /if \(!\(await preflight\(\)\)\) return; \/\/ a setting is missing/);
 });
 
-test('Reset and Start over hold the countdown while their confirm is open', () => {
-    assert.equal((source.match(/const resume = holdAutoResume\(\);/g) || []).length, 2);
+test('Reset, Start over and Clear all old work hold the countdown while their confirm is open', () => {
+    assert.equal((source.match(/const resume = holdAutoResume\(\);/g) || []).length, 3);
     assert.equal((source.match(/if \(!ok\) return resume\(\);\n\s+if \(seriesRun\) return;/g) || []).length, 2);
+    // Clear all old work: the countdown comes back when the clear was refused or answered no,
+    // and the clear itself checks again for a series run after its confirm.
+    assert.match(source, /const ok = await clearAllWorkspace\(\);\n\s+if \(!ok\) resume\(\);/);
+    assert.match(source, /if \(!confirmed \|\| seriesRun \|\| window\.seriesRenderApi\?\.isRunning\?\.\(\)\) return false;/);
 });
 
 test('hands-free export: only the part\'s own tabs, tagged with this series run, and Stop only stops series exports', () => {

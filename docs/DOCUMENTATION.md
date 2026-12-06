@@ -171,7 +171,7 @@ Only needed to override a default. Nothing reads a `.env` file, although `.env.e
 | Logs | `storage/logs`: `crash.log`, `server.log`, `voxcpm_debug.log`. **Settings → General → Open Logs** opens the folder. |
 | Presets and device files | The Electron userData folder: `presets.json`, `approved-programs.json`, `device_id.txt` |
 
-`storage/` sits in the project folder during development and under the user's app-data folder when installed. **Clear Cache** in Settings empties the caches; **Media › Clear All Data** resets the studio.
+`storage/` sits in the project folder during development and under the user's app-data folder when installed. **Clear Cache** in Settings empties the caches; **Media › Clear All Data** clears all work: the project tabs, the planned series (with its checkpoints), the export list, Batch transcribe, Translate subtitles and Character names. Dub Whole Series has the same clear as **Clear all old work**, for when a series is done. Neither runs while a series or the export queue is working, and neither deletes files on disk (exports, episodes, the joined and split pieces) or the per-series character sheets in `storage/character_sheets/`.
 
 ## How it works
 

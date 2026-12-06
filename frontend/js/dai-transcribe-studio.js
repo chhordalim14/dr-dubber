@@ -2537,6 +2537,27 @@
     if (progressBox) progressBox.classList.add('hidden');
   }
 
+  // "Clear All Data" (header) and Dub Whole Series' "Clear all old work": the work of the last
+  // series is gone from this window too - the batch list, the translator (file and All Project
+  // Tabs list) and the character names, which every transcription and translation is told to use,
+  // so an old series' names no longer leak into the next one. Running jobs are stopped first.
+  function clearAllWork() {
+    if (state.isBatchRunning) stopBatch();
+    if (state.translator.isRunning) stopSubtitleTranslation();
+    state.queue = [];
+    state.selectedPreviewItem = null;
+    renderQueueTable();
+    clearSubtitleTranslator();
+    Object.assign(state.translator, { fileName: '', sourceCues: [], tabJobs: [], progress: { done: 0, total: 0 } });
+    renderTabJobs();
+    state.glossary = [];
+    try {
+      localStorage.removeItem('aiDubberGlossary');
+      localStorage.removeItem('aiDubberDramaGlossary');
+    } catch (e) { }
+    renderGlossaryTable();
+  }
+
   function updateTranslatorButtons() {
     const btnStart = $('dai-trans-btn-start');
     const btnStop = $('dai-trans-btn-stop');
@@ -2898,6 +2919,7 @@
       if (!$('dai-glossary-modal')?.classList.contains('hidden')) renderGlossaryTable();
     },
     removeGlossaryItem,
+    clearAllWork,
     // The key badge (index.html calls it by this name) - opens Settings → API.
     openApiKeyModal: openApiKeySettings,
     // Settings → API's key list asks for each key's quota state.

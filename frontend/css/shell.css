@@ -6347,6 +6347,16 @@ body.kbd-nav .app-header button:focus-visible {
   background: var(--bg-hover);
 }
 
+/* Clear all old work: a ghost button in red, like Clear All Data in the header menu. */
+#modal-dub-series .ds-btn--danger {
+  color: #f87171;
+}
+
+#modal-dub-series .ds-btn--danger:hover:not(:disabled) {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.1);
+}
+
 #modal-dub-series .ds-btn--soft {
   color: var(--accent-text);
   background: var(--accent-soft);

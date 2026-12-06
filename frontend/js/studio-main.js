@@ -16848,6 +16848,8 @@
     let stopSeriesBackgroundExport = () => { }; // set by Dub Whole Series below
     let stopSeriesBackgroundIsolate = () => { }; // set by Dub Whole Series below
     let stopSeriesEarlyTranscribe = () => { }; // set by Dub Whole Series below
+    let forgetSeriesPlan = () => { }; // set by Dub Whole Series below: drops the planned series
+    let clearAllWorkspace = async () => { }; // set by Clear All Data below (Dub Whole Series calls it too)
 
     // Called from stopAllTabsJob (the All Tabs Stop button and this window's Stop button).
     // Transcribe is stopped by stopAllTabsJob itself.
@@ -17604,6 +17606,7 @@
         btnNext.classList.toggle("ds-btn--primary", nextIsMain);
         btnNext.classList.toggle("ds-btn--soft", !nextIsMain);
         $("ds-reset").classList.toggle("hidden", !plan || running);
+        $("ds-clear-all").classList.toggle("hidden", running);
         $("ds-open").classList.toggle("hidden", !plan?.outDir);
         if (window.lucide) _lucideCreateIcons({ root: modal });
       }
@@ -19305,18 +19308,34 @@
         startSeries();
       });
       $("ds-next").addEventListener("click", continueSeries);
+      // Start over / Clear all old work: the planned series is forgotten, with the checkpoints of
+      // its parts not exported yet (nothing could open them again: they are keyed by this plan).
+      function forgetPlan() {
+        if (seriesRun) return;
+        cancelBackgroundJoin();
+        if (plan) ckDelete(plan.parts.flatMap((p, i) => [ckKey(i, "tabs"), ckKey(i, "export")]));
+        plan = null;
+        scan = null;
+        seriesExports.clear();
+        savePlan();
+        $("ds-warnings").classList.add("hidden");
+        render();
+      }
+      forgetSeriesPlan = forgetPlan;
       $("ds-reset").addEventListener("click", async () => {
         if (seriesRun || !plan) return;
         const resume = holdAutoResume();
         const ok = await customConfirm("Forget this series and start over? The joined and split files stay in their folders.", "Start over", "Yes, start over");
         if (!ok) return resume();
         if (seriesRun) return;
-        cancelBackgroundJoin();
-        plan = null;
-        scan = null;
-        savePlan();
-        $("ds-warnings").classList.add("hidden");
-        render();
+        forgetPlan();
+      });
+      // The series is done: everything it left in the app goes, so the next series starts clean.
+      $("ds-clear-all").addEventListener("click", async () => {
+        if (seriesRun) return;
+        const resume = holdAutoResume();
+        const ok = await clearAllWorkspace();
+        if (!ok) resume();
       });
       // The series' own export folder (its exported episodes and joined video); before anything
       // is exported there, the folder its parts are joined into.
@@ -25391,173 +25410,193 @@
       const btnRender = document.getElementById("btn-render");
       const btnClear = document.getElementById("btn-clear");
 
-      if (btnClear) {
-        btnClear.addEventListener("click", async () => {
-          const confirmed = await customConfirm("Are you sure you want to clear all workspace data? This cannot be undone.", "Clear Workspace", "Clear All");
+      // Clear All Data (header menu) and Dub Whole Series' "Clear all old work": every bit of work
+      // in the app goes - the project tabs, the planned series, the export list, Batch transcribe,
+      // Translate subtitles and Character names. It used to clear only the tabs, so the next
+      // series opened with the last one's batch list, exports and character names (which every
+      // transcription is told to use). Files on disk stay. Returns true when it cleared.
+      clearAllWorkspace = async () => {
+        if (seriesRun) {
+          showToast("Dub Whole Series is working. Stop it first, then clear.", "warning");
+          return false;
+        }
+        if (window.seriesRenderApi?.isRunning?.()) {
+          showToast("The export queue is rendering. Stop it or let it finish, then clear.", "warning");
+          return false;
+        }
+        const confirmed = await customConfirm("Clear all work? The project tabs, the planned series, the export list, Batch transcribe, Translate subtitles and Character names are all cleared. Exported videos and your episodes stay on disk. This cannot be undone.", "Clear All Data", "Clear All");
+        if (!confirmed || seriesRun || window.seriesRenderApi?.isRunning?.()) return false;
 
-          if (!confirmed) return;
+        if (allTabsJob || isTranscribingAll) stopAllTabsJob();
 
-          // ── STEP 1: Abort & cancel ALL background jobs across every project ──
-          // Must happen first so no in-flight fetch can write back to a project
-          // after we've already torn it down.
-          projects.forEach((p) => {
-            // Cancel audio generation loop for this project
-            if (p._cancelGenRef) p._cancelGenRef.cancelled = true;
+        // ── STEP 1: Abort & cancel ALL background jobs across every project ──
+        // Must happen first so no in-flight fetch can write back to a project
+        // after we've already torn it down.
+        projects.forEach((p) => {
+          // Cancel audio generation loop for this project
+          if (p._cancelGenRef) p._cancelGenRef.cancelled = true;
 
-            // Abort all network requests
-            if (p.transcribeAbortController) p.transcribeAbortController.abort();
-            if (p.generateAbortController) p.generateAbortController.abort();
-            if (p.isolateAbortController) p.isolateAbortController.abort();
-            if (p.renderAbortController) p.renderAbortController.abort();
-            stopDetectText(p);
-          });
-
-          // ── STEP 2: Release ALL blob URLs for every project (video + BGM) ──
-          // The old code only revoked the currently-loaded project's blobs.
-          // Every other tab's video and BGM blob held RAM silently.
-          projects.forEach((p) => {
-            if (p.blobUrl && p.blobUrl.startsWith("blob:")) {
-              URL.revokeObjectURL(p.blobUrl);
-            }
-            if (p.bgmTrack && p.bgmTrack.src && p.bgmTrack.src.startsWith("blob:")) {
-              URL.revokeObjectURL(p.bgmTrack.src);
-            }
-          });
-
-          // ── STEP 3: Destroy ALL cached Audio elements (active + pre-warmed) ──
-          Object.keys(activeAudios).forEach((key) => {
-            const audio = activeAudios[key];
-            if (audio) {
-              audio.pause();
-              if (typeof window.releaseAudioChain === "function") window.releaseAudioChain(audio);
-              audio.src = "";
-              audio.load();
-            }
-            delete activeAudios[key];
-          });
-
-          // ── STEP 4: Kill the global BGM Audio element ──
-          if (typeof bgmAudio !== "undefined" && bgmAudio) {
-            bgmAudio.pause();
-            bgmAudio.src = "";
-            bgmAudio.load();
-            bgmAudio = null;
-          }
-
-          // ── STEP 5: Stop the main video and revoke its blob ──
-          mainVideo.pause();
-          if (currentVideoBlobUrl) {
-            URL.revokeObjectURL(currentVideoBlobUrl);
-            currentVideoBlobUrl = null;
-          }
-          mainVideo.removeAttribute("src");
-          mainVideo.load();
-
-          projects = [];
-          activeProjectIndex = 0;
-
-          // ── STEP 7: Reset all global state variables ──
-          // NOTE: blurBoxes, videoColorAdj, videoVignette, and the flip/pan/zoom/crop
-          // transforms are intentionally left untouched here. They act as a "sticky"
-          // edit template — the user wants blur/filter/etc. set on one project to
-          // carry over to the next video they load, and only reset when the app
-          // itself is closed (a fresh page load resets these `let`s naturally),
-          // not every time they hit "Clear All Data".
-          subtitles = [];
-          pastStates = [];
-          freeTexts = [];
-          detachedAudios = [];
-          isA1Muted = false;
-          isPlaying = false;
-          duration = 0;
-          videoFile = null;
-          videoFileName = "project_subtitles.srt";
-          isGeneratingAudio = false;
-          cancelGeneration = false;
-          generateAbortController = null;
-          bgmTrack = {
-            src: null,
-            file: null,
-            name: "",
-            start: 0,
-            duration: 0,
-            volume: getGlobalBgmVolume(),
-            isMuted: false,
-            fadeIn: 0,
-            fadeOut: 0,
-          };
-
-          // ── STEP 8: Reset all UI ──
-          clearVocalWaveform();
-          renderFreeTexts();
-
-          // Hide Color Adjustment, Video Preset, and Vignette panels if open.
-          // Must also strip "flex"/animation classes — the toggle handlers check
-          // classList.contains("flex") to decide open vs. closed, so leaving it
-          // behind here makes the next tap run the "close" branch instead of
-          // "open", and the panel appears permanently stuck shut.
-          const colorAdjPanel = document.getElementById("color-adjust-panel");
-          if (colorAdjPanel) {
-            colorAdjPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
-            colorAdjPanel.classList.add("hidden");
-          }
-          document.getElementById("btn-color-adjust")?.classList.remove("text-yellow-400");
-
-          const videoPresetPanel = document.getElementById("video-preset-panel");
-          if (videoPresetPanel) {
-            videoPresetPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
-            videoPresetPanel.classList.add("hidden");
-          }
-          document.getElementById("btn-video-preset")?.classList.remove("text-purple-400");
-
-          const vignettePanel = document.getElementById("vignette-panel");
-          if (vignettePanel) {
-            vignettePanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
-            vignettePanel.classList.add("hidden");
-          }
-          document.getElementById("btn-vignette")?.classList.remove("text-fuchsia-400");
-
-          videoUploadInput.value = "";
-          bgmUploadInput.value = "";
-          srtUploadInput.value = "";
-
-          mainVideo.classList.add("hidden");
-          videoPlaceholder.classList.remove("hidden");
-          document.getElementById("video-black-backdrop").classList.add("hidden");
-
-          // Remove ONLY the dynamic filename nodes — never touch the static label
-          videoTitle.querySelectorAll(".proj-title-dynamic").forEach((el) => el.remove());
-          // Always restore the static "Video Preview" label visibility
-          const staticLabel = document.getElementById("video-title-static");
-          if (staticLabel) staticLabel.style.display = "";
-
-          currentTimeDisplay.textContent = "00:00.00";
-          durationDisplay.textContent = "00:00.00";
-          progressBarFill.style.width = "0%";
-        if (typeof window.__invalidatePlayhead === "function") window.__invalidatePlayhead();
-
-          const _lottiePlay = document.getElementById("lottie-play-icon");
-          const _lottiePause = document.getElementById("lottie-pause-icon");
-          if (_lottiePlay) _lottiePlay.classList.remove("hidden");
-          if (_lottiePause) _lottiePause.classList.add("hidden");
-          [btnPlayPause, btnStop, btnToggleSubtitles, volumeSlider, btnMuteToggle].forEach((btn) => (btn.disabled = true));
-
-          subtitleOverlay.classList.add("hidden");
-          const existingA2 = document.getElementById("track-a2");
-          if (existingA2) existingA2.remove();
-
-          BlurSettings.save(blurBoxes);
-          if (typeof renderBlurBoxes === "function") renderBlurBoxes();
-          if (typeof updateTranscribeButtonState === "function") updateTranscribeButtonState();
-          if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
-
-          updateWorkspaceToolbar(false);
-          renderSubtitles();
-          renderProjectTabs();
-          _lucideCreateIcons();
-          showToast("Workspace cleared successfully.", "success");
+          // Abort all network requests
+          if (p.transcribeAbortController) p.transcribeAbortController.abort();
+          if (p.generateAbortController) p.generateAbortController.abort();
+          if (p.isolateAbortController) p.isolateAbortController.abort();
+          if (p.renderAbortController) p.renderAbortController.abort();
+          stopDetectText(p);
         });
-      }
+
+        // ── STEP 2: Release ALL blob URLs for every project (video + BGM) ──
+        // The old code only revoked the currently-loaded project's blobs.
+        // Every other tab's video and BGM blob held RAM silently.
+        projects.forEach((p) => {
+          if (p.blobUrl && p.blobUrl.startsWith("blob:")) {
+            URL.revokeObjectURL(p.blobUrl);
+          }
+          if (p.bgmTrack && p.bgmTrack.src && p.bgmTrack.src.startsWith("blob:")) {
+            URL.revokeObjectURL(p.bgmTrack.src);
+          }
+        });
+
+        // ── STEP 3: Destroy ALL cached Audio elements (active + pre-warmed) ──
+        Object.keys(activeAudios).forEach((key) => {
+          const audio = activeAudios[key];
+          if (audio) {
+            audio.pause();
+            if (typeof window.releaseAudioChain === "function") window.releaseAudioChain(audio);
+            audio.src = "";
+            audio.load();
+          }
+          delete activeAudios[key];
+        });
+
+        // ── STEP 4: Kill the global BGM Audio element ──
+        if (typeof bgmAudio !== "undefined" && bgmAudio) {
+          bgmAudio.pause();
+          bgmAudio.src = "";
+          bgmAudio.load();
+          bgmAudio = null;
+        }
+
+        // ── STEP 5: Stop the main video and revoke its blob ──
+        mainVideo.pause();
+        if (currentVideoBlobUrl) {
+          URL.revokeObjectURL(currentVideoBlobUrl);
+          currentVideoBlobUrl = null;
+        }
+        mainVideo.removeAttribute("src");
+        mainVideo.load();
+
+        projects = [];
+        activeProjectIndex = 0;
+
+        // ── STEP 7: Reset all global state variables ──
+        // NOTE: blurBoxes, videoColorAdj, videoVignette, and the flip/pan/zoom/crop
+        // transforms are intentionally left untouched here. They act as a "sticky"
+        // edit template — the user wants blur/filter/etc. set on one project to
+        // carry over to the next video they load, and only reset when the app
+        // itself is closed (a fresh page load resets these `let`s naturally),
+        // not every time they hit "Clear All Data".
+        subtitles = [];
+        pastStates = [];
+        freeTexts = [];
+        detachedAudios = [];
+        isA1Muted = false;
+        isPlaying = false;
+        duration = 0;
+        videoFile = null;
+        videoFileName = "project_subtitles.srt";
+        isGeneratingAudio = false;
+        cancelGeneration = false;
+        generateAbortController = null;
+        bgmTrack = {
+          src: null,
+          file: null,
+          name: "",
+          start: 0,
+          duration: 0,
+          volume: getGlobalBgmVolume(),
+          isMuted: false,
+          fadeIn: 0,
+          fadeOut: 0,
+        };
+
+        // ── STEP 8: Reset all UI ──
+        clearVocalWaveform();
+        renderFreeTexts();
+
+        // Hide Color Adjustment, Video Preset, and Vignette panels if open.
+        // Must also strip "flex"/animation classes — the toggle handlers check
+        // classList.contains("flex") to decide open vs. closed, so leaving it
+        // behind here makes the next tap run the "close" branch instead of
+        // "open", and the panel appears permanently stuck shut.
+        const colorAdjPanel = document.getElementById("color-adjust-panel");
+        if (colorAdjPanel) {
+          colorAdjPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
+          colorAdjPanel.classList.add("hidden");
+        }
+        document.getElementById("btn-color-adjust")?.classList.remove("text-yellow-400");
+
+        const videoPresetPanel = document.getElementById("video-preset-panel");
+        if (videoPresetPanel) {
+          videoPresetPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
+          videoPresetPanel.classList.add("hidden");
+        }
+        document.getElementById("btn-video-preset")?.classList.remove("text-purple-400");
+
+        const vignettePanel = document.getElementById("vignette-panel");
+        if (vignettePanel) {
+          vignettePanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
+          vignettePanel.classList.add("hidden");
+        }
+        document.getElementById("btn-vignette")?.classList.remove("text-fuchsia-400");
+
+        videoUploadInput.value = "";
+        bgmUploadInput.value = "";
+        srtUploadInput.value = "";
+
+        mainVideo.classList.add("hidden");
+        videoPlaceholder.classList.remove("hidden");
+        document.getElementById("video-black-backdrop").classList.add("hidden");
+
+        // Remove ONLY the dynamic filename nodes — never touch the static label
+        videoTitle.querySelectorAll(".proj-title-dynamic").forEach((el) => el.remove());
+        // Always restore the static "Video Preview" label visibility
+        const staticLabel = document.getElementById("video-title-static");
+        if (staticLabel) staticLabel.style.display = "";
+
+        currentTimeDisplay.textContent = "00:00.00";
+        durationDisplay.textContent = "00:00.00";
+        progressBarFill.style.width = "0%";
+      if (typeof window.__invalidatePlayhead === "function") window.__invalidatePlayhead();
+
+        const _lottiePlay = document.getElementById("lottie-play-icon");
+        const _lottiePause = document.getElementById("lottie-pause-icon");
+        if (_lottiePlay) _lottiePlay.classList.remove("hidden");
+        if (_lottiePause) _lottiePause.classList.add("hidden");
+        [btnPlayPause, btnStop, btnToggleSubtitles, volumeSlider, btnMuteToggle].forEach((btn) => (btn.disabled = true));
+
+        subtitleOverlay.classList.add("hidden");
+        const existingA2 = document.getElementById("track-a2");
+        if (existingA2) existingA2.remove();
+
+        BlurSettings.save(blurBoxes);
+        if (typeof renderBlurBoxes === "function") renderBlurBoxes();
+        if (typeof updateTranscribeButtonState === "function") updateTranscribeButtonState();
+        if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
+
+        updateWorkspaceToolbar(false);
+        renderSubtitles();
+        renderProjectTabs();
+
+        // ── STEP 9: The work outside the tabs ──
+        forgetSeriesPlan();
+        window.seriesRenderApi?.clear?.();
+        window.daiStudio?.clearAllWork?.();
+
+        _lucideCreateIcons();
+        showToast("All work cleared.", "success");
+        return true;
+      };
+      if (btnClear) btnClear.addEventListener("click", () => clearAllWorkspace());
 
       // --- Custom Render Success Modal Logic ---
       const modalRenderSuccess = document.getElementById("modal-render-success");
@@ -27767,7 +27806,18 @@
           renderQueueList();
           return items;
         };
-        window.seriesRenderApi = { queueAllTabs: queueAllTabsForSeries, renderItems: renderSeriesItems, stop: stopRenderQueue, stopItems: stopSeriesItems, refreshItems: refreshSeriesItems, restoreItems: restoreSeriesItems, stops: () => queueStops };
+        // Clear All Data / Clear all old work: the whole export list goes (not while it renders -
+        // the caller refuses then). The exported files stay on disk.
+        const clearRenderQueue = () => {
+          if (queueRunning) return false;
+          renderQueue = [];
+          queueWanted.clear();
+          renderQueueList();
+          updateQueueBadge();
+          hideQueueCard();
+          return true;
+        };
+        window.seriesRenderApi = { queueAllTabs: queueAllTabsForSeries, renderItems: renderSeriesItems, stop: stopRenderQueue, stopItems: stopSeriesItems, refreshItems: refreshSeriesItems, restoreItems: restoreSeriesItems, stops: () => queueStops, isRunning: () => queueRunning, clear: clearRenderQueue };
 
         // Initial render of empty queue UI
         renderQueueList();
