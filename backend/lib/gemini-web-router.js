@@ -450,7 +450,14 @@ class GeminiWebRouter {
     // "Give each Gmail its own address": Gmails that share an address, have none, or whose proxy
     // is dead get one; a Gmail on a free proxy moves to one of your own when one is spare; a
     // working Gmail with its own address is left alone. One Gmail may keep this PC's address.
+    // One run at a time: the button and the keeper's retry (fixSharedAddresses) share it.
     async autoAssignAllProxies() {
+        if (this.proxyFixing) throw new Error('Already giving each Gmail its own address: wait for it to finish.');
+        this.proxyFixing = true;
+        try { return await this.assignAllProxiesOnce(); } finally { this.proxyFixing = false; }
+    }
+
+    async assignAllProxiesOnce() {
         const list = this.accounts().filter(a => a.enabled);
         if (!list.length) throw new Error('No Gmail accounts in the router yet.');
         if (!(await this.ensureService())) throw new Error(this.serviceError || 'Gemini Web Router service is not running.');
@@ -988,7 +995,33 @@ class GeminiWebRouter {
                 if (ok) this.refreshFailed.delete(acc.id); else this.refreshFailed.add(acc.id);
                 console.log(`[GeminiWeb] ${acc.email}: ${ok ? 'signed in again from its Chrome profile' : 'still signed out - its Chrome profile could not bring it back: sign in again'}`);
             }
+            await this.fixSharedAddresses(st.accounts);
         } finally { this.keeping = false; }
+    }
+
+    // Gmails that share an address (most often this PC's, after their free proxy died or none was
+    // found at sign-in) get their own again, as "Give each Gmail its own address" does. Free
+    // proxies come and go, so it is tried again later rather than once: at most every 30 minutes,
+    // and not while a Gmail is answering or signing in (a new proxy restarts it).
+    async fixSharedAddresses(liveList) {
+        if (Date.now() - (this.shareFixTried || 0) < 30 * 60 * 1000 || this.proxyFixing) return;
+        const enabled = new Set(this.accounts().filter(a => a.enabled).map(a => a.id));
+        const perIp = new Map();
+        for (const live of liveList) {
+            if (enabled.has(live.id) && live.ip) perIp.set(live.ip, (perIp.get(live.ip) || 0) + 1);
+        }
+        if (![...perIp.values()].some(n => n > 1)) return;
+        if ([...this.inFlight.values()].some(n => n > 0)) return;
+        if ([...this.signIns.values()].some(s => s.state !== 'done' && s.state !== 'failed')) return;
+        this.shareFixTried = Date.now();
+        try {
+            const r = await this.autoAssignAllProxies();
+            const moved = [...r.assigned, ...r.upgraded].map(x => `${x.email} -> ${x.source} proxy (IP ${x.ip || '?'})`);
+            if (moved.length) console.log(`[GeminiWeb] shared addresses: ${moved.join('; ')}`);
+            if (r.failed.length) console.log(`[GeminiWeb] shared addresses: ${r.failed.length} Gmail(s) still share one, tried again in 30 min: ${r.failed.map(x => x.email).join(', ')}`);
+        } catch (e) {
+            console.warn(`[GeminiWeb] shared addresses could not be fixed: ${e.message}`);
+        }
     }
 
     // Opens the Gmail's sign-in Chrome profile hidden; if Gemini there is signed in as that
