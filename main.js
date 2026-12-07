@@ -5,6 +5,16 @@ const os = require('os');
 const crypto = require('crypto');
 const { spawn, exec, execFile } = require('child_process');
 
+// The installed app can't be opened for inspection: a debugger or DevTools port
+// asked for on the command line closes it before anything loads. (--inspect and
+// NODE_OPTIONS are already ignored there: the Electron fuses in package.json.)
+// Runs from the repo (npm start) keep every tool.
+if (app.isPackaged) {
+    const DEBUG_SWITCHES = ['remote-debugging-port', 'remote-debugging-pipe', 'inspect', 'inspect-brk', 'inspect-port', 'js-flags'];
+    const asked = (s) => app.commandLine.hasSwitch(s) || process.argv.some((a) => a === `--${s}` || a.startsWith(`--${s}=`));
+    if (DEBUG_SWITCHES.some(asked)) process.exit(0);
+}
+
 // Prefer IPv4 for all Node-side network calls (Gemini, TTS tunnels, updates).
 // Node 18 (Electron <=28) fetch() connected to the first DNS answer only
 // (no Happy Eyeballs). On networks with broken IPv6, Google's AAAA records come
@@ -224,6 +234,8 @@ function createWindow() {
             webSecurity: true,
             allowRunningInsecureContent: false,
             webviewTag: false,
+            // No DevTools in the installed app (no shortcut or menu opens them)
+            devTools: !app.isPackaged,
             spellcheck: false,
             backgroundThrottling: false
         }
