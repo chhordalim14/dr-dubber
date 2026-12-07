@@ -1,0 +1,839 @@
+/* ═════════════════════════════════════════════════════════════════════════
+   Glass look (Settings › Theme › Style › Glass): soft colour glows on a deep
+   page, translucent frosted cards on top, the accent as a warm gradient with
+   a glow, rounder floating panels.
+   Everything is scoped to :root.glass-ui, so "Solid" is exactly the old look.
+   Colours still come from the user's theme (studio-main.js writes them onto
+   :root inline); the tokens below mix them, so every preset works here too.
+   Variables the theme writes inline are overridden with !important where the
+   glass look needs them translucent.
+   Performance: the glows are static and the cards sit over smooth gradients,
+   so cards need no backdrop blur (it would add nothing visible and cost a
+   re-blur on every repaint next to the playing video). Only floating layers
+   that sit over real content (menus, modals, toasts) blur.
+   ═════════════════════════════════════════════════════════════════════════ */
+
+:root.glass-ui {
+  --g-page: color-mix(in srgb, var(--bg-base) 30%, #06050d);
+  --g-glow-a: 0.42;
+  --g-glow-violet: #7c3aed;
+  --g-glow-cyan: #0ea5e9;
+  --g-glow-pink: #ec4899;
+
+  --g-glass: color-mix(in srgb, var(--text-bright) 6%, transparent);
+  --g-glass-hover: color-mix(in srgb, var(--text-bright) 10%, transparent);
+  --g-soft: color-mix(in srgb, var(--text-bright) 5%, transparent);
+  --g-raised: color-mix(in srgb, var(--text-bright) 15%, transparent);
+  --g-strong: color-mix(in srgb, var(--g-page) 62%, transparent);
+  --g-menu: color-mix(in srgb, var(--bg-panel) 90%, transparent);
+  --g-border: color-mix(in srgb, var(--text-bright) 12%, transparent);
+  --g-line: color-mix(in srgb, var(--text-bright) 9%, transparent);
+  --g-edge: inset 0 1px 0 rgb(255 255 255 / 0.1);
+  --g-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.55);
+  --g-pop: 0 30px 80px -16px rgb(0 0 0 / 0.75);
+  --g-blur: blur(26px) saturate(170%);
+  --g-radius: 20px;
+
+  /* The accent as a gradient: the theme's accent into a warmer, pinker tone. */
+  --accent-2: color-mix(in oklab, var(--accent-primary) 62%, #ff4d6d);
+  --accent-grad: linear-gradient(135deg, var(--accent-primary) 0%, var(--accent-2) 100%);
+  --accent-glow: color-mix(in srgb, var(--accent-primary) 62%, transparent);
+  --g-accent-shadow: 0 8px 26px -6px var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / 0.3);
+
+  /* Theme surfaces that sit inside cards: see-through, so the glows show. */
+  --bg-hover: color-mix(in srgb, var(--text-bright) 8%, transparent) !important;
+  --border-color: color-mix(in srgb, var(--text-bright) 11%, transparent) !important;
+  --border-light: color-mix(in srgb, var(--text-bright) 19%, transparent) !important;
+  --ui-page: var(--g-soft);
+  --ui-card: var(--g-glass);
+  --ui-line: var(--g-border);
+  --ui-btn: var(--g-glass);
+  --ui-btn-hover: var(--g-glass-hover);
+  --ui-btn-line: var(--g-border);
+  --ui-btn-shadow: var(--g-edge);
+  --edge: var(--g-border);
+  --panel-grad: var(--g-glass);
+  --shell-radius: var(--g-radius);
+}
+
+:root.glass-ui.light-theme {
+  --g-page: color-mix(in srgb, var(--bg-base) 40%, #eceaf6);
+  --g-glow-a: 0.3;
+  --g-glass: rgb(255 255 255 / 0.5);
+  --g-glass-hover: rgb(255 255 255 / 0.72);
+  --g-soft: rgb(255 255 255 / 0.45);
+  --g-raised: #fff;
+  --g-strong: rgb(255 255 255 / 0.62);
+  --g-menu: rgb(255 255 255 / 0.94);
+  --g-border: rgb(255 255 255 / 0.85);
+  --g-line: rgb(40 30 90 / 0.1);
+  --g-edge: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 0 0 1px rgb(60 40 120 / 0.06);
+  --g-shadow: 0 10px 30px -12px rgb(60 40 120 / 0.22);
+  --g-pop: 0 30px 80px -16px rgb(60 40 120 / 0.35);
+  --g-blur: blur(26px) saturate(180%);
+  --bg-hover: rgb(255 255 255 / 0.6) !important;
+  --border-color: rgb(40 30 90 / 0.1) !important;
+  --border-light: rgb(40 30 90 / 0.18) !important;
+  --ui-line: var(--g-line);
+  --ui-btn-line: var(--g-line);
+  --edge: var(--g-border);
+}
+
+/* ── Page: deep base and four static colour glows ─────────────────────── */
+:root.glass-ui {
+  background: var(--g-page);
+}
+
+:root.glass-ui body {
+  background: transparent;
+}
+
+:root.glass-ui body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--g-glow-a);
+  background:
+    radial-gradient(42vw 42vw at 6% 4%, var(--accent-primary), transparent 62%),
+    radial-gradient(46vw 40vw at 96% 10%, var(--g-glow-violet), transparent 62%),
+    radial-gradient(52vw 42vw at 78% 104%, var(--g-glow-cyan), transparent 62%),
+    radial-gradient(40vw 38vw at 4% 100%, var(--g-glow-pink), transparent 62%);
+}
+
+/* ── Header: a floating frosted bar ───────────────────────────────────── */
+:root.glass-ui .app-header {
+  margin: var(--shell-gap) var(--shell-gap) 0;
+  height: 60px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--g-border);
+  border-radius: var(--g-radius);
+  background: var(--g-strong);
+  box-shadow: var(--g-edge), var(--g-shadow);
+}
+
+:root.glass-ui .app-brand__logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+:root.glass-ui .pro-badge {
+  color: var(--accent-ink, #fff);
+  background: var(--accent-grad);
+  border-color: transparent;
+  box-shadow: 0 4px 12px -4px var(--accent-glow);
+}
+
+:root.glass-ui .hdr-project,
+:root.glass-ui .hdr-theme,
+:root.glass-ui .hdr-autosave {
+  border: 1px solid var(--g-line);
+  border-radius: 13px;
+  background: var(--g-soft);
+}
+
+:root.glass-ui .hdr-project:hover,
+:root.glass-ui .hdr-autosave:hover {
+  background: var(--g-glass-hover);
+}
+
+:root.glass-ui .hdr-theme__opt {
+  border-radius: 9px;
+}
+
+:root.glass-ui .hdr-theme__opt.is-active,
+:root.glass-ui .hdr-theme__opt[aria-pressed="true"] {
+  color: var(--text-bright);
+  background: var(--g-raised);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.15), 0 1px 3px rgb(0 0 0 / 0.2);
+}
+
+:root.glass-ui .hdr-icon {
+  border-radius: 12px;
+}
+
+:root.glass-ui .hdr-icon:hover {
+  background: var(--g-glass-hover);
+}
+
+/* Export: the gradient pill with a glow; its chevron half joined to it */
+:root.glass-ui .hdr-btn--primary,
+:root.glass-ui .hdr-split__more {
+  color: var(--accent-ink, #fff);
+  background: var(--accent-grad);
+  border-color: transparent;
+  box-shadow: var(--g-accent-shadow);
+}
+
+:root.glass-ui .hdr-btn--primary {
+  border-radius: 13px 0 0 13px;
+}
+
+:root.glass-ui .hdr-split__more {
+  border-radius: 0 13px 13px 0;
+  background: linear-gradient(135deg, color-mix(in oklab, var(--accent-primary) 30%, var(--accent-2)), var(--accent-2));
+}
+
+:root.glass-ui .hdr-btn--primary:hover,
+:root.glass-ui .hdr-split__more:hover {
+  filter: brightness(1.07);
+}
+
+/* Header menus float over content: frosted */
+:root.glass-ui .hdr-menu {
+  border: 1px solid var(--g-border);
+  border-radius: 16px;
+  background: var(--g-menu);
+  -webkit-backdrop-filter: var(--g-blur);
+  backdrop-filter: var(--g-blur);
+  box-shadow: var(--g-edge), var(--g-pop);
+}
+
+/* ── Cards ────────────────────────────────────────────────────────────── */
+:root.glass-ui .shell-card,
+:root.glass-ui #app-rail {
+  border: 1px solid var(--g-border);
+  border-radius: var(--g-radius);
+  background: var(--g-glass);
+  box-shadow: var(--g-edge), var(--g-shadow);
+}
+
+/* Solid theme surfaces inside a card show the card through. Floating ones
+   (dropdowns, popovers: absolute or fixed) keep their solid colour to stay readable. */
+:root.glass-ui .shell-card :is(.bg-\[var\(--bg-panel\)\], .bg-\[var\(--bg-base\)\]):not(.absolute, .fixed) {
+  background-color: var(--g-soft);
+}
+
+/* ── Rail: each tool keeps its colour; the open one glows ─────────────── */
+:root.glass-ui .rail-btn {
+  border-radius: 14px;
+}
+
+:root.glass-ui .rail-btn:hover {
+  background: var(--g-glass-hover);
+}
+
+:root.glass-ui .rail-btn.is-active,
+:root.glass-ui .rail-btn.is-active:hover {
+  background: var(--g-glass-hover);
+  box-shadow: inset 0 0 0 1px var(--g-line);
+}
+
+:root.glass-ui .rail-btn svg {
+  border-radius: 12px;
+}
+
+:root.glass-ui .rail-btn.is-active svg {
+  background: linear-gradient(135deg, var(--rail-c), color-mix(in oklab, var(--rail-c) 60%, #ff4d6d));
+  box-shadow: 0 6px 18px -4px color-mix(in srgb, var(--rail-c) 70%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+
+:root.glass-ui .rail-art {
+  opacity: 0.55;
+}
+
+/* ── Subtitles / AI Dubbing / Voice: a pill control, the open tab in the gradient ── */
+:root.glass-ui .subs-tabs {
+  border: 1px solid var(--g-line);
+  border-radius: 15px;
+  background: var(--g-soft);
+}
+
+:root.glass-ui .subs-tab {
+  border-radius: 11px;
+  font-weight: 600;
+}
+
+:root.glass-ui .subs-tab:hover {
+  color: var(--text-bright);
+  background: var(--g-glass-hover);
+}
+
+:root.glass-ui .subs-tab.is-active {
+  color: var(--accent-ink, #fff);
+  border-color: transparent;
+  background: var(--accent-grad);
+  box-shadow: var(--g-accent-shadow);
+}
+
+:root.glass-ui .subs-tab.is-active svg {
+  color: inherit;
+}
+
+/* ── Buttons ──────────────────────────────────────────────────────────── */
+:root.glass-ui .btn-accent,
+:root.glass-ui .empty-state__btn--primary {
+  color: var(--accent-ink, #fff);
+  background: var(--accent-grad);
+  border-color: transparent;
+  box-shadow: var(--g-accent-shadow);
+}
+
+:root.glass-ui .tb-btn,
+:root.glass-ui .empty-state__btn {
+  border-radius: 12px;
+}
+
+:root.glass-ui .empty-state__btn:not(.empty-state__btn--primary) {
+  border: 1px solid var(--g-border);
+  background: var(--g-glass);
+  box-shadow: var(--g-edge);
+}
+
+:root.glass-ui .empty-state__btn:not(.empty-state__btn--primary):hover {
+  background: var(--g-glass-hover);
+}
+
+/* ── Preview ──────────────────────────────────────────────────────────── */
+/* The video sits in a darker well (it stays the darkest thing, like a player). */
+:root.glass-ui #preview-stage {
+  border-color: var(--g-line);
+  border-radius: 16px;
+  background: rgb(0 0 0 / 0.3);
+}
+
+:root.glass-ui.light-theme #preview-stage {
+  background: rgb(40 30 90 / 0.06);
+}
+
+:root.glass-ui #preview-transport {
+  border-color: var(--g-line);
+  border-radius: 14px;
+  background: var(--g-soft);
+}
+
+/* ── Preview tools: a frosted pill; each tool's icon sits in a tile of its
+   group's colour (Transform sky, Frame amber, Look violet, Text pink), lit
+   on hover; the open tool takes the accent gradient with a glow. ───────── */
+:root.glass-ui #preview-toolbar {
+  flex: 0 1 auto;
+  gap: 1px;
+  padding: 3px;
+  border: 1px solid var(--g-line);
+  border-radius: 15px;
+  background: var(--g-soft);
+  box-shadow: var(--g-edge);
+}
+
+:root.glass-ui #preview-toolbar > button {
+  --tool-c: #38bdf8;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px 0 4px;
+  border-radius: 12px;
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+:root.glass-ui #preview-toolbar .tool-label {
+  font-weight: 550;
+  color: var(--text-primary);
+}
+
+:root.glass-ui #preview-toolbar > :is(#btn-aspect-ratio, #btn-crop-mode, #btn-reset-crop) { --tool-c: #f59e0b; }
+:root.glass-ui #preview-toolbar > :is(#btn-color-adjust, #btn-vignette, #btn-video-preset) { --tool-c: #a78bfa; }
+:root.glass-ui #preview-toolbar > #btn-add-free-text { --tool-c: #f472b6; }
+
+:root.glass-ui #preview-toolbar > button svg {
+  box-sizing: content-box;
+  width: 14px;
+  height: 14px;
+  padding: 4px;
+  border-radius: 8px;
+  color: var(--tool-c);
+  background: color-mix(in srgb, var(--tool-c) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tool-c) 22%, transparent);
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.3s var(--ease-spring, ease);
+}
+
+:root.glass-ui #preview-toolbar > button:hover:not(:disabled) {
+  background: var(--g-glass-hover);
+  box-shadow: inset 0 0 0 1px var(--g-line);
+  transform: translateY(-1px);
+}
+
+:root.glass-ui #preview-toolbar > button:hover:not(:disabled) svg {
+  color: #fff;
+  background: linear-gradient(135deg, color-mix(in oklab, var(--tool-c) 70%, #fff), var(--tool-c));
+  box-shadow: 0 4px 12px -3px color-mix(in srgb, var(--tool-c) 70%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.3);
+  transform: none;
+}
+
+:root.glass-ui #preview-toolbar > button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* Narrow preview: icon tiles only */
+:root.glass-ui #left-sidebar.is-narrow #preview-toolbar > button {
+  padding: 0 3px;
+}
+
+/* The open tool (crop on, a panel open): the gradient pill */
+:root.glass-ui #preview-toolbar > button:is(.text-yellow-400, .text-fuchsia-400, .text-purple-400, .text-orange-500) {
+  color: var(--accent-ink, #fff);
+  background: var(--accent-grad);
+  box-shadow: var(--g-accent-shadow);
+}
+
+:root.glass-ui #preview-toolbar > button:is(.text-yellow-400, .text-fuchsia-400, .text-purple-400, .text-orange-500) .tool-label {
+  color: inherit;
+}
+
+:root.glass-ui #preview-toolbar > button:is(.text-yellow-400, .text-fuchsia-400, .text-purple-400, .text-orange-500) svg {
+  color: inherit;
+  background: rgb(255 255 255 / 0.22);
+  box-shadow: none;
+}
+
+/* Group dividers: a short soft line */
+:root.glass-ui #preview-toolbar > div {
+  width: 1px;
+  height: 18px !important;
+  margin: 0 3px !important;
+  background: linear-gradient(180deg, transparent, var(--g-border), transparent);
+}
+
+/* ── Subtitle table header ───────────────────────────────────────────── */
+:root.glass-ui #subtitle-table-wrap thead tr,
+:root.glass-ui #subtitle-table-wrap thead th {
+  background: var(--g-soft);
+}
+
+:root.glass-ui #progress-bar-fill {
+  background: var(--accent-grad);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
+/* ── Timeline ─────────────────────────────────────────────────────────── */
+:root.glass-ui .tl-head {
+  border-color: var(--g-line);
+  border-radius: 12px;
+  background: var(--g-soft);
+}
+
+:root.glass-ui .tl-heads-corner {
+  background: transparent;
+}
+
+:root.glass-ui #timeline-scroll-container,
+:root.glass-ui #timeline-heads {
+  background: transparent;
+}
+
+:root.glass-ui #timeline-heads {
+  border-right-color: var(--g-line);
+}
+
+:root.glass-ui #timeline-ruler {
+  background: var(--g-soft);
+  border-bottom-color: var(--g-line);
+}
+
+/* Lanes: glass; Video a dark well like the preview; the audio lanes keep their tints */
+:root.glass-ui #timeline-tracks > div[id^="track-"] {
+  border-color: var(--g-line);
+  border-radius: 12px;
+  background: var(--g-soft);
+}
+
+:root.glass-ui #timeline-tracks > #track-v0 {
+  background: rgb(0 0 0 / 0.28);
+}
+
+:root.glass-ui.light-theme #timeline-tracks > #track-v0 {
+  background: rgb(40 30 90 / 0.06);
+}
+
+:root.glass-ui #timeline-tracks > #track-a0 {
+  border-color: rgb(79 140 255 / 0.35);
+  background: linear-gradient(180deg, rgb(37 99 235 / 0.2), rgb(37 99 235 / 0.08));
+}
+
+:root.glass-ui #timeline-tracks > #track-a1 {
+  border-color: rgb(168 85 247 / 0.32);
+  background: linear-gradient(180deg, rgb(147 51 234 / 0.18), rgb(147 51 234 / 0.06));
+}
+
+/* ── Footer: on the page, no bar ──────────────────────────────────────── */
+:root.glass-ui .app-footer {
+  background: transparent;
+  border-top-color: transparent;
+}
+
+/* ── Windows: every modal, the big studio windows, the side drawers ──────
+   They float over the app, so they are frosted (the one place besides menus
+   and toasts that blurs) and lit by a faint accent glow in the corner. The
+   backdrop behind them stays a plain dim (shell.css: a blur there is costly).
+   DR Router's windows (#dr-*) are drawn dark-only and keep their own panel. */
+:root.glass-ui {
+  --g-window: color-mix(in srgb, var(--bg-panel) 86%, transparent);
+  --g-window-glow: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+}
+
+:root.glass-ui.light-theme {
+  --g-window: rgb(255 255 255 / 0.86);
+  --g-window-glow: color-mix(in srgb, var(--accent-primary) 10%, transparent);
+}
+
+:root.glass-ui :is(
+    :is([id^="modal-"], [id$="-modal"]):not(#modal-settings, [id^="dr-"]) > div:is([class*="rounded-2xl"], [class*="rounded-xl"][class*="shadow"]),
+    .fixed.inset-0:not([id^="dr-"]) > .bg-\[var\(--bg-panel\)\][class*="shadow"],
+    #modal-dub-series .ds-window,
+    #modal-dai-transcribe .dai-window,
+    #modal-intro-outro .io-window,
+    #gemini-web-modal .gw-panel,
+    #queue-drawer,
+    #title-ai-drawer
+  ) {
+  border-color: var(--g-border);
+  background: radial-gradient(70% 50% at 0% 0%, var(--g-window-glow), transparent 70%), var(--g-window);
+  -webkit-backdrop-filter: var(--g-blur);
+  backdrop-filter: var(--g-blur);
+  box-shadow: var(--g-edge), var(--g-pop);
+}
+
+:root.glass-ui :is(
+    :is([id^="modal-"], [id$="-modal"]):not(#modal-settings, [id^="dr-"]) > div:is([class*="rounded-2xl"], [class*="rounded-xl"][class*="shadow"]),
+    #modal-dub-series .ds-window,
+    #modal-dai-transcribe .dai-window,
+    #modal-intro-outro .io-window,
+    #gemini-web-modal .gw-panel
+  ) {
+  border-radius: var(--g-radius);
+}
+
+/* Inside a window: its solid theme surfaces (cards, header bars, wells) show the
+   frosted window through. Dropdowns and popovers (absolute or fixed) stay solid. */
+:root.glass-ui :is([id^="modal-"], [id$="-modal"], .fixed.inset-0, #queue-drawer, #title-ai-drawer):not(#modal-settings, [id^="dr-"])
+  :is(.bg-\[var\(--bg-panel\)\], .bg-\[var\(--bg-base\)\]):not(.absolute, .fixed, [class*="shadow"]) {
+  background-color: var(--g-soft);
+}
+
+:root.glass-ui #gemini-web-modal {
+  --gw-page: var(--g-soft);
+  --gw-card: var(--g-glass);
+  --gw-line: var(--g-border);
+}
+
+:root.glass-ui #modal-dub-series {
+  --ds-line: var(--g-border);
+}
+
+:root.glass-ui #modal-intro-outro {
+  --io-line: var(--g-border);
+}
+
+/* Fields in windows: a soft well, so they read as fields on the frosted panel. */
+:root.glass-ui :is([id^="modal-"], [id$="-modal"], #queue-drawer, #title-ai-drawer):not([id^="dr-"])
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
+  border-color: var(--g-border);
+  background-color: var(--g-soft);
+}
+
+/* Light: a white edge vanishes on a white panel, so fields keep a faint dark line. */
+:root.glass-ui.light-theme :is([id^="modal-"], [id$="-modal"], #queue-drawer, #title-ai-drawer, #settings-panel):not([id^="dr-"])
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
+  border-color: var(--border-light);
+}
+
+:root.glass-ui :is(input, select, textarea) option {
+  color: var(--text-primary);
+  background: var(--bg-panel);
+}
+
+/* Window buttons: the accent ones (solid accent fill) take the gradient. */
+:root.glass-ui :is([id^="modal-"], [id$="-modal"], #queue-drawer, #title-ai-drawer):not([id^="dr-"])
+  :is(.bg-\[var\(--accent-primary\)\], .btn-primary) {
+  color: var(--accent-ink, #fff);
+  background: var(--accent-grad);
+  border-color: transparent;
+  box-shadow: var(--g-accent-shadow);
+}
+
+/* ── Toasts: frosted, like the menus ─────────────────────────────────── */
+:root.glass-ui .toast-item {
+  border-color: var(--g-border);
+  border-radius: 16px;
+  background: var(--g-menu);
+  -webkit-backdrop-filter: var(--g-blur);
+  backdrop-filter: var(--g-blur);
+  box-shadow: var(--g-edge), var(--g-pop);
+}
+
+/* Main-window dropdowns and popovers (Gemini model, voice groups, preview
+   panels) float over content too: frosted, still near-solid to stay readable. */
+:root.glass-ui :is(#gemini-model-panel, .vox-group-panel, #video-preset-panel, #color-adjust-panel, #vignette-panel) {
+  border-color: var(--g-border);
+  background: var(--g-menu);
+  -webkit-backdrop-filter: var(--g-blur);
+  backdrop-filter: var(--g-blur);
+  box-shadow: var(--g-edge), var(--g-pop);
+}
+
+/* ── Settings: a full page, so it gets the page's glows and glass cards ── */
+:root.glass-ui #modal-settings {
+  background: var(--g-page);
+}
+
+:root.glass-ui #modal-settings::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--g-glow-a);
+  background:
+    radial-gradient(42vw 42vw at 6% 4%, var(--accent-primary), transparent 62%),
+    radial-gradient(46vw 40vw at 96% 10%, var(--g-glow-violet), transparent 62%),
+    radial-gradient(52vw 42vw at 78% 104%, var(--g-glow-cyan), transparent 62%),
+    radial-gradient(40vw 38vw at 4% 100%, var(--g-glow-pink), transparent 62%);
+}
+
+/* The page splits into floating glass panels: the top bar, the menu, and
+   the cards straight on the glows. Selections use the accent (gradient and
+   glow) instead of Solid's green, like the main window. */
+:root.glass-ui #settings-panel {
+  --set-page: transparent;
+  --set-card: var(--g-glass);
+  --set-line: var(--g-border);
+  --set-on: var(--accent-primary);
+  --set-ico: color-mix(in oklab, var(--accent-primary) 55%, #a78bfa);
+  gap: 12px;
+  padding: 12px;
+  background: transparent;
+}
+
+:root.glass-ui.light-theme #settings-panel {
+  --set-line: var(--g-line);
+}
+
+/* Top bar: a floating frosted bar, like the app header */
+:root.glass-ui #settings-panel .settings-topbar {
+  height: 58px;
+  padding: 0 12px;
+  border: 1px solid var(--g-border);
+  border-radius: var(--g-radius);
+  background: var(--g-strong);
+  box-shadow: var(--g-edge), var(--g-shadow);
+}
+
+:root.glass-ui #settings-panel .settings-back {
+  height: 36px;
+  padding: 0 14px 0 10px;
+  border-color: var(--g-line);
+  border-radius: 12px;
+  background: var(--g-soft);
+}
+
+:root.glass-ui #settings-panel .settings-back:hover {
+  background: var(--g-glass-hover);
+}
+
+:root.glass-ui #settings-panel .settings-topbar__title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+
+:root.glass-ui #settings-search-input {
+  height: 38px;
+  border-color: var(--g-line);
+  border-radius: 12px;
+  background: var(--g-soft);
+}
+
+:root.glass-ui #settings-search-input:focus {
+  border-color: color-mix(in srgb, var(--accent-primary) 60%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-primary) 18%, transparent);
+}
+
+:root.glass-ui .settings-search__results {
+  border-color: var(--g-border);
+  border-radius: 16px;
+  background: var(--g-menu);
+  -webkit-backdrop-filter: var(--g-blur);
+  backdrop-filter: var(--g-blur);
+  box-shadow: var(--g-edge), var(--g-pop);
+}
+
+/* Menu: a floating glass panel; the open page glows in its own colour */
+:root.glass-ui #settings-panel .settings-nav {
+  overflow: hidden;
+  border: 1px solid var(--g-border);
+  border-radius: var(--g-radius);
+  background: var(--g-glass);
+  box-shadow: var(--g-edge), var(--g-shadow);
+}
+
+:root.glass-ui #settings-panel .settings-tab-btn {
+  height: 44px;
+  border-radius: 13px;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+:root.glass-ui #settings-panel .settings-tab-btn:hover {
+  background: var(--g-glass-hover);
+}
+
+:root.glass-ui #settings-panel .settings-tab-btn.active-tab {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--nav-c) 24%, transparent), color-mix(in srgb, var(--nav-c) 5%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nav-c) 34%, transparent);
+}
+
+:root.glass-ui #settings-panel .settings-tab-btn > svg:first-child {
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nav-c) 22%, transparent);
+}
+
+:root.glass-ui #settings-panel .settings-tab-btn.active-tab > svg:first-child {
+  --tile: var(--nav-c) !important;
+  background: linear-gradient(135deg, color-mix(in oklab, var(--nav-c) 70%, #fff), var(--nav-c));
+  box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--nav-c) 75%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+
+:root.glass-ui #settings-panel .settings-nav__foot {
+  border-color: var(--g-line);
+  border-radius: 15px;
+  background: var(--g-soft);
+}
+
+/* Card icons take the open page's menu colour */
+:root.glass-ui #settings-panel:has([data-target="settings-general"].active-tab) { --set-ico: #818cf8; }
+:root.glass-ui #settings-panel:has([data-target="settings-theme"].active-tab) { --set-ico: #a78bfa; }
+:root.glass-ui #settings-panel:has([data-target="settings-shortcuts"].active-tab) { --set-ico: #38bdf8; }
+:root.glass-ui #settings-panel:has([data-target="settings-ai"].active-tab) { --set-ico: #22d3ee; }
+:root.glass-ui #settings-panel:has([data-target="settings-voice"].active-tab) { --set-ico: #fb7185; }
+:root.glass-ui #settings-panel:has([data-target="settings-bgm"].active-tab) { --set-ico: #2dd4bf; }
+:root.glass-ui #settings-panel:has([data-target="settings-export"].active-tab) { --set-ico: #fb923c; }
+:root.glass-ui #settings-panel:has([data-target="settings-api"].active-tab) { --set-ico: #fbbf24; }
+:root.glass-ui #settings-panel:has([data-target="settings-voxcmp2"].active-tab) { --set-ico: #e879f9; }
+
+/* Content: the cards sit straight on the glows */
+:root.glass-ui #settings-panel .settings-nav + div,
+:root.glass-ui #settings-panel .settings-nav + div > .overflow-y-auto {
+  background: transparent;
+}
+
+:root.glass-ui #settings-panel .settings-nav + div > .overflow-y-auto {
+  padding-top: 28px;
+}
+
+/* Page title: big, with the accent running into it */
+:root.glass-ui #settings-panel .settings-content-pane > .set-head h3 {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--text-bright);
+  background: linear-gradient(110deg, var(--text-bright) 35%, color-mix(in oklab, var(--accent-primary) 80%, var(--text-bright)));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+:root.glass-ui #settings-panel .settings-content-pane > .set-head p {
+  font-size: 13.5px;
+}
+
+:root.glass-ui #settings-panel .set-saved {
+  top: 22px;
+  border-color: var(--g-border);
+  background: var(--g-glass);
+  box-shadow: var(--g-edge);
+}
+
+:root.glass-ui #settings-panel .set-saved::before {
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+}
+
+/* Cards */
+:root.glass-ui #settings-panel .set-card {
+  border-color: var(--g-border);
+  border-radius: 22px;
+  box-shadow: var(--g-edge), var(--g-shadow);
+  transition: border-color 0.2s ease;
+}
+
+:root.glass-ui #settings-panel .set-card:hover {
+  border-color: color-mix(in srgb, var(--text-bright) 20%, transparent);
+}
+
+:root.glass-ui.light-theme #settings-panel .set-card:hover {
+  border-color: #fff;
+}
+
+:root.glass-ui #settings-panel .set-card__head svg {
+  box-sizing: content-box;
+  color: var(--set-ico);
+  padding: 6px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--set-ico) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--set-ico) 24%, transparent);
+}
+
+/* Fields */
+:root.glass-ui #settings-panel :is(input[type="text"], input[type="password"], input[type="number"], input[type="url"], select, textarea) {
+  border-color: var(--g-border);
+  border-radius: 12px;
+  background-color: var(--g-soft);
+}
+
+:root.glass-ui #settings-panel input:is([type="checkbox"], [type="radio"]) {
+  accent-color: var(--accent-primary);
+}
+
+/* English / Khmer: a pill, the chosen one in the gradient */
+:root.glass-ui #settings-panel .lang-switch {
+  padding: 4px;
+  border-color: var(--g-line);
+  border-radius: 14px;
+  background: var(--g-soft);
+}
+
+:root.glass-ui #settings-panel .lang-switch button {
+  border-radius: 10px;
+}
+
+:root.glass-ui #settings-panel .lang-switch button.is-active {
+  color: var(--accent-ink, #fff);
+  background: var(--accent-grad);
+  box-shadow: var(--g-accent-shadow);
+}
+
+/* Choice cards (radio) and theme tiles: the chosen one glows */
+:root.glass-ui #settings-panel .set-card label:has(> input[type="radio"].peer),
+:root.glass-ui #settings-panel :is(.theme-mode, .theme-card) {
+  border-color: var(--g-line);
+  border-radius: 16px;
+  background: var(--g-soft);
+}
+
+:root.glass-ui #settings-panel :is(.theme-mode, .theme-card):hover {
+  border-color: color-mix(in srgb, var(--set-on) 50%, var(--g-border));
+  box-shadow: 0 12px 28px -14px color-mix(in srgb, var(--set-on) 60%, transparent);
+}
+
+:root.glass-ui #settings-panel .set-card label:has(> input[type="radio"].peer:checked),
+:root.glass-ui #settings-panel :is(.theme-mode, .theme-card).is-active {
+  border-color: var(--set-on);
+  background: color-mix(in srgb, var(--set-on) 10%, var(--g-glass));
+  box-shadow: inset 0 0 0 1px var(--set-on), 0 12px 30px -12px color-mix(in srgb, var(--set-on) 65%, transparent);
+}
+
+/* ── Settings › Theme › Style: the Glass tile draws the glows ────────── */
+#settings-panel .theme-mini--glass .theme-mini__win {
+  background:
+    radial-gradient(60% 70% at 0% 0%, color-mix(in srgb, var(--ma) 55%, transparent), transparent 70%),
+    radial-gradient(60% 70% at 100% 0%, rgb(124 58 237 / 0.5), transparent 70%),
+    radial-gradient(60% 70% at 80% 100%, rgb(14 165 233 / 0.45), transparent 70%),
+    var(--mp);
+}
+
+#settings-panel .theme-mini--glass .theme-mini__bar,
+#settings-panel .theme-mini--glass .theme-mini__rail,
+#settings-panel .theme-mini--glass .theme-mini__panel {
+  background: color-mix(in srgb, var(--mt) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--mt) 14%, transparent);
+}

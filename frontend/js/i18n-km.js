@@ -505,6 +505,8 @@ window.I18N_KM = {
   // Settings pages and menu groups
   "Choose light or dark, pick a ready-made theme, or change each color.": "ជ្រើសភ្លឺ ឬងងឹត ជ្រើសរចនាប័ទ្មស្រាប់ ឬប្ដូរពណ៌នីមួយៗ។",
   "Mode": "របៀប",
+  "Glass": "កញ្ចក់",
+  "Solid": "ពណ៌ដិត",
   "Ready-made themes": "រចនាប័ទ្មស្រាប់",
   "Your colors": "ពណ៌របស់អ្នក",
   "Backgrounds": "ផ្ទៃខាងក្រោយ",

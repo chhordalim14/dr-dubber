@@ -9,6 +9,7 @@
   <script src="js/electron-compat.js"></script>
   <script src="lib/lucide.min.js"></script>
   <script src="lib/lottie.min.js"></script>
+  <script src="js/look-boot.js"></script>
 
   <style>
     :root:not(.light-theme) .workspace-icon-glow {
@@ -1220,6 +1221,7 @@
   <link rel="stylesheet" href="css/vox.css" />
   <link rel="stylesheet" href="css/fix-rushed.css" />
   <link rel="stylesheet" href="css/intro-outro.css" />
+  <link rel="stylesheet" href="css/glass.css" />
   <script src="app.js"></script>
 
 </head>
@@ -5051,6 +5053,22 @@
               <p class="text-xs text-[var(--text-secondary)]">Choose light or dark, pick a ready-made theme, or change each color.</p>
               <span class="set-saved" title="Every change here is saved as you make it">Auto-saved</span>
             </div>
+
+            <!-- Style: Glass (frosted cards over colour glows, css/glass.css) or Solid (flat
+                 panels). Both tiles are drawn in the theme's colours (studio-main.js). -->
+            <section class="set-card">
+              <div class="set-card__head"><i data-lucide="layers"></i><span>Style</span></div>
+              <div class="theme-modes">
+                <button type="button" class="theme-mode" data-look-pick="glass">
+                  <span class="theme-mini theme-mini--glass" data-mini-look="glass"></span>
+                  <span class="theme-mode__name"><i data-lucide="sparkles"></i>Glass</span>
+                </button>
+                <button type="button" class="theme-mode" data-look-pick="solid">
+                  <span class="theme-mini" data-mini-look="solid"></span>
+                  <span class="theme-mode__name"><i data-lucide="square"></i>Solid</span>
+                </button>
+              </div>
+            </section>
 
             <!-- Light / dark: each tile draws the app in that mode's colours (studio-main.js) -->
             <section class="set-card">

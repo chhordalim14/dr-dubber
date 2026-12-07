@@ -11067,6 +11067,9 @@
       return { ...defaultThemes[mode], ...(stored[mode] || {}) };
     };
 
+    // Settings › Theme › Style: "glass" while <html> has .glass-ui (look-boot.js), else "solid".
+    const activeLook = () => (document.documentElement.classList.contains("glass-ui") ? "glass" : "solid");
+
     // A small drawing of the app in a theme's colours: top bar, side rail, a panel with
     // two lines of text and an accent button.
     const themeMini = (t) =>
@@ -11173,6 +11176,17 @@
         btn.setAttribute("aria-pressed", on ? "true" : "false");
       });
 
+      // Style tiles: both drawn in the current mode's theme (the Glass one adds the glows, glass.css)
+      const look = activeLook();
+      document.querySelectorAll("#settings-theme [data-mini-look]").forEach((el) => {
+        el.innerHTML = themeMini(themeFor(mode));
+      });
+      document.querySelectorAll("#settings-theme [data-look-pick]").forEach((btn) => {
+        const on = btn.dataset.lookPick === look;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+
       grid.querySelectorAll(".theme-card").forEach((btn) => {
         btn.addEventListener("click", () => {
           const name = btn.getAttribute("data-preset");
@@ -11199,6 +11213,20 @@
     document.querySelectorAll("#settings-theme [data-mode-pick]").forEach((btn) => {
       btn.addEventListener("click", () => {
         if (btn.dataset.modePick !== getActiveMode()) document.querySelector(`[data-theme-opt="${btn.dataset.modePick}"]`)?.click();
+      });
+    });
+
+    // Style tiles: Glass (glass.css, scoped to <html class="glass-ui">) or Solid. Saved as
+    // aiDubberLook, which look-boot.js reads in <head> so the next start paints the same look.
+    document.querySelectorAll("#settings-theme [data-look-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const look = btn.dataset.lookPick === "solid" ? "solid" : "glass";
+        if (look === activeLook()) return;
+        try {
+          localStorage.setItem("aiDubberLook", look);
+        } catch (_) {}
+        document.documentElement.classList.toggle("glass-ui", look === "glass");
+        renderPresetThemes();
       });
     });
 
