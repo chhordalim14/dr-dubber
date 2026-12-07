@@ -89,7 +89,7 @@
     "demucs",
     "ffmpeg"
   ],
-  "author": "AI Studio",
+  "author": "Lim Chhorda",
   "license": "UNLICENSED",
   "dependencies": {
     "bytenode": "^1.7.0",
