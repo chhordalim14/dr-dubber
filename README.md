@@ -125,4 +125,6 @@ To build by hand instead: on Windows, run `setup_python_env.bat`, then `npm run 
 
 ## License
 
-MIT
+Proprietary. Copyright © 2026 DR Dubber Pro. All rights reserved.
+
+No part of this software may be copied, modified, distributed, decompiled or reverse engineered without written permission.
