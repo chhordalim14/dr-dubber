@@ -7,6 +7,8 @@
 //   presets - named lineups ("Channel A"): items { id, clipId, place: 'before'|'at'|'after', at }.
 //             'before' and 'after' items play in list order; 'at' items play at their time (s)
 //             of the dubbed video, the video cut there.
+//             A preset can also carry a logo: { path, corner: 'tl'|'tr'|'bl'|'br', size: % of the
+//             video's width, opacity: % } drawn over the dubbed video (not over the clips).
 //   active  - the preset exports use when they don't name one (null: none).
 // render_service.js joins the clips inside the export itself, fitted to the export's size and
 // frame rate, so they cost only their own seconds of encoding.
@@ -27,6 +29,19 @@ const MAX_PRESETS = 50;
 const MAX_ITEMS = 60;
 // Earlier tabs of a joined video an export may name to find its offset (Dub Whole Series).
 const MAX_PREV = 400;
+// Logo: a still image in a corner of the dubbed video.
+const LOGO_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+const LOGO_CORNERS = ['tl', 'tr', 'bl', 'br'];
+const LOGO_MAX_BYTES = 20 * 1024 * 1024;
+const LOGO_DEFAULTS = { corner: 'tr', size: 12, opacity: 85 };
+const clampNum = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : d);
+// A saved logo in this version's shape (null: none). Size 4-40 % of the width, opacity 10-100 %.
+const cleanLogo = (l) => (l && typeof l === 'object' && typeof l.path === 'string' && l.path ? {
+    path: l.path,
+    corner: LOGO_CORNERS.includes(l.corner) ? l.corner : LOGO_DEFAULTS.corner,
+    size: clampNum(l.size, 4, 40, LOGO_DEFAULTS.size),
+    opacity: clampNum(l.opacity, 10, 100, LOGO_DEFAULTS.opacity),
+} : null);
 
 const newId = () => crypto.randomBytes(6).toString('hex');
 const cleanName = (s, fallback) => String(s || '').replace(/[\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || fallback;
@@ -64,6 +79,7 @@ function createBranding({ file, probe }) {
             name: cleanName(p.name, 'Preset'),
             items: (Array.isArray(p.items) ? p.items : []).filter((it) => it && ids.has(it.clipId) && PLACES.includes(it.place))
                 .map((it) => ({ id: typeof it.id === 'string' ? it.id : newId(), clipId: it.clipId, place: it.place, at: Math.max(0, +it.at || 0) })),
+            logo: cleanLogo(p.logo),
         }));
         const active = presets.some((p) => p.id === j.active) ? j.active : null;
         return { clips, presets, active };
@@ -86,9 +102,26 @@ function createBranding({ file, probe }) {
                 id: c.id, path: c.path, name: path.basename(c.path), exists: fs.existsSync(c.path),
                 duration: c.duration || null, width: c.width || null, height: c.height || null,
             })),
-            presets: d.presets,
+            presets: d.presets.map((p) => ({
+                ...p,
+                logo: p.logo ? { ...p.logo, name: path.basename(p.logo.path), exists: fs.existsSync(p.logo.path) } : null,
+            })),
             active: d.active,
         };
+    }
+
+    // A logo image checked to be usable: a PNG, JPG or WebP file that is there.
+    function checkLogo(l) {
+        const logo = cleanLogo(l);
+        if (!logo) throw fail('Choose an image for the logo.');
+        const p = path.resolve(logo.path);
+        const name = path.basename(p);
+        if (!LOGO_EXTS.has(path.extname(p).toLowerCase())) throw fail(`"${name}" is not a PNG, JPG or WebP image.`);
+        let st = null;
+        try { st = fs.statSync(p); } catch (e) { st = null; }
+        if (!st || !st.isFile()) throw fail(`"${name}" is not there any more.`);
+        if (st.size > LOGO_MAX_BYTES) throw fail(`"${name}" is over ${LOGO_MAX_BYTES / 1024 / 1024} MB - a logo should be a small image.`);
+        return { ...logo, path: p };
     }
 
     // A clip checked to be a usable video: { duration, width, height }.
@@ -141,7 +174,8 @@ function createBranding({ file, probe }) {
     }
 
     // Creates (no id) or replaces a preset. The first preset made becomes the active one.
-    function savePreset({ id, name, items } = {}) {
+    // logo: { path, corner, size, opacity } or null; left out: the preset keeps its logo.
+    function savePreset({ id, name, items, logo } = {}) {
         const d = read();
         const ids = new Set(d.clips.map((c) => c.id));
         const list = Array.isArray(items) ? items : [];
@@ -163,6 +197,11 @@ function createBranding({ file, probe }) {
         }
         preset.name = cleanName(name, preset.name || `Preset ${d.presets.length}`);
         preset.items = clean;
+        if (logo !== undefined) {
+            // The same image as before is kept even when it was moved (it shows as not found).
+            const same = logo && preset.logo && path.resolve(String(logo.path || '')) === path.resolve(preset.logo.path);
+            preset.logo = !logo ? null : same ? cleanLogo({ ...logo, path: preset.logo.path }) : checkLogo(logo);
+        }
         write(d);
         return { ...get(), id: preset.id };
     }
@@ -210,12 +249,14 @@ function createBranding({ file, probe }) {
     //   offset  - where this export starts in the joined video (s), plus the lengths of `prev`
     //             (its earlier tabs' videos); 'at' clips are given relative to this export.
     //   which   - the first version's 'both' | 'intro' | 'outro' | 'none' (an export queued then).
-    // Returns { before: [path], inserts: [{ at, path }], after: [path], missing: [name], preset }.
+    // Returns { before: [path], inserts: [{ at, path }], after: [path], logo, missing: [name], preset };
+    // logo: { path, corner, size, opacity } on every tab, or null; missingLogo: its name when
+    // it is set but the image is gone.
     // `inLineup` false when this export is the whole video (an 'at' clip past its end is named
     // then); a clip that is set but gone is left out and named in `missing`.
     async function forRender(opts = {}) {
         const o = typeof opts === 'string' ? { which: opts } : (opts || {});
-        const out = { before: [], inserts: [], after: [], missing: [], preset: null };
+        const out = { before: [], inserts: [], after: [], logo: null, missing: [], missingLogo: null, preset: null };
         const d = read();
         if (o.preset === 'none' || o.which === 'none') return out;
         const preset = d.presets.find((p) => p.id === o.preset) || d.presets.find((p) => p.id === d.active);
@@ -241,10 +282,14 @@ function createBranding({ file, probe }) {
             else out[it.place].push(clip.path);
         }
         out.inserts.sort((a, b) => a.at - b.at);
+        if (preset.logo) {
+            if (fs.existsSync(preset.logo.path)) out.logo = { ...preset.logo };
+            else out.missingLogo = path.basename(preset.logo.path);
+        }
         return out;
     }
 
     return { get, addClips, removeClip, savePreset, deletePreset, setActive, forRender };
 }
 
-module.exports = { createBranding, MAX_CLIP_SECONDS };
+module.exports = { createBranding, MAX_CLIP_SECONDS, LOGO_DEFAULTS };

@@ -88,7 +88,7 @@ test('what an export gets: the active preset or the one it names, in lineup orde
     r = await b.forRender({ preset: other.id });
     assert.deepEqual([r.before, r.after], [[], [p('logo_1.mp4')]]);
     assert.equal((await b.forRender({ preset: 'deleted-one' })).preset, 'Main', 'a deleted preset: the active one');
-    assert.deepEqual(await b.forRender({ preset: 'none' }), { before: [], inserts: [], after: [], missing: [], preset: null });
+    assert.deepEqual(await b.forRender({ preset: 'none' }), { before: [], inserts: [], after: [], logo: null, missing: [], missingLogo: null, preset: null });
     b.setActive(null);
     assert.equal((await b.forRender()).preset, null, 'no active preset: no clips');
     assert.equal((await b.forRender({ preset: main.id })).before.length, 2);
@@ -139,7 +139,7 @@ test('the first version\'s intro and outro become the library and an active "Def
 test('a damaged settings file (e.g. zeroed by a crash) means no clips', async () => {
     const dir = tmp();
     fs.writeFileSync(file(dir), Buffer.alloc(64));
-    assert.deepEqual(await createBranding({ file: file(dir), probe }).forRender(), { before: [], inserts: [], after: [], missing: [], preset: null });
+    assert.deepEqual(await createBranding({ file: file(dir), probe }).forRender(), { before: [], inserts: [], after: [], logo: null, missing: [], missingLogo: null, preset: null });
 });
 
 test('the clips come only from the saved setting, never from an export request', () => {
@@ -243,4 +243,75 @@ test('a tab of a joined video says nothing about inside clips that belong to the
     const r = await exportWith(dir, 'tab.mp4', { brandLineup: { before: [], inserts: [{ at: 30, path: path.join(dir, 'outro.mp4') }], after: [], partOfJoin: true } });
     assert.deepEqual(r.warnings, []);
     assert.equal(info(r.out).duration, 6);
+});
+
+// ── Logo (a preset's image over the dubbed video) ──
+
+test('a preset keeps a logo: checked when set, kept when only its corner, size or opacity change', async () => {
+    const dir = tmp();
+    const b = createBranding({ file: file(dir), probe });
+    const png = touch(dir, 'logo.png');
+    const a = b.savePreset({ name: 'A', items: [], logo: { path: png } });
+    assert.deepEqual(a.presets[0].logo, { path: png, corner: 'tr', size: 12, opacity: 85, name: 'logo.png', exists: true }, 'defaults: top-right, 12 %, 85 %');
+    const moved = b.savePreset({ id: a.id, name: 'A', items: [], logo: { path: png, corner: 'bl', size: 99, opacity: 1 } });
+    assert.deepEqual(moved.presets[0].logo, { path: png, corner: 'bl', size: 40, opacity: 10, name: 'logo.png', exists: true }, 'size and opacity kept in range');
+    assert.equal(b.savePreset({ id: a.id, name: 'A renamed', items: [] }).presets[0].logo.corner, 'bl', 'a save without logo keeps it');
+    assert.equal(createBranding({ file: file(dir), probe }).get().presets[0].logo.corner, 'bl', 'read back by another copy');
+    assert.throws(() => b.savePreset({ id: a.id, name: 'A', items: [], logo: { path: touch(dir, 'notes.txt') } }), /not a PNG, JPG or WebP/);
+    assert.throws(() => b.savePreset({ id: a.id, name: 'A', items: [], logo: { path: path.join(dir, 'gone.png') } }), /not there any more/);
+    assert.equal(b.savePreset({ id: a.id, name: 'A', items: [], logo: null }).presets[0].logo, null, 'removed');
+});
+
+test('every export of the preset gets its logo, every tab of a joined video too; a gone image is named', async () => {
+    const dir = tmp();
+    const b = createBranding({ file: file(dir), probe });
+    const png = touch(dir, 'mark.png');
+    const a = b.savePreset({ name: 'A', items: [], logo: { path: png, corner: 'tl', size: 20, opacity: 70 } });
+    assert.deepEqual((await b.forRender({})).logo, { path: png, corner: 'tl', size: 20, opacity: 70 });
+    assert.deepEqual((await b.forRender({ preset: a.id, before: false, after: false, offset: 600 })).logo.path, png, 'a middle tab');
+    assert.equal((await b.forRender({ preset: 'none' })).logo, null);
+    fs.unlinkSync(png);
+    const gone = await b.forRender({});
+    assert.equal(gone.logo, null);
+    assert.equal(gone.missingLogo, 'mark.png');
+    assert.equal(b.get().presets[0].logo.exists, false);
+    assert.equal(b.savePreset({ id: a.id, name: 'A', items: [], logo: { path: png, corner: 'br' } }).presets[0].logo.corner, 'br', 'the same (moved) image can still be adjusted');
+});
+
+test('the route takes the logo from the saved preset only, never from the request', () => {
+    const route = fs.readFileSync(path.join(repo, 'backend', 'routes', 'render.js'), 'utf8');
+    const call = route.slice(route.indexOf('renderVideo({'), route.indexOf('outputPath\n', route.indexOf('renderVideo({')));
+    assert.ok(call.indexOf('...renderOpts') < call.indexOf('brandLogo,'), 'set after the request is spread in');
+    assert.match(route, /const brandLogo = clips \? clips\.logo : null;/);
+});
+
+test('logo geometry: width a share of the frame, a margin from the chosen corner', () => {
+    const { _logoGeometry: g } = require('../backend/render_service');
+    assert.deepEqual(g({ corner: 'tr', size: 12, opacity: 85 }, 1920, 1080), { w: 230, alpha: 0.85, x: 'main_w-overlay_w-43', y: '43' });
+    assert.deepEqual(g({ corner: 'bl', size: 20, opacity: 100 }, 720, 1280), { w: 144, alpha: 1, x: '29', y: 'main_h-overlay_h-29' });
+    assert.equal(g({ corner: 'nope', size: 500, opacity: 0 }, 1000, 1000).w, 400, 'kept in range');
+});
+
+test('a real export draws the logo in its corner on the dubbed video, not on the intro', { skip: !FF && 'FFmpeg not found', timeout: 180000 }, async () => {
+    const dir = tmp();
+    makeClips(dir);
+    const logo = path.join(dir, 'logo.png');
+    assert.equal(spawnSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=200x100', '-frames:v', '1', logo]).status, 0);
+    const r = await exportWith(dir, 'logo.mp4', {
+        brandLineup: { before: [path.join(dir, 'intro.mp4')], inserts: [], after: [] },
+        brandLogo: { path: logo, corner: 'tr', size: 25, opacity: 100 },
+    });
+    assert.deepEqual(r.warnings, []);
+    assert.deepEqual(info(r.out), { duration: 8, size: '720x1280', fps: '25/1', frames: 200, audio: true }, '2 s intro + 6 s');
+    // One pixel inside the logo's box (720x1280: 180 px wide, 90 tall, 29 px from the top-right).
+    const px = (f, t, x, y) => [...spawnSync(FF, ['-v', 'error', '-ss', String(t), '-i', f, '-frames:v', '1', '-vf', `crop=4:4:${x}:${y},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout.subarray(0, 3)];
+    const isRed = ([R, G, B]) => R > 180 && G < 60 && B < 60;
+    const near = (p, q) => p.every((v, k) => Math.abs(v - q[k]) < 40);
+    const main = path.join(dir, 'main.mp4');
+    assert.ok(isRed(px(r.out, 5, 720 - 29 - 90, 29 + 40)), 'the logo, top-right of the dubbed video');
+    assert.ok(isRed(px(r.out, 7.5, 720 - 29 - 90, 29 + 40)), 'still there at the end');
+    assert.ok(near(px(r.out, 5, 29 + 40, 29 + 40), px(main, 3, 29 + 40, 29 + 40)), 'top-left is the video as it was');
+    assert.ok(!isRed(px(r.out, 1, 720 - 29 - 90, 29 + 40)), 'not on the intro clip');
+    const errs = spawnSync(FF, ['-v', 'error', '-i', r.out, '-f', 'null', '-'], { encoding: 'utf8' }).stderr.trim();
+    assert.equal(errs, '', 'decodes cleanly');
 });

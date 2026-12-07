@@ -17180,7 +17180,7 @@
         const v = brandPreset();
         const p = v === "none" ? null : d.presets.find((x) => x.id === (v || d.active));
         const ins = p ? p.items.filter((it) => it.place === "at").length : 0;
-        el.textContent = !p ? "No clips are joined in." : `${p.name}: ${io.summary(p)}${ins && mergeWanted() ? " · inside clips at their time of the joined video" : ""}`;
+        el.textContent = !p ? "No clips or logo are added." : `${p.name}: ${io.summary(p)}${ins && mergeWanted() ? " · inside clips at their time of the joined video" : ""}`;
       }
       window.addEventListener("load", () => window.introOutro?.onChange(fillBrandingPresets));
       $("ds-branding-preset")?.addEventListener("change", () => { savePrefs(); render(); });

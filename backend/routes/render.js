@@ -213,6 +213,10 @@ module.exports = function createRenderRouter({
         const brandLineup = clips ? { before: clips.before, inserts: clips.inserts, after: clips.after, partOfJoin: !!lineup.joined } : null;
         const missingClips = clips ? clips.missing : [];
         if (missingClips.length) console.warn(`[Render] Intro & Outro clip not found, exported without it: ${missingClips.join(', ')}`);
+        // The preset's logo, over the dubbed video (every tab of a joined video gets it).
+        const brandLogo = clips ? clips.logo : null;
+        const missingLogo = clips ? clips.missingLogo : null;
+        if (missingLogo) console.warn(`[Render] Intro & Outro logo not found, exported without it: ${missingLogo}`);
 
         // 5. Run render and wait for completion
         renderVideo({
@@ -250,6 +254,7 @@ module.exports = function createRenderRouter({
             introPath: null,
             outroPath: null,
             brandLineup,
+            brandLogo,
             outputPath
         },
         (progress, eta) => { },
@@ -257,6 +262,7 @@ module.exports = function createRenderRouter({
             if (!res.headersSent) {
                 const warnings = [...(info.warnings || [])];
                 if (missingClips.length) warnings.unshift(`Exported without ${missingClips.map((n) => `"${n}"`).join(' and ')}: the clip is not there any more. Add it again in Intro & Outro.`);
+                if (missingLogo) warnings.unshift(`Exported without the logo "${missingLogo}": the image is not there any more. Choose it again in Intro & Outro.`);
                 res.json({ success: true, message: 'Render completed successfully', outputPath: outputFile, ...(warnings.length ? { warning: warnings.join(' ') } : {}) });
             }
         },
