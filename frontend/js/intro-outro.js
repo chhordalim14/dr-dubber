@@ -22,6 +22,10 @@
   // Logo: where it sits, and the ranges the server keeps (backend/lib/branding.js).
   const CORNERS = [["tl", "Top left"], ["tr", "Top right"], ["bl", "Bottom left"], ["br", "Bottom right"]];
   const LOGO_DEFAULTS = { corner: "tr", size: 12, opacity: 85 };
+  // The drawing's shape: the export's (its aspect ratio, else the open video's, else the saved
+  // default), or one of these picked to check another shape while the window is open.
+  const SHAPES = [["9:16", 9, 16], ["16:9", 16, 9], ["1:1", 1, 1]];
+  let shapePick = null; // [w, h] picked here; null: the export's
   const COLORS = ["#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444", "#84cc16", "#06b6d4", "#f97316"];
 
   let data = { clips: [], presets: [], active: null };
@@ -399,7 +403,22 @@
   }
 
   // ── Logo: an image in a corner of the dubbed video, all through it ──
-  // A drawing of a 16:9 frame with the logo where, how big and how see-through it will be.
+  // The export's frame shape: the aspect ratio set (Ratio), else the open video's own, else the
+  // default ratio new videos get; null when none is known.
+  function exportShape() {
+    const ar = window.customAspectRatio;
+    if (ar && ar.w > 0 && ar.h > 0) return [ar.w, ar.h];
+    const v = $("main-video");
+    if (v && !v.classList.contains("hidden") && v.videoWidth > 0 && v.videoHeight > 0) return [v.videoWidth, v.videoHeight];
+    try {
+      const d = JSON.parse(localStorage.getItem("aiDubberDefaultAR") || "null");
+      if (d && d.w > 0 && d.h > 0) return [d.w, d.h];
+    } catch (_) { }
+    return null;
+  }
+  const nearestShape = ([w, h]) => SHAPES.reduce((best, s) => (Math.abs(Math.log((s[1] / s[2]) / (w / h))) < Math.abs(Math.log((best[1] / best[2]) / (w / h))) ? s : best));
+
+  // A drawing of the export's frame with the logo where, how big and how see-through it will be.
   function renderLogo(p) {
     const box = $("io-logo");
     if (!box) return;
@@ -419,11 +438,20 @@
       return;
     }
     const missing = l.exists === false;
+    const own = exportShape();
+    const [w, h] = shapePick || own || [9, 16];
+    const on = nearestShape([w, h])[0];
+    const ownName = own ? nearestShape(own)[0] : null;
     box.innerHTML = `${head}
       <div class="io-logo-body">
-        <div class="io-logo-frame" data-corner="${esc(l.corner)}" style="--logo-size:${l.size}%;--logo-alpha:${l.opacity / 100}">
-          <span class="io-logo-sub" aria-hidden="true"></span>
-          ${missing ? '<span class="io-logo-img is-missing"><i data-lucide="file-x"></i></span>' : `<img class="io-logo-img" src="${esc(mediaUrl(l.path))}" alt="">`}
+        <div class="io-logo-stage">
+          <div class="io-logo-frame" data-corner="${esc(l.corner)}" style="aspect-ratio:${w} / ${h};width:min(100%, ${Math.round((240 * w) / h)}px);--logo-size:${l.size}%;--logo-alpha:${l.opacity / 100}">
+            <span class="io-logo-sub" aria-hidden="true"></span>
+            ${missing ? '<span class="io-logo-img is-missing"><i data-lucide="file-x"></i></span>' : `<img class="io-logo-img" src="${esc(mediaUrl(l.path))}" alt="">`}
+          </div>
+          <div class="io-shapes" role="group" aria-label="Preview shape">
+            ${SHAPES.map(([name, sw, sh]) => `<button type="button" class="io-shape${name === on ? " is-on" : ""}" data-shape="${sw}x${sh}" aria-pressed="${name === on}"${name === ownName ? ' title="Your video\'s shape"' : ""}>${name}${name === ownName ? '<i data-lucide="film"></i>' : ""}</button>`).join("")}
+          </div>
         </div>
         <div class="io-logo-controls">
           <div class="io-logo-file${missing ? " is-missing" : ""}" title="${esc(l.path)}">
@@ -572,6 +600,12 @@
       return;
     }
     if (t.classList.contains("io-corner")) return setLogo({ corner: t.dataset.corner });
+    if (t.dataset.shape) {
+      shapePick = t.dataset.shape.split("x").map(Number);
+      const p = current();
+      if (p) { renderLogo(p); icons(); }
+      return;
+    }
     const item = t.closest("[data-item]")?.dataset.item;
     if (item && t.dataset.move) return moveItem(item, +t.dataset.move);
     if (item && t.hasAttribute("data-remove")) return removeItem(item);
@@ -675,6 +709,7 @@
   // ── Open / close ──
   async function open(presetId) {
     if (presetId && presetId !== "none") selected = presetId;
+    shapePick = null; // the drawing starts in the export's shape
     modal.classList.remove("hidden");
     try { const ex = localStorage.getItem("aiDubberIntroOutroExample"); if (ex && $("io-example")) $("io-example").value = ex; } catch (_) { }
     savedNote("");
@@ -709,6 +744,39 @@
     }
   }
   listeners.add(fillExportRow);
+
+  // ── Main preview: the logo the exports get, where and how they get it ──
+  // The layer fills the preview's frame (#preview-aspect-wrapper, the export's shape, like the
+  // Video text layer), so the logo sits as in the exported video: its width a share of the
+  // frame's, 4 % of the frame's shorter side from its corner (render_service.js logoGeometry).
+  // Shown on the empty frame too, so the logo can be placed before a video is open; not on an
+  // audio-only tab (no picture is exported). The preset "Used for exports" (a Dub Whole Series
+  // run can pick another one in its own window).
+  const previewVideo = $("main-video");
+  const placeholder = $("video-placeholder");
+  // An audio-only tab: no video shown, the placeholder showing its music note (studio-main.js).
+  const audioOnlyTab = () => !!previewVideo && previewVideo.classList.contains("hidden")
+    && !!placeholder && !placeholder.classList.contains("hidden") && /music/.test(placeholder.innerHTML);
+  function renderPreviewLogo() {
+    const layer = $("preview-logo-layer");
+    const img = $("preview-logo");
+    if (!layer || !img) return;
+    const p = presetOf(data.active);
+    const l = p && p.logo && p.logo.exists !== false ? p.logo : null;
+    const show = !!l && !audioOnlyTab();
+    layer.classList.toggle("hidden", !show);
+    if (!show) return;
+    const src = mediaUrl(l.path);
+    if (img.dataset.src !== src) { img.dataset.src = src; img.src = src; }
+    layer.dataset.corner = CORNERS.some(([c]) => c === l.corner) ? l.corner : "tr";
+    layer.style.setProperty("--logo-size", `${l.size}%`);
+    layer.style.setProperty("--logo-alpha", String(l.opacity / 100));
+  }
+  listeners.add(renderPreviewLogo);
+  // A tab switched to or from audio-only shows or hides it.
+  const watch = new MutationObserver(renderPreviewLogo);
+  if (previewVideo) watch.observe(previewVideo, { attributes: true, attributeFilter: ["class"] });
+  if (placeholder) watch.observe(placeholder, { attributes: true, attributeFilter: ["class"], childList: true });
   window.setBrandingPreset = (id) => setActive(id || null);
 
   window.introOutro = {

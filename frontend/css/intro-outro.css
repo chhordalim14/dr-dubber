@@ -794,16 +794,25 @@
 
 #modal-intro-outro .io-logo-body {
   display: grid;
-  grid-template-columns: minmax(200px, 300px) minmax(0, 1fr);
+  grid-template-columns: minmax(180px, 300px) minmax(0, 1fr);
   gap: 18px;
   align-items: center;
   padding: 2px 12px 14px;
 }
 
+/* The frame in the export's shape (renderLogo sets aspect-ratio and width). cqmin = 1 % of its
+   shorter side, so the margin is the export's 4 % in any shape. */
+#modal-intro-outro .io-logo-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
 #modal-intro-outro .io-logo-frame {
-  --m: 4.5%;
+  --m: 4cqmin;
   position: relative;
-  aspect-ratio: 16 / 9;
+  container-type: size;
   overflow: hidden;
   border: 1px solid var(--io-line);
   border-radius: 10px;
@@ -937,4 +946,60 @@
 
 @media (max-width: 900px) {
   #modal-intro-outro .io-logo-body { grid-template-columns: 1fr; }
+}
+
+/* ── Main preview: the exports' logo (js/intro-outro.js renderPreviewLogo). The layer is the
+   export's frame; cqmin = 1 % of its shorter side, so the margin matches the export's 4 %. ── */
+#preview-logo-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 102; /* over the subtitles, as in the export */
+  container-type: size;
+}
+
+#preview-logo-layer.hidden {
+  display: none;
+}
+
+#preview-logo {
+  position: absolute;
+  width: var(--logo-size, 12%);
+  height: auto;
+  max-width: none;
+  opacity: var(--logo-alpha, 0.85);
+}
+
+#preview-logo-layer[data-corner="tl"] #preview-logo { top: 4cqmin; left: 4cqmin; }
+#preview-logo-layer[data-corner="tr"] #preview-logo { top: 4cqmin; right: 4cqmin; }
+#preview-logo-layer[data-corner="bl"] #preview-logo { bottom: 4cqmin; left: 4cqmin; }
+#preview-logo-layer[data-corner="br"] #preview-logo { bottom: 4cqmin; right: 4cqmin; }
+
+/* Preview shape: 9:16 / 16:9 / 1:1; the film icon marks the export's own shape */
+#modal-intro-outro .io-shapes {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--io-line);
+  border-radius: 8px;
+  background: var(--io-field);
+}
+
+#modal-intro-outro .io-shape {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+#modal-intro-outro .io-shape > svg { width: 12px; height: 12px; }
+#modal-intro-outro .io-shape:hover { color: var(--text-bright); }
+
+#modal-intro-outro .io-shape.is-on {
+  color: var(--io-accent);
+  background: var(--io-accent-soft);
 }

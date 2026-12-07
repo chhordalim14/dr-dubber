@@ -315,3 +315,50 @@ test('a real export draws the logo in its corner on the dubbed video, not on the
     const errs = spawnSync(FF, ['-v', 'error', '-i', r.out, '-f', 'null', '-'], { encoding: 'utf8' }).stderr.trim();
     assert.equal(errs, '', 'decodes cleanly');
 });
+
+test('the main preview shows the exports\' logo on the export\'s frame, with the export\'s margin', () => {
+    const html = fs.readFileSync(path.join(repo, 'frontend', 'index.html'), 'utf8');
+    const js = fs.readFileSync(path.join(repo, 'frontend', 'js', 'intro-outro.js'), 'utf8');
+    const css = fs.readFileSync(path.join(repo, 'frontend', 'css', 'intro-outro.css'), 'utf8');
+    const render = fs.readFileSync(path.join(repo, 'backend', 'render_service.js'), 'utf8');
+    // In the frame box (#preview-aspect-wrapper > #video-bounds-inner), beside the Video text layer.
+    const bounds = html.slice(html.indexOf('id="video-bounds-inner"'), html.indexOf('id="subtitle-overlay"'));
+    assert.match(bounds, /id="free-text-layer"[\s\S]*id="preview-logo-layer"[^>]*><img id="preview-logo"/);
+    // The preset exports use; shown only while a video is open, and only when the image is there.
+    assert.match(js, /const p = presetOf\(data\.active\);\s*const l = p && p\.logo && p\.logo\.exists !== false \? p\.logo : null;/);
+    // On the empty frame too (placed before a video is open); not on an audio-only tab.
+    assert.match(js, /const show = !!l && !audioOnlyTab\(\);/);
+    assert.match(js, /listeners\.add\(renderPreviewLogo\);/);
+    // Margin: 4 % of the frame's shorter side in both (cqmin in the preview, 0.04 in the export).
+    assert.match(render, /Math\.min\(canvasW, canvasH\) \* 0\.04/);
+    for (const c of ['tl', 'tr', 'bl', 'br']) assert.match(css, new RegExp(`#preview-logo-layer\\[data-corner="${c}"\\] #preview-logo \\{[^}]*4cqmin`));
+    assert.match(css, /#preview-logo-layer \{[^}]*container-type: size;/);
+});
+
+test('Dub Whole Series "Join into one video": the joined video has the logo all through it', { skip: !FF && 'FFmpeg not found', timeout: 300000 }, async () => {
+    const dir = tmp();
+    makeClips(dir);
+    const logo = path.join(dir, 'logo.png');
+    assert.equal(spawnSync(FF, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=200x100', '-frames:v', '1', logo]).status, 0);
+    const brandLogo = { path: logo, corner: 'tr', size: 25, opacity: 100 };
+    // Two tabs of one part, each exported as the route does it: the first with the intro before it.
+    const tab1 = await exportWith(dir, 'tab1.mp4', { brandLineup: { before: [path.join(dir, 'intro.mp4')], inserts: [], after: [], partOfJoin: true }, brandLogo });
+    const tab2 = await exportWith(dir, 'tab2.mp4', { brandLineup: { before: [], inserts: [], after: [], partOfJoin: true }, brandLogo });
+    // Joined the way the series joins them (POST /api/episodes/join with the tabs' videos).
+    const { createEpisodeJoiner } = require('../backend/episode_joiner');
+    const joiner = createEpisodeJoiner({ getFFmpegBinary: () => FF, getFFprobeBinary: () => FP, trackProcess: null, detectAvailableEncoders: async () => ({}), audioRepair: null });
+    const jobId = await joiner.start({ parts: [[tab1.out, tab2.out]], partNumbers: [1], outDir: dir, seriesName: 'Series_Dubbed' });
+    let st;
+    for (;;) {
+        await new Promise((r) => setTimeout(r, 300));
+        st = joiner.status(jobId);
+        if (st.status !== 'running') break;
+    }
+    assert.equal(st.parts[0].status, 'done', st.parts[0].error);
+    const joined = st.parts[0].outPath;
+    assert.equal(info(joined).duration, 14, '2 s intro + 6 s + 6 s');
+    const px = (t) => [...spawnSync(FF, ['-v', 'error', '-ss', String(t), '-i', joined, '-frames:v', '1', '-vf', `crop=4:4:${720 - 29 - 90}:${29 + 40},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout.subarray(0, 3)];
+    const isRed = ([R, G, B]) => R > 180 && G < 60 && B < 60;
+    assert.ok(!isRed(px(1)), 'not on the intro');
+    for (const t of [3, 7.5, 9, 13.5]) assert.ok(isRed(px(t)), `the logo at ${t} s of the joined video`);
+});
