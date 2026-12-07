@@ -780,7 +780,7 @@
 /* ── Logo on the video (renderLogo): a 16:9 drawing with the logo in its corner, at its size
    (--logo-size: % of the width) and opacity (--logo-alpha), beside the controls. ── */
 #modal-intro-outro .io-logo-card {
-  margin-top: 12px;
+  margin-bottom: 12px;
 }
 
 #modal-intro-outro .io-logo-empty {
