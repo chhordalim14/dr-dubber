@@ -801,7 +801,7 @@
 }
 
 /* The frame in the export's shape (renderLogo sets aspect-ratio and width). cqmin = 1 % of its
-   shorter side, so the margin is the export's 4 % in any shape. */
+   shorter side, so the margin (--logo-margin, % of it) is the export's in any shape. */
 #modal-intro-outro .io-logo-stage {
   display: flex;
   flex-direction: column;
@@ -810,7 +810,7 @@
 }
 
 #modal-intro-outro .io-logo-frame {
-  --m: 4cqmin;
+  --m: calc(var(--logo-margin, 10) * 1cqmin);
   position: relative;
   container-type: size;
   overflow: hidden;
@@ -949,12 +949,13 @@
 }
 
 /* ── Main preview: the exports' logo (js/intro-outro.js renderPreviewLogo). The layer is the
-   export's frame; cqmin = 1 % of its shorter side, so the margin matches the export's 4 %. ── */
+   export's frame; cqmin = 1 % of its shorter side, so --logo-margin (% of it) matches the export. ── */
 #preview-logo-layer {
   position: absolute;
   inset: 0;
   z-index: 102; /* over the subtitles, as in the export */
   container-type: size;
+  --m: calc(var(--logo-margin, 10) * 1cqmin);
 }
 
 #preview-logo-layer.hidden {
@@ -969,10 +970,10 @@
   opacity: var(--logo-alpha, 0.85);
 }
 
-#preview-logo-layer[data-corner="tl"] #preview-logo { top: 4cqmin; left: 4cqmin; }
-#preview-logo-layer[data-corner="tr"] #preview-logo { top: 4cqmin; right: 4cqmin; }
-#preview-logo-layer[data-corner="bl"] #preview-logo { bottom: 4cqmin; left: 4cqmin; }
-#preview-logo-layer[data-corner="br"] #preview-logo { bottom: 4cqmin; right: 4cqmin; }
+#preview-logo-layer[data-corner="tl"] #preview-logo { top: var(--m); left: var(--m); }
+#preview-logo-layer[data-corner="tr"] #preview-logo { top: var(--m); right: var(--m); }
+#preview-logo-layer[data-corner="bl"] #preview-logo { bottom: var(--m); left: var(--m); }
+#preview-logo-layer[data-corner="br"] #preview-logo { bottom: var(--m); right: var(--m); }
 
 /* Preview shape: 9:16 / 16:9 / 1:1; the film icon marks the export's own shape */
 #modal-intro-outro .io-shapes {

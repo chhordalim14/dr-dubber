@@ -21,7 +21,9 @@
   // One colour per clip, so a clip reads the same in the library, the lineup and the strip.
   // Logo: where it sits, and the ranges the server keeps (backend/lib/branding.js).
   const CORNERS = [["tl", "Top left"], ["tr", "Top right"], ["bl", "Bottom left"], ["br", "Bottom right"]];
-  const LOGO_DEFAULTS = { corner: "tr", size: 12, opacity: 85 };
+  const LOGO_DEFAULTS = { corner: "tr", size: 12, opacity: 85, margin: 10 };
+  // A logo saved before margins were set has none: the server's default.
+  const marginOf = (l) => (l && Number.isFinite(l.margin) ? l.margin : LOGO_DEFAULTS.margin);
   // The drawing's shape: the export's (its aspect ratio, else the open video's, else the saved
   // default), or one of these picked to check another shape while the window is open.
   const SHAPES = [["9:16", 9, 16], ["16:9", 16, 9], ["1:1", 1, 1]];
@@ -96,7 +98,7 @@
     return data;
   }
 
-  const logoBody = (l) => (l ? { path: l.path, corner: l.corner, size: l.size, opacity: l.opacity } : null);
+  const logoBody = (l) => (l ? { path: l.path, corner: l.corner, size: l.size, opacity: l.opacity, margin: marginOf(l) } : null);
 
   // ── Saving the preset being edited (each change, a moment after the last one) ──
   let saveTimer = null, saving = Promise.resolve();
@@ -445,7 +447,7 @@
     box.innerHTML = `${head}
       <div class="io-logo-body">
         <div class="io-logo-stage">
-          <div class="io-logo-frame" data-corner="${esc(l.corner)}" style="aspect-ratio:${w} / ${h};width:min(100%, ${Math.round((240 * w) / h)}px);--logo-size:${l.size}%;--logo-alpha:${l.opacity / 100}">
+          <div class="io-logo-frame" data-corner="${esc(l.corner)}" style="aspect-ratio:${w} / ${h};width:min(100%, ${Math.round((240 * w) / h)}px);--logo-size:${l.size}%;--logo-alpha:${l.opacity / 100};--logo-margin:${marginOf(l)}">
             <span class="io-logo-sub" aria-hidden="true"></span>
             ${missing ? '<span class="io-logo-img is-missing"><i data-lucide="file-x"></i></span>' : `<img class="io-logo-img" src="${esc(mediaUrl(l.path))}" alt="">`}
           </div>
@@ -474,6 +476,11 @@
             <input type="range" class="io-range" data-logo-opacity min="10" max="100" step="5" value="${l.opacity}">
             <span class="io-logo-val" data-val="opacity">${l.opacity}%</span>
           </label>
+          <label class="io-logo-row" title="Distance from the edge">
+            <span class="io-logo-label">Distance</span>
+            <input type="range" class="io-range" data-logo-margin min="0" max="25" step="1" value="${marginOf(l)}">
+            <span class="io-logo-val" data-val="margin">${marginOf(l)}%</span>
+          </label>
         </div>
       </div>`;
   }
@@ -488,22 +495,24 @@
     });
     if (!r || r.canceled || !r.filePath) return;
     const old = p.logo || LOGO_DEFAULTS;
-    p.logo = { path: r.filePath, name: r.fileName, exists: true, corner: old.corner, size: old.size, opacity: old.opacity };
+    p.logo = { path: r.filePath, name: r.fileName, exists: true, corner: old.corner, size: old.size, opacity: old.opacity, margin: marginOf(old) };
     saveSoon();
     render();
   }
 
-  // Size and opacity move the drawing while the slider moves; saved a moment after.
+  // Size, opacity and distance move the drawing while the slider moves; saved a moment after.
   function setLogo(change, redraw = true) {
     const p = current();
     if (!p || !p.logo) return;
     Object.assign(p.logo, change);
+    p.logo.margin = marginOf(p.logo);
     saveSoon();
     if (redraw) return render();
     const frame = $("io-logo")?.querySelector(".io-logo-frame");
     if (frame) {
       frame.style.setProperty("--logo-size", `${p.logo.size}%`);
       frame.style.setProperty("--logo-alpha", String(p.logo.opacity / 100));
+      frame.style.setProperty("--logo-margin", String(p.logo.margin));
     }
     $("io-logo")?.querySelectorAll("[data-val]").forEach((el) => { el.textContent = `${p.logo[el.dataset.val]}%`; });
     renderPresets();
@@ -630,6 +639,7 @@
   modal.addEventListener("input", (e) => {
     if (e.target.hasAttribute?.("data-logo-size")) return setLogo({ size: +e.target.value }, false);
     if (e.target.hasAttribute?.("data-logo-opacity")) return setLogo({ opacity: +e.target.value }, false);
+    if (e.target.hasAttribute?.("data-logo-margin")) return setLogo({ margin: +e.target.value }, false);
   });
   $("io-preset-name")?.addEventListener("input", (e) => {
     const p = current();
@@ -748,7 +758,7 @@
   // ── Main preview: the logo the exports get, where and how they get it ──
   // The layer fills the preview's frame (#preview-aspect-wrapper, the export's shape, like the
   // Video text layer), so the logo sits as in the exported video: its width a share of the
-  // frame's, 4 % of the frame's shorter side from its corner (render_service.js logoGeometry).
+  // frame's, its Distance (% of the frame's shorter side) from its corner (render_service.js logoGeometry).
   // Shown on the empty frame too, so the logo can be placed before a video is open; not on an
   // audio-only tab (no picture is exported). The preset "Used for exports" (a Dub Whole Series
   // run can pick another one in its own window).
@@ -771,6 +781,7 @@
     layer.dataset.corner = CORNERS.some(([c]) => c === l.corner) ? l.corner : "tr";
     layer.style.setProperty("--logo-size", `${l.size}%`);
     layer.style.setProperty("--logo-alpha", String(l.opacity / 100));
+    layer.style.setProperty("--logo-margin", String(marginOf(l)));
   }
   listeners.add(renderPreviewLogo);
   // A tab switched to or from audio-only shows or hides it.

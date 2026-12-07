@@ -2201,6 +2201,8 @@ window.I18N_KM = {
   "Take the logo off this preset": "ដកឡូហ្គោចេញពីគំរូកំណត់នេះ",
   "Corner": "ជ្រុង",
   "Size": "ទំហំ",
+  "Distance": "ចម្ងាយ",
+  "Distance from the edge": "ចម្ងាយពីគែម",
   "Top left": "ឆ្វេងខាងលើ",
   "Top right": "ស្ដាំខាងលើ",
   "Bottom left": "ឆ្វេងខាងក្រោម",

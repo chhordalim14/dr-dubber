@@ -832,13 +832,15 @@ function freeTextEvents(t, ctx) {
 }
 
 // The Intro & Outro preset's logo in the export's frame: its width (even) as a share of the
-// frame's width, a margin of 4 % of the frame's shorter side from the corner, its opacity.
+// frame's width, its margin from the corner as a share of the frame's shorter side (0-25 %,
+// default 10), its opacity.
 // Returns the scale width and the overlay x/y expressions (overlay_w/h: the scaled logo).
 function logoGeometry(logo, canvasW, canvasH) {
     const size = Math.min(40, Math.max(4, +logo.size || 12));
     const opacity = Math.min(100, Math.max(10, +logo.opacity || 85));
     const w = Math.max(2, Math.round((canvasW * size) / 100 / 2) * 2);
-    const m = Math.max(8, Math.round(Math.min(canvasW, canvasH) * 0.04));
+    const margin = logo.margin != null && logo.margin !== '' && Number.isFinite(+logo.margin) ? Math.min(25, Math.max(0, +logo.margin)) : 10;
+    const m = Math.round((Math.min(canvasW, canvasH) * margin) / 100);
     const corner = ['tl', 'tr', 'bl', 'br'].includes(logo.corner) ? logo.corner : 'tr';
     return {
         w,
@@ -1348,7 +1350,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         // other tabs take the inserts outside it.
         brandLineup = null,
         // The preset's logo (lib/branding.js forRender, set by the route): { path, corner, size,
-        // opacity } drawn over the dubbed video, not over the clips joined in. Video exports only.
+        // opacity, margin } drawn over the dubbed video, not over the clips joined in. Video exports only.
         brandLogo = null
     } = options;
     // Notes for the page about a finished export (a clip that had to be left out).

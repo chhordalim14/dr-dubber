@@ -247,14 +247,17 @@ test('a tab of a joined video says nothing about inside clips that belong to the
 
 // ── Logo (a preset's image over the dubbed video) ──
 
-test('a preset keeps a logo: checked when set, kept when only its corner, size or opacity change', async () => {
+test('a preset keeps a logo: checked when set, kept when only its corner, size, opacity or distance change', async () => {
     const dir = tmp();
     const b = createBranding({ file: file(dir), probe });
     const png = touch(dir, 'logo.png');
     const a = b.savePreset({ name: 'A', items: [], logo: { path: png } });
-    assert.deepEqual(a.presets[0].logo, { path: png, corner: 'tr', size: 12, opacity: 85, name: 'logo.png', exists: true }, 'defaults: top-right, 12 %, 85 %');
-    const moved = b.savePreset({ id: a.id, name: 'A', items: [], logo: { path: png, corner: 'bl', size: 99, opacity: 1 } });
-    assert.deepEqual(moved.presets[0].logo, { path: png, corner: 'bl', size: 40, opacity: 10, name: 'logo.png', exists: true }, 'size and opacity kept in range');
+    assert.deepEqual(a.presets[0].logo, { path: png, corner: 'tr', size: 12, opacity: 85, margin: 10, name: 'logo.png', exists: true }, 'defaults: top-right, 12 %, 85 %, 10 % from the edge');
+    const moved = b.savePreset({ id: a.id, name: 'A', items: [], logo: { path: png, corner: 'bl', size: 99, opacity: 1, margin: 60 } });
+    assert.deepEqual(moved.presets[0].logo, { path: png, corner: 'bl', size: 40, opacity: 10, margin: 25, name: 'logo.png', exists: true }, 'size, opacity and distance kept in range');
+    assert.equal(b.savePreset({ id: a.id, name: 'A', items: [], logo: { path: png, margin: 0 } }).presets[0].logo.margin, 0, 'right in the corner is allowed');
+    assert.equal(b.savePreset({ id: a.id, name: 'A', items: [], logo: { path: png, margin: null } }).presets[0].logo.margin, 10, 'no distance: the default');
+    b.savePreset({ id: a.id, name: 'A', items: [], logo: { path: png, corner: 'bl', size: 40, opacity: 10 } });
     assert.equal(b.savePreset({ id: a.id, name: 'A renamed', items: [] }).presets[0].logo.corner, 'bl', 'a save without logo keeps it');
     assert.equal(createBranding({ file: file(dir), probe }).get().presets[0].logo.corner, 'bl', 'read back by another copy');
     assert.throws(() => b.savePreset({ id: a.id, name: 'A', items: [], logo: { path: touch(dir, 'notes.txt') } }), /not a PNG, JPG or WebP/);
@@ -267,7 +270,7 @@ test('every export of the preset gets its logo, every tab of a joined video too;
     const b = createBranding({ file: file(dir), probe });
     const png = touch(dir, 'mark.png');
     const a = b.savePreset({ name: 'A', items: [], logo: { path: png, corner: 'tl', size: 20, opacity: 70 } });
-    assert.deepEqual((await b.forRender({})).logo, { path: png, corner: 'tl', size: 20, opacity: 70 });
+    assert.deepEqual((await b.forRender({})).logo, { path: png, corner: 'tl', size: 20, opacity: 70, margin: 10 });
     assert.deepEqual((await b.forRender({ preset: a.id, before: false, after: false, offset: 600 })).logo.path, png, 'a middle tab');
     assert.equal((await b.forRender({ preset: 'none' })).logo, null);
     fs.unlinkSync(png);
@@ -287,9 +290,13 @@ test('the route takes the logo from the saved preset only, never from the reques
 
 test('logo geometry: width a share of the frame, a margin from the chosen corner', () => {
     const { _logoGeometry: g } = require('../backend/render_service');
-    assert.deepEqual(g({ corner: 'tr', size: 12, opacity: 85 }, 1920, 1080), { w: 230, alpha: 0.85, x: 'main_w-overlay_w-43', y: '43' });
-    assert.deepEqual(g({ corner: 'bl', size: 20, opacity: 100 }, 720, 1280), { w: 144, alpha: 1, x: '29', y: 'main_h-overlay_h-29' });
-    assert.equal(g({ corner: 'nope', size: 500, opacity: 0 }, 1000, 1000).w, 400, 'kept in range');
+    // No distance saved (a logo from before there was one): 10 % of the shorter side.
+    assert.deepEqual(g({ corner: 'tr', size: 12, opacity: 85 }, 1920, 1080), { w: 230, alpha: 0.85, x: 'main_w-overlay_w-108', y: '108' });
+    assert.deepEqual(g({ corner: 'bl', size: 20, opacity: 100 }, 720, 1280), { w: 144, alpha: 1, x: '72', y: 'main_h-overlay_h-72' });
+    assert.deepEqual(g({ corner: 'br', size: 12, opacity: 85, margin: 5 }, 1080, 1920), { w: 130, alpha: 0.85, x: 'main_w-overlay_w-54', y: 'main_h-overlay_h-54' });
+    assert.deepEqual(g({ corner: 'tl', size: 12, opacity: 85, margin: 0 }, 1080, 1920), { w: 130, alpha: 0.85, x: '0', y: '0' }, 'right in the corner');
+    const big = g({ corner: 'nope', size: 500, opacity: 0, margin: 90 }, 1000, 1000);
+    assert.deepEqual([big.w, big.y], [400, '250'], 'kept in range');
 });
 
 test('a real export draws the logo in its corner on the dubbed video, not on the intro', { skip: !FF && 'FFmpeg not found', timeout: 180000 }, async () => {
@@ -303,15 +310,15 @@ test('a real export draws the logo in its corner on the dubbed video, not on the
     });
     assert.deepEqual(r.warnings, []);
     assert.deepEqual(info(r.out), { duration: 8, size: '720x1280', fps: '25/1', frames: 200, audio: true }, '2 s intro + 6 s');
-    // One pixel inside the logo's box (720x1280: 180 px wide, 90 tall, 29 px from the top-right).
+    // One pixel inside the logo's box (720x1280: 180 px wide, 90 tall, 72 px (10 %) from the top-right).
     const px = (f, t, x, y) => [...spawnSync(FF, ['-v', 'error', '-ss', String(t), '-i', f, '-frames:v', '1', '-vf', `crop=4:4:${x}:${y},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout.subarray(0, 3)];
     const isRed = ([R, G, B]) => R > 180 && G < 60 && B < 60;
     const near = (p, q) => p.every((v, k) => Math.abs(v - q[k]) < 40);
     const main = path.join(dir, 'main.mp4');
-    assert.ok(isRed(px(r.out, 5, 720 - 29 - 90, 29 + 40)), 'the logo, top-right of the dubbed video');
-    assert.ok(isRed(px(r.out, 7.5, 720 - 29 - 90, 29 + 40)), 'still there at the end');
-    assert.ok(near(px(r.out, 5, 29 + 40, 29 + 40), px(main, 3, 29 + 40, 29 + 40)), 'top-left is the video as it was');
-    assert.ok(!isRed(px(r.out, 1, 720 - 29 - 90, 29 + 40)), 'not on the intro clip');
+    assert.ok(isRed(px(r.out, 5, 720 - 72 - 90, 72 + 40)), 'the logo, top-right of the dubbed video');
+    assert.ok(isRed(px(r.out, 7.5, 720 - 72 - 90, 72 + 40)), 'still there at the end');
+    assert.ok(near(px(r.out, 5, 72 + 40, 72 + 40), px(main, 3, 72 + 40, 72 + 40)), 'top-left is the video as it was');
+    assert.ok(!isRed(px(r.out, 1, 720 - 72 - 90, 72 + 40)), 'not on the intro clip');
     const errs = spawnSync(FF, ['-v', 'error', '-i', r.out, '-f', 'null', '-'], { encoding: 'utf8' }).stderr.trim();
     assert.equal(errs, '', 'decodes cleanly');
 });
@@ -329,10 +336,17 @@ test('the main preview shows the exports\' logo on the export\'s frame, with the
     // On the empty frame too (placed before a video is open); not on an audio-only tab.
     assert.match(js, /const show = !!l && !audioOnlyTab\(\);/);
     assert.match(js, /listeners\.add\(renderPreviewLogo\);/);
-    // Margin: 4 % of the frame's shorter side in both (cqmin in the preview, 0.04 in the export).
-    assert.match(render, /Math\.min\(canvasW, canvasH\) \* 0\.04/);
-    for (const c of ['tl', 'tr', 'bl', 'br']) assert.match(css, new RegExp(`#preview-logo-layer\\[data-corner="${c}"\\] #preview-logo \\{[^}]*4cqmin`));
-    assert.match(css, /#preview-logo-layer \{[^}]*container-type: size;/);
+    // Margin: the preset's Distance, % of the frame's shorter side in both (cqmin in the preview,
+    // Math.min(canvasW, canvasH) in the export), 10 when none is saved.
+    assert.match(render, /Math\.round\(\(Math\.min\(canvasW, canvasH\) \* margin\) \/ 100\)/);
+    assert.match(js, /layer\.style\.setProperty\("--logo-margin", String\(marginOf\(l\)\)\);/);
+    assert.match(css, /#preview-logo-layer \{[^}]*container-type: size;[^}]*--m: calc\(var\(--logo-margin, 10\) \* 1cqmin\);/);
+    assert.match(css, /\.io-logo-frame \{[^}]*--m: calc\(var\(--logo-margin, 10\) \* 1cqmin\);/);
+    for (const c of ['tl', 'tr', 'bl', 'br']) assert.match(css, new RegExp(`#preview-logo-layer\\[data-corner="${c}"\\] #preview-logo \\{[^}]*var\\(--m\\)`));
+    // The Distance slider in Intro & Outro, sent with the preset.
+    assert.match(js, /data-logo-margin min="0" max="25"/);
+    assert.match(js, /setLogo\(\{ margin: \+e\.target\.value \}, false\)/);
+    assert.match(js, /opacity: l\.opacity, margin: marginOf\(l\) \}/);
 });
 
 test('Dub Whole Series "Join into one video": the joined video has the logo all through it', { skip: !FF && 'FFmpeg not found', timeout: 300000 }, async () => {
@@ -357,7 +371,7 @@ test('Dub Whole Series "Join into one video": the joined video has the logo all 
     assert.equal(st.parts[0].status, 'done', st.parts[0].error);
     const joined = st.parts[0].outPath;
     assert.equal(info(joined).duration, 14, '2 s intro + 6 s + 6 s');
-    const px = (t) => [...spawnSync(FF, ['-v', 'error', '-ss', String(t), '-i', joined, '-frames:v', '1', '-vf', `crop=4:4:${720 - 29 - 90}:${29 + 40},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout.subarray(0, 3)];
+    const px = (t) => [...spawnSync(FF, ['-v', 'error', '-ss', String(t), '-i', joined, '-frames:v', '1', '-vf', `crop=4:4:${720 - 72 - 90}:${72 + 40},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout.subarray(0, 3)];
     const isRed = ([R, G, B]) => R > 180 && G < 60 && B < 60;
     assert.ok(!isRed(px(1)), 'not on the intro');
     for (const t of [3, 7.5, 9, 13.5]) assert.ok(isRed(px(t)), `the logo at ${t} s of the joined video`);
