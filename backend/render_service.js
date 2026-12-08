@@ -831,6 +831,25 @@ function freeTextEvents(t, ctx) {
     return lines;
 }
 
+// The Intro & Outro preset's logo in the export's frame: its width (even) as a share of the
+// frame's width, its margin from the corner as a share of the frame's shorter side (0-25 %,
+// default 10), its opacity.
+// Returns the scale width and the overlay x/y expressions (overlay_w/h: the scaled logo).
+function logoGeometry(logo, canvasW, canvasH) {
+    const size = Math.min(40, Math.max(4, +logo.size || 12));
+    const opacity = Math.min(100, Math.max(10, +logo.opacity || 85));
+    const w = Math.max(2, Math.round((canvasW * size) / 100 / 2) * 2);
+    const margin = logo.margin != null && logo.margin !== '' && Number.isFinite(+logo.margin) ? Math.min(25, Math.max(0, +logo.margin)) : 10;
+    const m = Math.round((Math.min(canvasW, canvasH) * margin) / 100);
+    const corner = ['tl', 'tr', 'bl', 'br'].includes(logo.corner) ? logo.corner : 'tr';
+    return {
+        w,
+        alpha: +(opacity / 100).toFixed(2),
+        x: corner[1] === 'l' ? String(m) : `main_w-overlay_w-${m}`,
+        y: corner[0] === 't' ? String(m) : `main_h-overlay_h-${m}`,
+    };
+}
+
 function buildFreeTextAssFile(freeTexts, canvasW, canvasH, videoDuration, tempDir) {
     const w = canvasW || 1920;
     const h = canvasH || 1080;
@@ -1329,7 +1348,10 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         // presets): { before: [path], inserts: [{ at, path }], after: [path], partOfJoin }.
         // 'at' is seconds of this export's own video; partOfJoin: a tab of a joined video, whose
         // other tabs take the inserts outside it.
-        brandLineup = null
+        brandLineup = null,
+        // The preset's logo (lib/branding.js forRender, set by the route): { path, corner, size,
+        // opacity, margin } drawn over the dubbed video, not over the clips joined in. Video exports only.
+        brandLogo = null
     } = options;
     // Notes for the page about a finished export (a clip that had to be left out).
     const exportWarnings = [...(options._warnings || [])];
@@ -1982,6 +2004,20 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             }
         }
 
+        // Logo over the dubbed video, in this same encode (so the Intro & Outro clips joined
+        // below don't get it). A still image: overlay keeps its one frame up to the end.
+        if (brandLogo && typeof brandLogo.path === 'string' && fs.existsSync(brandLogo.path)) {
+            const g = logoGeometry(brandLogo, canvasW, canvasH);
+            const idx = nextInputIndex++;
+            args.push('-i', brandLogo.path);
+            filterComplex.push(`[${idx}:v]scale=${g.w}:-2,format=rgba,colorchannelmixer=aa=${g.alpha}[logo_img]`);
+            filterComplex.push(`[${finalVideoTag}][logo_img]overlay=x=${g.x}:y=${g.y}:eof_action=repeat:format=auto[final_video_logo]`);
+            finalVideoTag = 'final_video_logo';
+            console.log(`[Render] Logo: ${path.basename(brandLogo.path)} ${brandLogo.corner || 'tr'}, ${g.w}px wide, ${Math.round(g.alpha * 100)}%`);
+        } else if (brandLogo) {
+            exportWarnings.push(`Exported without the logo "${path.basename(String(brandLogo.path || ''))}": the image is not there any more.`);
+        }
+
         // Intro & Outro joined in: each clip fitted inside the export's frame (black bars when its
         // shape differs), at the export's frame rate, its sound at the same loudness as the dub
         // (or silence when it has none); the main part cut to its length here instead of by -t,
@@ -2278,5 +2314,6 @@ module.exports = {
     _resolveSubtitleFace: resolveSubtitleFace,
     _textMotionSegments: textMotionSegments,
     _buildFreeTextAssFile: buildFreeTextAssFile,
+    _logoGeometry: logoGeometry,
     _richTextToAss: richTextToAss
 };

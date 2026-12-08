@@ -1,5 +1,6 @@
 /* Intro & Outro page: a library of clips and named presets that place them before the video, at
- * times inside it (the dub pauses for the clip, then goes on) and after it. Every video export
+ * times inside it (the dub pauses for the clip, then goes on) and after it. A preset can also put
+ * a logo (an image) in a corner of the dubbed video, all through it. Every video export
  * gets the preset marked "Used for exports"; Dub Whole Series can pick another one.
  * Kept by the server (backend/lib/branding.js, /api/branding); every change saves at once.
  *
@@ -18,6 +19,15 @@
     after: { title: "After the video", desc: "Play one after another, once the dub ends.", icon: "skip-forward" },
   };
   // One colour per clip, so a clip reads the same in the library, the lineup and the strip.
+  // Logo: where it sits, and the ranges the server keeps (backend/lib/branding.js).
+  const CORNERS = [["tl", "Top left"], ["tr", "Top right"], ["bl", "Bottom left"], ["br", "Bottom right"]];
+  const LOGO_DEFAULTS = { corner: "tr", size: 12, opacity: 85, margin: 10 };
+  // A logo saved before margins were set has none: the server's default.
+  const marginOf = (l) => (l && Number.isFinite(l.margin) ? l.margin : LOGO_DEFAULTS.margin);
+  // The drawing's shape: the export's (its aspect ratio, else the open video's, else the saved
+  // default), or one of these picked to check another shape while the window is open.
+  const SHAPES = [["9:16", 9, 16], ["16:9", 16, 9], ["1:1", 1, 1]];
+  let shapePick = null; // [w, h] picked here; null: the export's
   const COLORS = ["#22c55e", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444", "#84cc16", "#06b6d4", "#f97316"];
 
   let data = { clips: [], presets: [], active: null };
@@ -60,9 +70,10 @@
     if (!preset) return "";
     const n = (pl) => preset.items.filter((it) => it.place === pl).length;
     const parts = [n("before") && `${n("before")} before`, n("at") && `${n("at")} inside`, n("after") && `${n("after")} after`].filter(Boolean);
-    if (!parts.length) return "No clips";
+    const logo = preset.logo ? "logo" : "";
+    if (!parts.length) return logo ? "Logo only" : "No clips";
     const adds = preset.items.reduce((s, it) => s + (clipOf(it.clipId)?.duration || 0), 0);
-    return `${parts.join(" · ")} · adds ${fmt(adds)}`;
+    return `${parts.join(" · ")} · adds ${fmt(adds)}${logo ? " · logo" : ""}`;
   };
 
   const emit = () => listeners.forEach((fn) => { try { fn(data); } catch (_) { } });
@@ -86,6 +97,8 @@
     } catch (_) { /* server not up yet: the rows keep what they showed */ }
     return data;
   }
+
+  const logoBody = (l) => (l ? { path: l.path, corner: l.corner, size: l.size, opacity: l.opacity, margin: marginOf(l) } : null);
 
   // ── Saving the preset being edited (each change, a moment after the last one) ──
   let saveTimer = null, saving = Promise.resolve();
@@ -111,7 +124,7 @@
       const mine = presetOf(p.id);
       if (!mine) return;
       const sent = edits;
-      const body = { id: mine.id, name: mine.name, items: mine.items.map(({ id, clipId, place, at }) => ({ id, clipId, place, at })) };
+      const body = { id: mine.id, name: mine.name, items: mine.items.map(({ id, clipId, place, at }) => ({ id, clipId, place, at })), logo: logoBody(mine.logo) };
       try {
         const j = await call(`${API}/presets`, body);
         const newer = edits !== sent ? presetOf(mine.id) : null;
@@ -249,7 +262,7 @@
     await saveNow();
     const name = from ? `${from.name} copy` : `Preset ${data.presets.length + 1}`;
     try {
-      const j = take(await call(`${API}/presets`, { name, items: from ? from.items.map(({ clipId, place, at }) => ({ clipId, place, at })) : [] }));
+      const j = take(await call(`${API}/presets`, { name, items: from ? from.items.map(({ clipId, place, at }) => ({ clipId, place, at })) : [], ...(from?.logo ? { logo: logoBody(from.logo) } : {}) }));
       selected = j.id;
     } catch (e) {
       toast(`Intro & Outro: ${e.message}`, "error");
@@ -391,6 +404,120 @@
       </div>`;
   }
 
+  // ── Logo: an image in a corner of the dubbed video, all through it ──
+  // The export's frame shape: the aspect ratio set (Ratio), else the open video's own, else the
+  // default ratio new videos get; null when none is known.
+  function exportShape() {
+    const ar = window.customAspectRatio;
+    if (ar && ar.w > 0 && ar.h > 0) return [ar.w, ar.h];
+    const v = $("main-video");
+    if (v && !v.classList.contains("hidden") && v.videoWidth > 0 && v.videoHeight > 0) return [v.videoWidth, v.videoHeight];
+    try {
+      const d = JSON.parse(localStorage.getItem("aiDubberDefaultAR") || "null");
+      if (d && d.w > 0 && d.h > 0) return [d.w, d.h];
+    } catch (_) { }
+    return null;
+  }
+  const nearestShape = ([w, h]) => SHAPES.reduce((best, s) => (Math.abs(Math.log((s[1] / s[2]) / (w / h))) < Math.abs(Math.log((best[1] / best[2]) / (w / h))) ? s : best));
+
+  // A drawing of the export's frame with the logo where, how big and how see-through it will be.
+  function renderLogo(p) {
+    const box = $("io-logo");
+    if (!box) return;
+    const l = p.logo;
+    const head = `
+      <div class="io-lane-head">
+        <span class="io-lane-icon"><i data-lucide="image"></i></span>
+        <div class="min-w-0 flex-1"><div class="io-lane-title">Logo on the video</div><div class="io-lane-desc">Stays in a corner of the dubbed video the whole time. The clips above don't get it.</div></div>
+        ${l ? '<button type="button" class="io-mini io-danger" data-logo-remove title="Take the logo off this preset"><i data-lucide="x"></i></button>' : ""}
+      </div>`;
+    if (!l) {
+      box.innerHTML = `${head}
+      <div class="io-logo-empty">
+        <button type="button" class="io-btn io-btn--sm io-btn--primary" data-logo-pick><i data-lucide="image-plus"></i>Choose logo</button>
+        <span class="io-muted">PNG with a clear background looks best. JPG and WebP work too.</span>
+      </div>`;
+      return;
+    }
+    const missing = l.exists === false;
+    const own = exportShape();
+    const [w, h] = shapePick || own || [9, 16];
+    const on = nearestShape([w, h])[0];
+    const ownName = own ? nearestShape(own)[0] : null;
+    box.innerHTML = `${head}
+      <div class="io-logo-body">
+        <div class="io-logo-stage">
+          <div class="io-logo-frame" data-corner="${esc(l.corner)}" style="aspect-ratio:${w} / ${h};width:min(100%, ${Math.round((240 * w) / h)}px);--logo-size:${l.size}%;--logo-alpha:${l.opacity / 100};--logo-margin:${marginOf(l)}">
+            <span class="io-logo-sub" aria-hidden="true"></span>
+            ${missing ? '<span class="io-logo-img is-missing"><i data-lucide="file-x"></i></span>' : `<img class="io-logo-img" src="${esc(mediaUrl(l.path))}" alt="">`}
+          </div>
+          <div class="io-shapes" role="group" aria-label="Preview shape">
+            ${SHAPES.map(([name, sw, sh]) => `<button type="button" class="io-shape${name === on ? " is-on" : ""}" data-shape="${sw}x${sh}" aria-pressed="${name === on}"${name === ownName ? ' title="Your video\'s shape"' : ""}>${name}${name === ownName ? '<i data-lucide="film"></i>' : ""}</button>`).join("")}
+          </div>
+        </div>
+        <div class="io-logo-controls">
+          <div class="io-logo-file${missing ? " is-missing" : ""}" title="${esc(l.path)}">
+            <i data-lucide="${missing ? "file-x" : "image"}"></i><span>${esc(missing ? `${l.name || "Logo"} - not found` : l.name || "Logo")}</span>
+            <button type="button" class="io-btn io-btn--sm" data-logo-pick>Change</button>
+          </div>
+          <div class="io-logo-row">
+            <span class="io-logo-label">Corner</span>
+            <div class="io-corners" role="group" aria-label="Logo corner">
+              ${CORNERS.map(([c, name]) => `<button type="button" class="io-corner${c === l.corner ? " is-on" : ""}" data-corner="${c}" title="${name}" aria-label="${name}" aria-pressed="${c === l.corner}"><i></i></button>`).join("")}
+            </div>
+          </div>
+          <label class="io-logo-row">
+            <span class="io-logo-label">Size</span>
+            <input type="range" class="io-range" data-logo-size min="4" max="40" step="1" value="${l.size}">
+            <span class="io-logo-val" data-val="size">${l.size}%</span>
+          </label>
+          <label class="io-logo-row">
+            <span class="io-logo-label">Opacity</span>
+            <input type="range" class="io-range" data-logo-opacity min="10" max="100" step="5" value="${l.opacity}">
+            <span class="io-logo-val" data-val="opacity">${l.opacity}%</span>
+          </label>
+          <label class="io-logo-row" title="Distance from the edge">
+            <span class="io-logo-label">Distance</span>
+            <input type="range" class="io-range" data-logo-margin min="0" max="25" step="1" value="${marginOf(l)}">
+            <span class="io-logo-val" data-val="margin">${marginOf(l)}%</span>
+          </label>
+        </div>
+      </div>`;
+  }
+
+  async function pickLogo() {
+    const p = current();
+    if (!p) return;
+    if (!window.electronAPI?.openFile) return toast("Choosing a logo needs the desktop app.", "error");
+    const r = await window.electronAPI.openFile({
+      title: "Choose a logo for the video",
+      filters: [{ name: "Image", extensions: ["png", "jpg", "jpeg", "webp"] }],
+    });
+    if (!r || r.canceled || !r.filePath) return;
+    const old = p.logo || LOGO_DEFAULTS;
+    p.logo = { path: r.filePath, name: r.fileName, exists: true, corner: old.corner, size: old.size, opacity: old.opacity, margin: marginOf(old) };
+    saveSoon();
+    render();
+  }
+
+  // Size, opacity and distance move the drawing while the slider moves; saved a moment after.
+  function setLogo(change, redraw = true) {
+    const p = current();
+    if (!p || !p.logo) return;
+    Object.assign(p.logo, change);
+    p.logo.margin = marginOf(p.logo);
+    saveSoon();
+    if (redraw) return render();
+    const frame = $("io-logo")?.querySelector(".io-logo-frame");
+    if (frame) {
+      frame.style.setProperty("--logo-size", `${p.logo.size}%`);
+      frame.style.setProperty("--logo-alpha", String(p.logo.opacity / 100));
+      frame.style.setProperty("--logo-margin", String(p.logo.margin));
+    }
+    $("io-logo")?.querySelectorAll("[data-val]").forEach((el) => { el.textContent = `${p.logo[el.dataset.val]}%`; });
+    renderPresets();
+  }
+
   function renderPlayer() {
     const v = $("io-player");
     const name = $("io-player-name");
@@ -423,6 +550,7 @@
       }
       renderStrip(p);
       renderLanes(p);
+      renderLogo(p);
     }
     renderLibrary();
     renderPlayer();
@@ -474,6 +602,19 @@
       if (v && v.src) v.play().catch(() => { });
       return;
     }
+    if (t.hasAttribute("data-logo-pick")) return pickLogo();
+    if (t.hasAttribute("data-logo-remove")) {
+      const p = current();
+      if (p) { p.logo = null; saveSoon(); render(); }
+      return;
+    }
+    if (t.classList.contains("io-corner")) return setLogo({ corner: t.dataset.corner });
+    if (t.dataset.shape) {
+      shapePick = t.dataset.shape.split("x").map(Number);
+      const p = current();
+      if (p) { renderLogo(p); icons(); }
+      return;
+    }
     const item = t.closest("[data-item]")?.dataset.item;
     if (item && t.dataset.move) return moveItem(item, +t.dataset.move);
     if (item && t.hasAttribute("data-remove")) return removeItem(item);
@@ -494,6 +635,11 @@
   modal.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.stopPropagation(); return close(); }
     if (e.key === "Enter" && (e.target.classList.contains("io-time") || e.target.id === "io-preset-name" || e.target.id === "io-example")) e.target.blur();
+  });
+  modal.addEventListener("input", (e) => {
+    if (e.target.hasAttribute?.("data-logo-size")) return setLogo({ size: +e.target.value }, false);
+    if (e.target.hasAttribute?.("data-logo-opacity")) return setLogo({ opacity: +e.target.value }, false);
+    if (e.target.hasAttribute?.("data-logo-margin")) return setLogo({ margin: +e.target.value }, false);
   });
   $("io-preset-name")?.addEventListener("input", (e) => {
     const p = current();
@@ -573,6 +719,7 @@
   // ── Open / close ──
   async function open(presetId) {
     if (presetId && presetId !== "none") selected = presetId;
+    shapePick = null; // the drawing starts in the export's shape
     modal.classList.remove("hidden");
     try { const ex = localStorage.getItem("aiDubberIntroOutroExample"); if (ex && $("io-example")) $("io-example").value = ex; } catch (_) { }
     savedNote("");
@@ -601,11 +748,46 @@
     if (sum) {
       const p = presetOf(data.active);
       const gone = p ? p.items.filter((it) => clipOf(it.clipId)?.exists === false).length : 0;
-      sum.textContent = p ? `${summary(p)}${gone ? ` · ${gone} clip file${gone > 1 ? "s" : ""} not found` : ""}` : data.presets.length ? "Exports get no clips." : "No presets yet: Edit makes one.";
-      sum.style.color = gone ? "#f87171" : "";
+      const logoGone = !!(p && p.logo && p.logo.exists === false);
+      sum.textContent = p ? `${summary(p)}${gone ? ` · ${gone} clip file${gone > 1 ? "s" : ""} not found` : ""}${logoGone ? " · logo image not found" : ""}` : data.presets.length ? "Exports get no clips." : "No presets yet: Edit makes one.";
+      sum.style.color = gone || logoGone ? "#f87171" : "";
     }
   }
   listeners.add(fillExportRow);
+
+  // ── Main preview: the logo the exports get, where and how they get it ──
+  // The layer fills the preview's frame (#preview-aspect-wrapper, the export's shape, like the
+  // Video text layer), so the logo sits as in the exported video: its width a share of the
+  // frame's, its Distance (% of the frame's shorter side) from its corner (render_service.js logoGeometry).
+  // Shown on the empty frame too, so the logo can be placed before a video is open; not on an
+  // audio-only tab (no picture is exported). The preset "Used for exports" (a Dub Whole Series
+  // run can pick another one in its own window).
+  const previewVideo = $("main-video");
+  const placeholder = $("video-placeholder");
+  // An audio-only tab: no video shown, the placeholder showing its music note (studio-main.js).
+  const audioOnlyTab = () => !!previewVideo && previewVideo.classList.contains("hidden")
+    && !!placeholder && !placeholder.classList.contains("hidden") && /music/.test(placeholder.innerHTML);
+  function renderPreviewLogo() {
+    const layer = $("preview-logo-layer");
+    const img = $("preview-logo");
+    if (!layer || !img) return;
+    const p = presetOf(data.active);
+    const l = p && p.logo && p.logo.exists !== false ? p.logo : null;
+    const show = !!l && !audioOnlyTab();
+    layer.classList.toggle("hidden", !show);
+    if (!show) return;
+    const src = mediaUrl(l.path);
+    if (img.dataset.src !== src) { img.dataset.src = src; img.src = src; }
+    layer.dataset.corner = CORNERS.some(([c]) => c === l.corner) ? l.corner : "tr";
+    layer.style.setProperty("--logo-size", `${l.size}%`);
+    layer.style.setProperty("--logo-alpha", String(l.opacity / 100));
+    layer.style.setProperty("--logo-margin", String(marginOf(l)));
+  }
+  listeners.add(renderPreviewLogo);
+  // A tab switched to or from audio-only shows or hides it.
+  const watch = new MutationObserver(renderPreviewLogo);
+  if (previewVideo) watch.observe(previewVideo, { attributes: true, attributeFilter: ["class"] });
+  if (placeholder) watch.observe(placeholder, { attributes: true, attributeFilter: ["class"], childList: true });
   window.setBrandingPreset = (id) => setActive(id || null);
 
   window.introOutro = {

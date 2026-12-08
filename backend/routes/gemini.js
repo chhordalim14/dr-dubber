@@ -3788,6 +3788,15 @@ ${dialogue.join('\n') || '(no dialogue provided - work from the original title)'
         }
     });
 
+    // ── Series cover with AI (routes/cover-ai.js): Khmer titles from the poster, then the poster
+    // with its Chinese title redrawn in Khmer. Google API keys only: a picture goes with each request.
+    require('./cover-ai').registerCoverAi(router, {
+        googleKeys: (given) => textKeys(given, false).filter(isPausableKey),
+        generate: (key, model, payload, signal) => executeGeminiGenerate(key, model, payload, signal),
+        withKeys: (keys, call, signal) => geminiWithKeys(keys, call, signal),
+        failure: geminiFailureResponse,
+    });
+
     // ── Unify names route ──
     router.post('/unify-names', async (req, res) => {
         const { tabs, glossary, apiKey, apiKeys, model = 'gemini-3.8-flash', requestId } = req.body || {};

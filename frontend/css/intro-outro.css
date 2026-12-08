@@ -776,3 +776,231 @@
   #modal-intro-outro .io-body { grid-template-columns: 190px minmax(0, 1fr) 260px; }
   #modal-intro-outro .io-thumb { width: 64px; height: 40px; }
 }
+
+/* ── Logo on the video (renderLogo): a 16:9 drawing with the logo in its corner, at its size
+   (--logo-size: % of the width) and opacity (--logo-alpha), beside the controls. ── */
+#modal-intro-outro .io-logo-card {
+  margin-bottom: 12px;
+}
+
+#modal-intro-outro .io-logo-empty {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 2px 12px 14px;
+  font-size: 12px;
+}
+
+#modal-intro-outro .io-logo-body {
+  display: grid;
+  grid-template-columns: minmax(180px, 300px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+  padding: 2px 12px 14px;
+}
+
+/* The frame in the export's shape (renderLogo sets aspect-ratio and width). cqmin = 1 % of its
+   shorter side, so the margin (--logo-margin, % of it) is the export's in any shape. */
+#modal-intro-outro .io-logo-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+#modal-intro-outro .io-logo-frame {
+  --m: calc(var(--logo-margin, 10) * 1cqmin);
+  position: relative;
+  container-type: size;
+  overflow: hidden;
+  border: 1px solid var(--io-line);
+  border-radius: 10px;
+  background:
+    radial-gradient(80% 90% at 20% 20%, rgb(56 189 248 / 0.35), transparent 60%),
+    radial-gradient(70% 80% at 85% 85%, rgb(244 114 182 / 0.3), transparent 60%),
+    linear-gradient(135deg, #1e293b, #0f172a);
+}
+
+#modal-intro-outro .io-logo-sub {
+  position: absolute;
+  bottom: 9%;
+  left: 50%;
+  width: 46%;
+  height: 7%;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.85);
+  transform: translateX(-50%);
+}
+
+#modal-intro-outro .io-logo-img {
+  position: absolute;
+  width: var(--logo-size);
+  height: auto;
+  opacity: var(--logo-alpha);
+  transition: width 0.12s ease, opacity 0.12s ease;
+}
+
+#modal-intro-outro .io-logo-img.is-missing {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 1px dashed #f87171;
+  border-radius: 6px;
+  color: #f87171;
+}
+
+#modal-intro-outro .io-logo-img.is-missing svg { width: 40%; height: 40%; }
+#modal-intro-outro .io-logo-frame[data-corner="tl"] .io-logo-img { top: var(--m); left: var(--m); }
+#modal-intro-outro .io-logo-frame[data-corner="tr"] .io-logo-img { top: var(--m); right: var(--m); }
+#modal-intro-outro .io-logo-frame[data-corner="bl"] .io-logo-img { bottom: var(--m); left: var(--m); }
+#modal-intro-outro .io-logo-frame[data-corner="br"] .io-logo-img { bottom: var(--m); right: var(--m); }
+
+#modal-intro-outro .io-logo-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+#modal-intro-outro .io-logo-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+#modal-intro-outro .io-logo-file > svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--text-secondary); }
+#modal-intro-outro .io-logo-file > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#modal-intro-outro .io-logo-file.is-missing,
+#modal-intro-outro .io-logo-file.is-missing > svg { color: #f87171; }
+
+#modal-intro-outro .io-logo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+#modal-intro-outro .io-logo-label {
+  width: 58px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+#modal-intro-outro .io-logo-val {
+  width: 40px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text-primary);
+}
+
+#modal-intro-outro .io-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--io-accent);
+}
+
+/* Corner: four small frames, each with its corner marked */
+#modal-intro-outro .io-corners {
+  display: flex;
+  gap: 6px;
+}
+
+#modal-intro-outro .io-corner {
+  position: relative;
+  width: 40px;
+  height: 26px;
+  border: 1px solid var(--io-line);
+  border-radius: 6px;
+  background: var(--io-field);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+#modal-intro-outro .io-corner:hover { border-color: color-mix(in srgb, var(--io-accent) 50%, var(--io-line)); }
+
+#modal-intro-outro .io-corner > i {
+  position: absolute;
+  width: 10px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--text-muted);
+}
+
+#modal-intro-outro .io-corner[data-corner="tl"] > i { top: 4px; left: 4px; }
+#modal-intro-outro .io-corner[data-corner="tr"] > i { top: 4px; right: 4px; }
+#modal-intro-outro .io-corner[data-corner="bl"] > i { bottom: 4px; left: 4px; }
+#modal-intro-outro .io-corner[data-corner="br"] > i { bottom: 4px; right: 4px; }
+
+#modal-intro-outro .io-corner.is-on {
+  border-color: var(--io-accent);
+  background: var(--io-accent-soft);
+}
+
+#modal-intro-outro .io-corner.is-on > i { background: var(--io-accent); }
+
+@media (max-width: 900px) {
+  #modal-intro-outro .io-logo-body { grid-template-columns: 1fr; }
+}
+
+/* ── Main preview: the exports' logo (js/intro-outro.js renderPreviewLogo). The layer is the
+   export's frame; cqmin = 1 % of its shorter side, so --logo-margin (% of it) matches the export. ── */
+#preview-logo-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 102; /* over the subtitles, as in the export */
+  container-type: size;
+  --m: calc(var(--logo-margin, 10) * 1cqmin);
+}
+
+#preview-logo-layer.hidden {
+  display: none;
+}
+
+#preview-logo {
+  position: absolute;
+  width: var(--logo-size, 12%);
+  height: auto;
+  max-width: none;
+  opacity: var(--logo-alpha, 0.85);
+}
+
+#preview-logo-layer[data-corner="tl"] #preview-logo { top: var(--m); left: var(--m); }
+#preview-logo-layer[data-corner="tr"] #preview-logo { top: var(--m); right: var(--m); }
+#preview-logo-layer[data-corner="bl"] #preview-logo { bottom: var(--m); left: var(--m); }
+#preview-logo-layer[data-corner="br"] #preview-logo { bottom: var(--m); right: var(--m); }
+
+/* Preview shape: 9:16 / 16:9 / 1:1; the film icon marks the export's own shape */
+#modal-intro-outro .io-shapes {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--io-line);
+  border-radius: 8px;
+  background: var(--io-field);
+}
+
+#modal-intro-outro .io-shape {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+#modal-intro-outro .io-shape > svg { width: 12px; height: 12px; }
+#modal-intro-outro .io-shape:hover { color: var(--text-bright); }
+
+#modal-intro-outro .io-shape.is-on {
+  color: var(--io-accent);
+  background: var(--io-accent-soft);
+}

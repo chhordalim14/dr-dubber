@@ -58,6 +58,7 @@ Install Node.js 22, FFmpeg and a Gemini key, then `npm install` and `npm start`.
 | `npm test` | Runs the test suite with `node --test` (65 test files in `tests/`) |
 | `npm run build:css` | Builds `frontend/css/tailwind-built.css` once (`npm start` does this first) |
 | `npm run watch:css` | Rebuilds `frontend/css/tailwind-built.css` on every change |
+| `npm run protect` | Makes the protected copy of the code in `build/protected` (every build below runs it first; see Protected builds) |
 | `npm run pack` | Builds an unpacked app folder for a quick check, no installer |
 | `npm run dist:win` | Builds the Windows installer and portable exe into `release/`; fails unless `setup_python_env.bat` has run |
 | `npm run dist:mac` | Builds the macOS `.dmg` and `.zip` |
@@ -171,7 +172,7 @@ Only needed to override a default. Nothing reads a `.env` file, although `.env.e
 | Logs | `storage/logs`: `crash.log`, `server.log`, `voxcpm_debug.log`. **Settings → General → Open Logs** opens the folder. |
 | Presets and device files | The Electron userData folder: `presets.json`, `approved-programs.json`, `device_id.txt` |
 
-`storage/` sits in the project folder during development and under the user's app-data folder when installed. **Clear Cache** in Settings empties the caches; **Media › Clear All Data** resets the studio.
+`storage/` sits in the project folder during development and under the user's app-data folder when installed. **Clear Cache** in Settings empties the caches; **Media › Clear All Data** clears all work: the project tabs, the planned series (with its checkpoints), the export list, Batch transcribe, Translate subtitles and Character names. Dub Whole Series has the same clear as **Clear all old work**, for when a series is done. Neither runs while a series or the export queue is working, and neither deletes files on disk (exports, episodes, the joined and split pieces) or the per-series character sheets in `storage/character_sheets/`.
 
 ## How it works
 
@@ -202,10 +203,10 @@ A release is a version bump, a Windows installer on GitHub Releases, and an edit
 
 | Field | Meaning | Today |
 | --- | --- | --- |
-| `version` | Latest version, compared as semver | `1.24.0` |
-| `link` | Windows installer URL | `DR.Dubber.Pro.Setup.1.24.0.exe` on the v1.24.0 release |
+| `version` | Latest version, compared as semver | `1.26.1` |
+| `link` | Windows installer URL | `DR.Dubber.Pro.Setup.1.26.1.exe` on the v1.26.1 release |
 | `mac_link` | macOS `.dmg` URL | Still the v1.2.1 arm64 `.dmg` |
-| `notes` | Release notes shown in the dialog and the app's release notes | v1.24.0 notes |
+| `notes` | Release notes shown in the dialog and the app's release notes | v1.26.1 notes |
 
 ### Cutting a release
 
@@ -216,6 +217,20 @@ A release is a version bump, a Windows installer on GitHub Releases, and an edit
 To build by hand instead: on Windows, run `setup_python_env.bat` (`npm run dist:win` refuses to build without the MDX-Net model), then `npm run dist:win`, and upload the installer from `release/`.
 
 CI (`.github/workflows/test.yml`) runs on every push and pull request on Windows with Node 22: `npm ci`, a syntax check of `main.js`, `backend/server.js` and `preload.js`, then `npm test`. It never launches Electron, so check the UI by hand before tagging.
+
+### Protected builds
+
+Installers never ship the readable source. `npm run protect` (run by `pack` and every `dist` script) copies the app's own code to `build/protected` and changes it there; the repo is untouched, so `npm start` and the tests use the source as always:
+
+- `main.js` and all backend JavaScript are obfuscated (every string encoded, so the Khmer prompts aren't plain text) and then compiled to V8 bytecode (`.jsc`). Each `.js` that ships is a one-line loader. `bytenode` is a runtime dependency for that reason.
+- `preload.js` and the page scripts in `frontend/` are obfuscated. Page scripts keep their global names (inline `onclick` handlers call them). Comments are stripped from HTML and CSS.
+- Python files lose their comments and docstrings (`scripts/strip_py.py`). They are not compiled: users run them with whatever Python they have, and a `.pyc` only loads on the exact version that made it.
+
+The installed app has no DevTools, and quits when started with `--remote-debugging-port` or `--inspect`. Electron fuses (`build.electronFuses` in `package.json`) turn off `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and `--inspect`, and make the app refuse to start when anything in `app.asar` was edited. Updates are full installers, so that check never blocks one.
+
+Bytecode only runs on the Electron version and CPU that made it, so build each app on its own OS: Windows on Windows x64 (the Release workflow does), macOS on the Mac it is for. `scripts/check-protected.js` stops a build for another OS, CPU or Electron version, and a build whose protected copy is older than the source. Stack traces from an installed app have no line numbers; reproduce a crash with `npm start`.
+
+This stops casual copying and makes the code very hard to read. It can't make a desktop app impossible to copy. Only code that never leaves your server is fully safe.
 
 ## Troubleshooting
 

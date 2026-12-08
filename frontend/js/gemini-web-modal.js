@@ -72,7 +72,7 @@
 #gemini-web-modal .gw-alert.info{color:var(--text-primary);border-color:color-mix(in srgb,var(--gw-info) 35%,transparent);background:color-mix(in srgb,var(--gw-info) 8%,var(--gw-card))}
 #gemini-web-modal .gw-alert.ok{color:var(--text-primary);border-color:color-mix(in srgb,var(--gw-ok) 35%,transparent);background:color-mix(in srgb,var(--gw-ok) 8%,var(--gw-card))}
 #gemini-web-modal .gw-list{overflow:visible}
-#gemini-web-modal .gw-row{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr) 170px auto;align-items:center;gap:14px;padding:13px 0}
+#gemini-web-modal .gw-row{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr) 170px 152px;align-items:center;gap:14px;padding:13px 0}
 #gemini-web-modal .gw-row + .gw-row,#gemini-web-modal .gw-row + .gw-extra,#gemini-web-modal .gw-extra + .gw-row{border-top:1px solid var(--gw-line)}
 #gemini-web-modal .gw-row.off{opacity:.5}
 #gemini-web-modal .gw-ava{--c:var(--text-muted);position:relative;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;font-size:14px;font-weight:700;text-transform:uppercase;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}

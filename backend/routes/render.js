@@ -5,8 +5,18 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const { resolveLocalFilePath, EXPORTS_DIR } = require('../lib/paths');
-const { isNetworkPath, safeOutputFileName } = require('../lib/security');
+const { resolveLocalFilePath, EXPORTS_DIR, STORAGE_BASE } = require('../lib/paths');
+const { isNetworkPath, safeOutputFileName, VIDEO_EXTS } = require('../lib/security');
+const { EMBED_EXTS } = require('../lib/embed-cover');
+
+// A 1080 x 1920 JPEG at quality 0.92 is well under 2 MB; this only stops a runaway request.
+const COVER_MAX_BYTES = 20 * 1024 * 1024;
+// A Dub Whole Series cover waits here (series-<id>.jpg) until the series' full video is made.
+const COVERS_DIR = path.join(STORAGE_BASE, 'covers');
+const stashFile = (id) => {
+    const safe = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+    return safe ? path.join(COVERS_DIR, `series-${safe}.jpg`) : null;
+};
 
 // Exports at once, by default. Measured 2026-11-08 (7.6-min tab, NVENC): 1 alone 119 s, 2 side by
 // side 90 s each, 3 87 s each - two is where the gain is. A small PC does one (lib/pc-profile.js).
@@ -26,6 +36,8 @@ module.exports = function createRenderRouter({
     now = () => Date.now(),
     // Intro & Outro clips (lib/branding.js); null: none.
     branding = null,
+    // (video, coverJpegFile) -> Promise<{ ms }>: the cover put inside the video (lib/embed-cover.js).
+    embedCover = null,
 }) {
     const router = express.Router();
 
@@ -213,6 +225,10 @@ module.exports = function createRenderRouter({
         const brandLineup = clips ? { before: clips.before, inserts: clips.inserts, after: clips.after, partOfJoin: !!lineup.joined } : null;
         const missingClips = clips ? clips.missing : [];
         if (missingClips.length) console.warn(`[Render] Intro & Outro clip not found, exported without it: ${missingClips.join(', ')}`);
+        // The preset's logo, over the dubbed video (every tab of a joined video gets it).
+        const brandLogo = clips ? clips.logo : null;
+        const missingLogo = clips ? clips.missingLogo : null;
+        if (missingLogo) console.warn(`[Render] Intro & Outro logo not found, exported without it: ${missingLogo}`);
 
         // 5. Run render and wait for completion
         renderVideo({
@@ -250,6 +266,7 @@ module.exports = function createRenderRouter({
             introPath: null,
             outroPath: null,
             brandLineup,
+            brandLogo,
             outputPath
         },
         (progress, eta) => { },
@@ -257,6 +274,7 @@ module.exports = function createRenderRouter({
             if (!res.headersSent) {
                 const warnings = [...(info.warnings || [])];
                 if (missingClips.length) warnings.unshift(`Exported without ${missingClips.map((n) => `"${n}"`).join(' and ')}: the clip is not there any more. Add it again in Intro & Outro.`);
+                if (missingLogo) warnings.unshift(`Exported without the logo "${missingLogo}": the image is not there any more. Choose it again in Intro & Outro.`);
                 res.json({ success: true, message: 'Render completed successfully', outputPath: outputFile, ...(warnings.length ? { warning: warnings.join(' ') } : {}) });
             }
         },
@@ -265,6 +283,86 @@ module.exports = function createRenderRouter({
                 res.status(500).json({ success: false, error: err.message || 'Render failed' });
             }
         });
+    });
+
+    // A video's cover (js/cover-maker.js: a 9:16 JPEG drawn in the page) saved as
+    // "<name>_cover.jpg": beside an exported video ({ outputPath }) or in a folder ({ folder, name }).
+    // Only a JPEG, only into a folder that exists (never a network share), only a .jpg name.
+    // A series cover: { stash: id } keeps it in the app's storage; { fromStash: id } (instead of
+    // image) copies that one beside the video.
+    router.post('/save-cover', (req, res) => {
+        const { outputPath, folder, name, image, stash, fromStash } = req.body || {};
+        const fail = (msg) => res.status(400).json({ success: false, error: msg });
+        let jpeg;
+        if (fromStash) {
+            const src = stashFile(fromStash);
+            try { jpeg = src && fs.readFileSync(src); } catch (e) { jpeg = null; }
+            if (!jpeg) return fail('The series cover is not there any more. Make it again in Dub Whole Series ➔ Cover.');
+        } else {
+            const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(typeof image === 'string' ? image : '');
+            if (!m) return fail('The cover is not a JPEG picture.');
+            jpeg = Buffer.from(m[1], 'base64');
+        }
+        if (jpeg.length < 3 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8 || jpeg[2] !== 0xff) return fail('The cover is not a JPEG picture.');
+        if (jpeg.length > COVER_MAX_BYTES) return fail('The cover picture is too big.');
+
+        let dir, fileName;
+        if (stash) {
+            const file = stashFile(stash);
+            if (!file) return fail('The series cover has no name.');
+            try { fs.mkdirSync(COVERS_DIR, { recursive: true }); } catch (e) { }
+            dir = COVERS_DIR;
+            fileName = path.basename(file);
+        } else if (typeof outputPath === 'string' && outputPath) {
+            // Beside an exported video: that video must be there.
+            if (isNetworkPath(outputPath) || !path.isAbsolute(outputPath) || !VIDEO_EXTS.has(path.extname(outputPath).toLowerCase())) return fail('The exported video is not on this computer.');
+            try { if (!fs.statSync(outputPath).isFile()) return fail('The exported video is not there.'); } catch (e) { return fail('The exported video is not there.'); }
+            dir = path.dirname(outputPath);
+            fileName = safeOutputFileName(`${path.basename(outputPath, path.extname(outputPath))}_cover.jpg`, ['.jpg'], 'video_cover.jpg');
+        } else {
+            if (typeof folder !== 'string' || !folder || isNetworkPath(folder) || !path.isAbsolute(folder)) return fail('Choose a folder on this computer for the cover.');
+            try { if (!fs.statSync(folder).isDirectory()) return fail('The folder for the cover is not there.'); } catch (e) { return fail('The folder for the cover is not there.'); }
+            dir = folder;
+            fileName = safeOutputFileName(name || 'video_cover.jpg', ['.jpg'], 'video_cover.jpg');
+        }
+
+        const target = path.join(dir, fileName);
+        const temp = `${target}.${process.pid}.${Date.now()}.part`;
+        try {
+            fs.writeFileSync(temp, jpeg);
+            fs.renameSync(temp, target); // a cover open in a viewer is never left half-written
+        } catch (e) {
+            try { fs.unlinkSync(temp); } catch (_) { }
+            console.error('[Cover] Could not save', target, e.message);
+            return res.status(500).json({ success: false, error: `Could not save the cover: ${e.message}` });
+        }
+        res.json({ success: true, path: target });
+    });
+
+    // A series cover ({ fromStash: id }) put inside the series' full video ({ outputPath }) as its
+    // thumbnail, after the full video is made (studio-main.js saveSeriesCover). No re-encoding.
+    const embedding = new Set(); // videos being done now: a second ask for one waits its turn out
+    router.post('/embed-cover', async (req, res) => {
+        const { outputPath, fromStash } = req.body || {};
+        const fail = (msg, status = 400) => res.status(status).json({ success: false, error: msg });
+        if (!embedCover) return fail('Putting a cover inside a video is not available.');
+        const cover = stashFile(fromStash);
+        if (!cover || !fs.existsSync(cover)) return fail('The series cover is not there any more. Import it again in Dub Whole Series ➔ Cover.');
+        if (typeof outputPath !== 'string' || !outputPath || isNetworkPath(outputPath) || !path.isAbsolute(outputPath)) return fail('The full video is not on this computer.');
+        if (!EMBED_EXTS.has(path.extname(outputPath).toLowerCase())) return fail('Only an MP4 or MOV video can carry a cover inside it.');
+        try { if (!fs.statSync(outputPath).isFile()) return fail('The full video is not there.'); } catch (e) { return fail('The full video is not there.'); }
+        if (embedding.has(outputPath)) return fail('The cover is already being put inside this video.', 409);
+        embedding.add(outputPath);
+        try {
+            const { ms } = await embedCover(outputPath, cover);
+            console.log(`[Cover] Put inside ${path.basename(outputPath)} as its thumbnail in ${(ms / 1000).toFixed(1)} s`);
+            res.json({ success: true, path: outputPath, ms });
+        } catch (e) {
+            console.warn('[Cover] Could not put the cover inside', outputPath, e.message);
+            fail(`Could not put the cover inside the video: ${e.message}`, 500);
+        } finally {
+            embedding.delete(outputPath);
+        }
     });
 
     router.get('/render-progress', (req, res) => {

@@ -9,6 +9,7 @@
   <script src="js/electron-compat.js"></script>
   <script src="lib/lucide.min.js"></script>
   <script src="lib/lottie.min.js"></script>
+  <script src="js/look-boot.js"></script>
 
   <style>
     :root:not(.light-theme) .workspace-icon-glow {
@@ -1220,6 +1221,8 @@
   <link rel="stylesheet" href="css/vox.css" />
   <link rel="stylesheet" href="css/fix-rushed.css" />
   <link rel="stylesheet" href="css/intro-outro.css" />
+  <link rel="stylesheet" href="css/cover.css" />
+  <link rel="stylesheet" href="css/glass.css" />
   <script src="app.js"></script>
 
 </head>
@@ -1249,7 +1252,7 @@
         </div>
         <div class="hdr-menu__sep"></div>
         <button type="button" class="hdr-menu__item" data-click="btn-load-video"><i data-lucide="plus"></i><span>Open video in new tab</span></button>
-        <button id="btn-clear" type="button" class="hdr-menu__item hdr-menu__item--danger" title="Clear all open tabs and workspace data"><i data-lucide="trash-2"></i><span>Clear All Data</span></button>
+        <button id="btn-clear" type="button" class="hdr-menu__item hdr-menu__item--danger" title="Clear all work: project tabs, planned series, export list, Batch transcribe, Translate subtitles and Character names"><i data-lucide="trash-2"></i><span>Clear All Data</span></button>
       </div>
     </div>
     <!-- Mirrors Settings › Auto Save Subtitle (layout-shell.js): shows the last
@@ -1929,6 +1932,8 @@
                 </div>
 
                 <div id="free-text-layer" class="absolute inset-0 w-full h-full pointer-events-none"></div>
+                <!-- The logo exports get (Intro & Outro preset "Used for exports"), where they get it: js/intro-outro.js -->
+                <div id="preview-logo-layer" class="pointer-events-none hidden" aria-hidden="true"><img id="preview-logo" alt=""></div>
                 <div id="subtitle-overlay" class="absolute pointer-events-none flex justify-center hidden z-[100]"
                   style="bottom: 10%; width: 100%">
                   <p id="subtitle-text" class="font-khmer font-bold text-center" style="
@@ -3584,7 +3589,7 @@
               </label>
             </div>
             <!-- Intro & Outro: the preset this series' exports get (js/intro-outro.js) -->
-            <div id="ds-branding-row" class="ds-hf-sub ds-branding" title="The clips each exported video gets. Joined into one video: the before clips once at its start, the after clips once at its end, and each inside clip at its time of the joined video. Not joined: every exported tab gets them all.">
+            <div id="ds-branding-row" class="ds-hf-sub ds-branding" title="The clips each exported video gets. Joined into one video: the before clips once at its start, the after clips once at its end, and each inside clip at its time of the joined video. Not joined: every exported tab gets them all. The preset's logo is on the whole video.">
               <div class="ds-branding-head">
                 <i data-lucide="clapperboard"></i>
                 <span>Intro &amp; Outro</span>
@@ -3595,6 +3600,19 @@
                 <button type="button" id="ds-branding-edit" class="ds-chip-btn ds-branding-edit"><i data-lucide="pencil"></i>Edit</button>
               </div>
               <div id="ds-branding-summary" class="ds-branding-sum"></div>
+            </div>
+            <!-- Cover: the series' poster with a Khmer title, saved beside the full video (js/series-cover.js) -->
+            <div id="ds-cover-row" class="ds-hf-sub ds-branding" title="A 9:16 cover made from the drama's poster with a Khmer title: AI suggests the title and redraws the poster's title in Khmer. Saved beside the full joined video as Name_Dubbed_full_cover.jpg.">
+              <div class="ds-branding-head">
+                <i data-lucide="image"></i>
+                <span>Cover</span>
+                <span id="ds-cover-where" class="ds-branding-where"></span>
+              </div>
+              <div class="ds-branding-line ds-cover-line">
+                <img id="ds-cover-thumb" class="ds-cover-thumb hidden" alt="">
+                <div id="ds-cover-summary" class="ds-branding-sum font-khmer flex-1 min-w-0"></div>
+                <button type="button" id="ds-cover-edit" class="ds-chip-btn ds-branding-edit"><i data-lucide="pencil"></i>Edit</button>
+              </div>
             </div>
             <div id="ds-clean-row" class="ds-hf-sub" title="Once every part is exported (and joined, if you asked for that), the joined parts in &quot;DR Dubber Joined&quot; and their split tabs in &quot;DR Dubber Split&quot; that this series made are deleted - they are copies of the episodes, often many GB. Your episodes and the dubbed videos are never touched.">
               <label class="ds-inline-switch">
@@ -3608,6 +3626,7 @@
 
       <div class="ds-foot">
         <button id="ds-reset" class="hidden ds-btn ds-btn--ghost">Start over</button>
+        <button id="ds-clear-all" class="hidden ds-btn ds-btn--ghost ds-btn--danger" title="Clear everything the last series left in the app: the project tabs, the export list, Batch transcribe, Translate subtitles and Character names. Exported videos and your episodes stay on disk.">Clear all old work</button>
         <!-- What Start will do, or what is running (studio-main.js) -->
         <span id="ds-foot-note" class="ds-foot-note"></span>
         <button id="ds-open" class="hidden ds-btn ds-btn--ghost">Open Folder</button>
@@ -5051,6 +5070,22 @@
               <span class="set-saved" title="Every change here is saved as you make it">Auto-saved</span>
             </div>
 
+            <!-- Style: Glass (frosted cards over colour glows, css/glass.css) or Solid (flat
+                 panels). Both tiles are drawn in the theme's colours (studio-main.js). -->
+            <section class="set-card">
+              <div class="set-card__head"><i data-lucide="layers"></i><span>Style</span></div>
+              <div class="theme-modes">
+                <button type="button" class="theme-mode" data-look-pick="glass">
+                  <span class="theme-mini theme-mini--glass" data-mini-look="glass"></span>
+                  <span class="theme-mode__name"><i data-lucide="sparkles"></i>Glass</span>
+                </button>
+                <button type="button" class="theme-mode" data-look-pick="solid">
+                  <span class="theme-mini" data-mini-look="solid"></span>
+                  <span class="theme-mode__name"><i data-lucide="square"></i>Solid</span>
+                </button>
+              </div>
+            </section>
+
             <!-- Light / dark: each tile draws the app in that mode's colours (studio-main.js) -->
             <section class="set-card">
               <div class="set-card__head"><i data-lucide="sun-moon"></i><span>Mode</span></div>
@@ -5953,6 +5988,9 @@
                 </label>
               </div>
             </div>
+            <!-- The preset's logo: an image in a corner of the dubbed video (js/intro-outro.js renderLogo).
+                 Above the lanes, so its size and corner are in view when the window opens. -->
+            <section id="io-logo" class="io-lane io-logo-card"></section>
             <div id="io-lanes" class="io-lanes"></div>
           </div>
         </main>
@@ -6161,6 +6199,27 @@
               style="padding: 0 10px"><i data-lucide="pencil" class="w-3.5 h-3.5"></i>Edit</button>
           </div>
           <p id="branding-preset-summary" class="text-[10px] text-[var(--text-muted)]"></p>
+        </div>
+
+        <!-- ── COVER: a 9:16 picture with a Khmer title, saved beside the video (js/cover-maker.js) ── -->
+        <div id="render-cover-row" class="flex gap-3 p-3 rounded-xl bg-[var(--bg-base)] border border-[var(--border-light)]">
+          <button type="button" id="render-cover-thumb-btn" class="render-cover-thumb shrink-0" title="Edit the cover">
+            <canvas id="render-cover-thumb" width="90" height="160"></canvas>
+          </button>
+          <div class="flex flex-col gap-2 min-w-0 flex-1">
+            <label class="text-xs text-[var(--text-secondary)] font-medium flex items-center gap-2">
+              <i data-lucide="image" class="w-3.5 h-3.5 text-pink-400"></i>
+              Cover (9:16)
+            </label>
+            <p id="render-cover-summary" class="text-[10px] text-[var(--text-muted)] -mt-1 font-khmer break-words"></p>
+            <label class="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none">
+              <input type="checkbox" id="render-cover-enabled" class="w-3.5 h-3.5" style="accent-color: var(--accent-primary)">
+              <span>Save the cover with the video</span>
+            </label>
+            <button type="button" id="render-cover-edit"
+              class="self-start h-8 rounded-lg text-[11px] font-semibold border border-[var(--border-light)] text-[var(--text-secondary)] hover:border-pink-400/50 transition-all inline-flex items-center gap-1.5"
+              style="padding: 0 10px"><i data-lucide="pencil" class="w-3.5 h-3.5"></i>Edit cover</button>
+          </div>
         </div>
 
         <!-- ── SUBTITLE VISUAL STYLE PRESETS ── -->
@@ -6716,6 +6775,8 @@
 <script src="js/transcribe-stepper.js"></script>
 <script src="js/studio-main.js"></script>
 <script src="js/intro-outro.js"></script>
+<script src="js/cover-maker.js"></script>
+<script src="js/series-cover.js"></script>
 <script src="js/vox-gallery.js"></script>
 <script src="js/voice-capture.js"></script>
 <script src="js/vox-speakers.js"></script>

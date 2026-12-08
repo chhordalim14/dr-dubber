@@ -1,0 +1,399 @@
+/* Cover editor (js/cover-maker.js): the 9:16 cover on the left, its title and picture settings on
+   the right. Same window look as Intro & Outro. */
+
+:is(#modal-cover, #modal-series-cover) {
+  z-index: 1000; /* over Export Settings and Dub Whole Series, which open them */
+  --cv-line: color-mix(in srgb, var(--border-color) 85%, transparent);
+  --cv-field: color-mix(in srgb, var(--bg-base) 70%, var(--bg-panel));
+  --cv-accent: #ec4899;
+  --cv-accent-soft: color-mix(in srgb, #ec4899 14%, transparent);
+}
+
+:is(#modal-cover, #modal-series-cover) .hidden { display: none !important; }
+
+:is(#modal-cover, #modal-series-cover) .cv-window {
+  display: flex;
+  flex-direction: column;
+  width: 920px;
+  max-width: 96vw;
+  height: min(860px, 94vh);
+  overflow: hidden;
+  border: 1px solid var(--cv-line);
+  border-radius: 18px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.55);
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--cv-line);
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-head-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  color: var(--cv-accent);
+  background: var(--cv-accent-soft);
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-head-icon svg { width: 18px; height: 18px; }
+:is(#modal-cover, #modal-series-cover) .cv-head-title { font-size: 15px; font-weight: 650; color: var(--text-bright); }
+:is(#modal-cover, #modal-series-cover) .cv-head-sub { margin-top: 1px; font-size: 12px; color: var(--text-muted); }
+
+:is(#modal-cover, #modal-series-cover) .cv-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  color: var(--text-secondary);
+  transition: background-color 0.15s, color 0.15s;
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-icon-btn:hover { color: var(--text-bright); background: var(--bg-hover); }
+:is(#modal-cover, #modal-series-cover) .cv-icon-btn svg { width: 17px; height: 17px; }
+
+/* Body: cover | settings */
+:is(#modal-cover, #modal-series-cover) .cv-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px 22px;
+  border-right: 1px solid var(--cv-line);
+  background: color-mix(in srgb, var(--bg-base) 60%, transparent);
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-frame {
+  position: relative;
+  height: calc(min(860px, 94vh) - 190px);
+  aspect-ratio: 9 / 16;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 12px 30px -12px rgb(0 0 0 / 0.6);
+}
+
+:is(#modal-cover, #modal-series-cover) #cv-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+:is(#modal-cover, #modal-series-cover) #cv-canvas.is-dragging { cursor: grabbing; }
+
+:is(#modal-cover, #modal-series-cover) .cv-busy {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: #fff;
+  background: rgb(0 0 0 / 0.6);
+  pointer-events: none;
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-busy svg { width: 13px; height: 13px; }
+:is(#modal-cover, #modal-series-cover) .cv-hint { font-size: 11px; color: var(--text-muted); }
+
+:is(#modal-cover, #modal-series-cover) .cv-side {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-section { display: flex; flex-direction: column; gap: 10px; }
+
+:is(#modal-cover, #modal-series-cover) .cv-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-text {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--cv-line);
+  border-radius: 10px;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--text-bright);
+  background: var(--cv-field);
+  outline: none;
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-text:focus { border-color: var(--cv-accent); }
+:is(#modal-cover, #modal-series-cover) .cv-note { margin-top: -4px; font-size: 11px; color: var(--text-muted); }
+
+:is(#modal-cover, #modal-series-cover) .cv-ideas-wrap { display: flex; flex-direction: column; gap: 6px; }
+:is(#modal-cover, #modal-series-cover) .cv-ideas { display: flex; flex-wrap: wrap; gap: 6px; }
+
+:is(#modal-cover, #modal-series-cover) .cv-idea {
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--cv-line);
+  border-radius: 999px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: left;
+  color: var(--text-primary);
+  background: var(--cv-field);
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-idea:hover { border-color: var(--cv-accent); background: var(--cv-accent-soft); }
+
+:is(#modal-cover, #modal-series-cover) .cv-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+
+:is(#modal-cover, #modal-series-cover) .cv-chip {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--cv-line);
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-chip:hover { border-color: var(--cv-accent); color: var(--text-bright); background: var(--cv-accent-soft); }
+
+:is(#modal-cover, #modal-series-cover) .cv-row { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+:is(#modal-cover, #modal-series-cover) .cv-row input[type="range"] { flex: 1 1 auto; min-width: 60px; accent-color: var(--cv-accent); }
+:is(#modal-cover, #modal-series-cover) .cv-label { width: 64px; flex-shrink: 0; font-size: 12px; color: var(--text-secondary); }
+:is(#modal-cover, #modal-series-cover) .cv-label--inline { width: auto; margin-left: 6px; }
+:is(#modal-cover, #modal-series-cover) .cv-val { width: 40px; flex-shrink: 0; text-align: right; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+:is(#modal-cover, #modal-series-cover) .cv-val--time { width: 56px; }
+
+:is(#modal-cover, #modal-series-cover) .cv-swatch {
+  width: 30px;
+  height: 26px;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 1px solid var(--cv-line);
+  border-radius: 7px;
+  background: var(--cv-field);
+  cursor: pointer;
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-check input { width: 14px; height: 14px; accent-color: var(--cv-accent); }
+:is(#modal-cover, #modal-series-cover) .cv-row .cv-check { flex-shrink: 0; white-space: nowrap; }
+
+:is(#modal-cover, #modal-series-cover) .cv-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--cv-line);
+  border-radius: 10px;
+  background: var(--cv-field);
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-seg-btn {
+  height: 28px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background-color 0.15s, color 0.15s;
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-seg-btn.is-on { color: #fff; background: var(--cv-accent); }
+
+:is(#modal-cover, #modal-series-cover) .cv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  border: 1px solid var(--cv-line);
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-panel);
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-btn:hover:not(:disabled) { color: var(--text-bright); background: var(--bg-hover); }
+:is(#modal-cover, #modal-series-cover) .cv-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+:is(#modal-cover, #modal-series-cover) .cv-btn svg { width: 14px; height: 14px; }
+:is(#modal-cover, #modal-series-cover) .cv-btn--sm { align-self: flex-start; height: 28px; padding: 0 10px; font-size: 12px; }
+:is(#modal-cover, #modal-series-cover) .cv-btn--primary { border-color: transparent; color: #fff; background: var(--cv-accent); }
+:is(#modal-cover, #modal-series-cover) .cv-btn--primary:hover:not(:disabled) { color: #fff; background: #db2777; }
+
+:is(#modal-cover, #modal-series-cover) .cv-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--cv-line);
+}
+
+:is(#modal-cover, #modal-series-cover) .cv-foot .cv-check { margin-right: auto; }
+:is(#modal-cover, #modal-series-cover) .cv-saved { font-size: 11.5px; color: var(--text-muted); }
+:is(#modal-cover, #modal-series-cover) .cv-saved[data-kind="ok"] { color: #10b981; }
+:is(#modal-cover, #modal-series-cover) .cv-saved[data-kind="err"] { color: #f87171; }
+
+#modal-cover { z-index: 1002; } /* the editor also opens over the Series cover window */
+
+/* ── Series cover (js/series-cover.js): poster and cover side by side, then the two steps ── */
+#modal-series-cover .sc-window { width: 1180px; }
+/* Two tick boxes on the left (the second may be hidden): the space goes before the Done button. */
+#modal-series-cover .cv-foot .cv-check { margin-right: 0; }
+#modal-series-cover .cv-foot #sc-embed-row { margin-left: 14px; }
+#modal-series-cover .cv-foot .cv-saved { margin-left: auto; }
+
+#modal-series-cover .sc-pictures {
+  display: flex;
+  gap: 18px;
+  padding: 18px 22px;
+  border-right: 1px solid var(--cv-line);
+  background: color-mix(in srgb, var(--bg-base) 60%, transparent);
+}
+
+#modal-series-cover .sc-pic {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+#modal-series-cover .sc-frame {
+  position: relative;
+  height: calc(min(860px, 94vh) - 250px);
+  aspect-ratio: 9 / 16;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 12px 30px -12px rgb(0 0 0 / 0.6);
+}
+
+#modal-series-cover .sc-frame img { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+#modal-series-cover .sc-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  border: 1px dashed var(--cv-line);
+  border-radius: 12px;
+  background: var(--cv-field);
+}
+
+#modal-series-cover .sc-empty svg { width: 22px; height: 22px; }
+#modal-series-cover .sc-pic .cv-btn--sm { align-self: center; }
+#modal-series-cover .sc-pic-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+#modal-series-cover .sc-note { margin: 0; max-width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#modal-series-cover .sc-pic { width: calc((min(860px, 94vh) - 250px) * 9 / 16); }
+#modal-series-cover .sc-text-sm { min-height: 52px; font-size: 13px; line-height: 1.5; }
+#modal-series-cover .sc-original { min-height: 0; height: 36px; padding: 6px 12px; font-size: 13.5px; resize: none; }
+#modal-series-cover .sc-actions { display: flex; align-items: center; gap: 10px; }
+#modal-series-cover .sc-label-wide { width: auto; }
+#modal-series-cover .sc-titles { display: flex; flex-direction: column; gap: 6px; }
+
+#modal-series-cover .sc-title-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--cv-line);
+  border-radius: 10px;
+  text-align: left;
+  background: var(--cv-field);
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+#modal-series-cover .sc-title-card:hover { border-color: var(--cv-accent); }
+#modal-series-cover .sc-title-card.is-on { border-color: var(--cv-accent); background: var(--cv-accent-soft); }
+#modal-series-cover .sc-title-km { font-size: 15px; font-weight: 600; line-height: 1.6; color: var(--text-bright); }
+#modal-series-cover .sc-title-en { font-size: 11.5px; color: var(--text-secondary); }
+#modal-series-cover .sc-title-why { font-size: 11px; color: var(--text-muted); }
+
+#modal-series-cover .sc-best {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  vertical-align: middle;
+  color: #fff;
+  background: var(--cv-accent);
+}
+
+#modal-series-cover .sc-prompts { border-top: 1px solid var(--cv-line); padding-top: 12px; }
+#modal-series-cover .sc-prompts summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+#modal-series-cover .sc-prompts[open] summary { margin-bottom: 10px; }
+#modal-series-cover .sc-prompt { min-height: 140px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.5; }
+#modal-series-cover .sc-prompt-head { display: flex; align-items: center; justify-content: space-between; }
+
+/* Dub Whole Series ➔ Export: the small cover in the Cover row */
+.ds-cover-line { display: flex; align-items: center; gap: 10px; }
+.ds-cover-thumb { width: 36px; height: 64px; flex-shrink: 0; border-radius: 6px; object-fit: cover; background: #000; border: 1px solid var(--border-light); }
+
+/* Export Settings: the small cover beside the row */
+.render-cover-thumb {
+  width: 54px;
+  height: 96px;
+  overflow: hidden;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: #000;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.render-cover-thumb:hover { border-color: #ec4899; transform: scale(1.03); }
+.render-cover-thumb canvas { display: block; width: 100%; height: 100%; }

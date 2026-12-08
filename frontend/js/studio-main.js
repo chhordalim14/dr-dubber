@@ -11067,6 +11067,9 @@
       return { ...defaultThemes[mode], ...(stored[mode] || {}) };
     };
 
+    // Settings › Theme › Style: "glass" while <html> has .glass-ui (look-boot.js), else "solid".
+    const activeLook = () => (document.documentElement.classList.contains("glass-ui") ? "glass" : "solid");
+
     // A small drawing of the app in a theme's colours: top bar, side rail, a panel with
     // two lines of text and an accent button.
     const themeMini = (t) =>
@@ -11173,6 +11176,17 @@
         btn.setAttribute("aria-pressed", on ? "true" : "false");
       });
 
+      // Style tiles: both drawn in the current mode's theme (the Glass one adds the glows, glass.css)
+      const look = activeLook();
+      document.querySelectorAll("#settings-theme [data-mini-look]").forEach((el) => {
+        el.innerHTML = themeMini(themeFor(mode));
+      });
+      document.querySelectorAll("#settings-theme [data-look-pick]").forEach((btn) => {
+        const on = btn.dataset.lookPick === look;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+
       grid.querySelectorAll(".theme-card").forEach((btn) => {
         btn.addEventListener("click", () => {
           const name = btn.getAttribute("data-preset");
@@ -11199,6 +11213,20 @@
     document.querySelectorAll("#settings-theme [data-mode-pick]").forEach((btn) => {
       btn.addEventListener("click", () => {
         if (btn.dataset.modePick !== getActiveMode()) document.querySelector(`[data-theme-opt="${btn.dataset.modePick}"]`)?.click();
+      });
+    });
+
+    // Style tiles: Glass (glass.css, scoped to <html class="glass-ui">) or Solid. Saved as
+    // aiDubberLook, which look-boot.js reads in <head> so the next start paints the same look.
+    document.querySelectorAll("#settings-theme [data-look-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const look = btn.dataset.lookPick === "solid" ? "solid" : "glass";
+        if (look === activeLook()) return;
+        try {
+          localStorage.setItem("aiDubberLook", look);
+        } catch (_) {}
+        document.documentElement.classList.toggle("glass-ui", look === "glass");
+        renderPresetThemes();
       });
     });
 
@@ -16848,6 +16876,8 @@
     let stopSeriesBackgroundExport = () => { }; // set by Dub Whole Series below
     let stopSeriesBackgroundIsolate = () => { }; // set by Dub Whole Series below
     let stopSeriesEarlyTranscribe = () => { }; // set by Dub Whole Series below
+    let forgetSeriesPlan = () => { }; // set by Dub Whole Series below: drops the planned series
+    let clearAllWorkspace = async () => { }; // set by Clear All Data below (Dub Whole Series calls it too)
 
     // Called from stopAllTabsJob (the All Tabs Stop button and this window's Stop button).
     // Transcribe is stopped by stopAllTabsJob itself.
@@ -17150,7 +17180,7 @@
         const v = brandPreset();
         const p = v === "none" ? null : d.presets.find((x) => x.id === (v || d.active));
         const ins = p ? p.items.filter((it) => it.place === "at").length : 0;
-        el.textContent = !p ? "No clips are joined in." : `${p.name}: ${io.summary(p)}${ins && mergeWanted() ? " · inside clips at their time of the joined video" : ""}`;
+        el.textContent = !p ? "No clips or logo are added." : `${p.name}: ${io.summary(p)}${ins && mergeWanted() ? " · inside clips at their time of the joined video" : ""}`;
       }
       window.addEventListener("load", () => window.introOutro?.onChange(fillBrandingPresets));
       $("ds-branding-preset")?.addEventListener("change", () => { savePrefs(); render(); });
@@ -17158,6 +17188,75 @@
         const v = brandPreset();
         window.introOutro?.open(v && v !== "none" ? v : undefined);
       });
+
+      // Cover (js/series-cover.js): the series' poster with a Khmer title, one per episodes folder.
+      // Saved beside the full video once it is joined; a series not joined into one video gets it
+      // in its export folder, named after the series.
+      const seriesCoverFolder = () => plan?.folder || scan?.folder || "";
+      const seriesCoverWhere = () => (mergeWanted() && mergeScope() === "series" ? "on the full video" : "in the export folder");
+      function showSeriesCover() {
+        const row = $("ds-cover-row");
+        if (!row || !window.seriesCover) return;
+        row.classList.toggle("hidden", !handsFree());
+        $("ds-cover-where").textContent = seriesCoverWhere();
+        const folder = seriesCoverFolder();
+        const st = window.seriesCover.state(folder);
+        const thumb = $("ds-cover-thumb");
+        const hasCover = !!st?.stashPath;
+        thumb.classList.toggle("hidden", !hasCover);
+        if (hasCover) thumb.src = window.seriesCover.media(st.stashPath, st.stashedAt || 1);
+        const title = (st?.title || "").replace(/\s+/g, " ").trim();
+        $("ds-cover-summary").textContent = !folder ? "Choose the episodes folder first."
+          : !hasCover ? (title ? `${title} · no picture yet` : "No cover yet: Edit to get a title and import the cover.")
+          : !st.enabled ? "Ready, but turned off."
+          : title || "Cover ready.";
+      }
+      window.addEventListener("load", () => window.seriesCover?.onChange(showSeriesCover));
+      $("ds-cover-edit")?.addEventListener("click", () => {
+        const folder = seriesCoverFolder();
+        if (!folder) return showToast("Choose the episodes folder first.", "warning");
+        window.seriesCover?.open({
+          folder,
+          seriesName: $("ds-name").value.trim() || plan?.seriesName || scan?.seriesName || "",
+          story: projects.map((p) => p.titleIdeas && p.titleIdeas.synopsis).find(Boolean) || "",
+          where: seriesCoverWhere(),
+        });
+      });
+      // Once the series is exported: its cover beside the full video, or in its export folder when
+      // it is not joined into one. A failure only warns.
+      async function saveSeriesCover() {
+        if (!plan || plan.coverSaved || !window.seriesCover || !handsFree()) return;
+        if (!plan.parts.every((p) => p.exported)) return;
+        const wantsFull = mergeWanted() && mergeScope() === "series";
+        if (wantsFull && !plan.fullMerged) return; // the full video isn't made yet: saved after it is
+        const first = plan.parts.flatMap((p) => p.outputs || []).find(Boolean);
+        const target = plan.fullMerged ? { outputPath: plan.fullMerged }
+          : first ? { folder: dirOf(first), name: `${plan.seriesName}_Dubbed_cover.jpg` } : null;
+        if (!target) return;
+        try {
+          const where = await window.seriesCover.saveFor(plan.folder, target);
+          if (!where) return;
+          plan.coverSaved = where;
+          savePlan();
+          showToast(`Cover saved: ${where.split(/[\\/]/).pop()}`, "success");
+        } catch (e) {
+          showToast(`The series cover was not saved - ${e.message}`, "warning");
+          return;
+        }
+        // And inside the full video as its thumbnail (no re-encoding: seconds, the disk's speed).
+        if (!plan.fullMerged || plan.coverEmbedded) return;
+        const video = plan.fullMerged.split(/[\\/]/).pop();
+        try {
+          setLabel("Putting the cover inside the full video…");
+          const ms = await window.seriesCover.embedFor(plan.folder, plan.fullMerged);
+          if (ms == null) return;
+          plan.coverEmbedded = true;
+          savePlan();
+          showToast(`The cover is inside ${video} as its thumbnail (${Math.max(1, Math.round(ms / 1000))} s)`, "success");
+        } catch (e) {
+          showToast(`The cover was not put inside ${video} - ${e.message}. The video and its _cover.jpg are fine.`, "warning");
+        }
+      }
 
       const savePrefs = () => {
         const prefs = { joinMinutes: joinMinutes(), splitMinutes: splitMinutes(), episodeTabs: $("ds-episodes").checked };
@@ -17419,6 +17518,7 @@
             : mergeScope() === "series" ? "on the full video" : "on each part video";
         }
         showBrandingSummary();
+        showSeriesCover();
         showFolder(plan?.folder || scan?.folder || "");
         const show = !!(plan || scan);
         $("ds-intro").classList.toggle("is-hidden", show);
@@ -17604,6 +17704,7 @@
         btnNext.classList.toggle("ds-btn--primary", nextIsMain);
         btnNext.classList.toggle("ds-btn--soft", !nextIsMain);
         $("ds-reset").classList.toggle("hidden", !plan || running);
+        $("ds-clear-all").classList.toggle("hidden", running);
         $("ds-open").classList.toggle("hidden", !plan?.outDir);
         if (window.lucide) _lucideCreateIcons({ root: modal });
       }
@@ -18629,6 +18730,7 @@
             checkStop();
             await deletePartExports();
             await deleteWorkingFiles();
+            await saveSeriesCover();
             const merged = plan.parts.filter((p) => p.merged).length;
             const joined = mergeScope() === "series"
               ? (plan.fullMerged ? `, joined into one video: ${plan.fullMerged.split(/[\\/]/).pop()}` : "")
@@ -18911,6 +19013,7 @@
         }
         await deletePartExports();
         await deleteWorkingFiles();
+        await saveSeriesCover();
       }
 
       // "One video for the whole series": every part's exported tabs in order, joined once after
@@ -19305,18 +19408,34 @@
         startSeries();
       });
       $("ds-next").addEventListener("click", continueSeries);
+      // Start over / Clear all old work: the planned series is forgotten, with the checkpoints of
+      // its parts not exported yet (nothing could open them again: they are keyed by this plan).
+      function forgetPlan() {
+        if (seriesRun) return;
+        cancelBackgroundJoin();
+        if (plan) ckDelete(plan.parts.flatMap((p, i) => [ckKey(i, "tabs"), ckKey(i, "export")]));
+        plan = null;
+        scan = null;
+        seriesExports.clear();
+        savePlan();
+        $("ds-warnings").classList.add("hidden");
+        render();
+      }
+      forgetSeriesPlan = forgetPlan;
       $("ds-reset").addEventListener("click", async () => {
         if (seriesRun || !plan) return;
         const resume = holdAutoResume();
         const ok = await customConfirm("Forget this series and start over? The joined and split files stay in their folders.", "Start over", "Yes, start over");
         if (!ok) return resume();
         if (seriesRun) return;
-        cancelBackgroundJoin();
-        plan = null;
-        scan = null;
-        savePlan();
-        $("ds-warnings").classList.add("hidden");
-        render();
+        forgetPlan();
+      });
+      // The series is done: everything it left in the app goes, so the next series starts clean.
+      $("ds-clear-all").addEventListener("click", async () => {
+        if (seriesRun) return;
+        const resume = holdAutoResume();
+        const ok = await clearAllWorkspace();
+        if (!ok) resume();
       });
       // The series' own export folder (its exported episodes and joined video); before anything
       // is exported there, the folder its parts are joined into.
@@ -25391,173 +25510,273 @@
       const btnRender = document.getElementById("btn-render");
       const btnClear = document.getElementById("btn-clear");
 
-      if (btnClear) {
-        btnClear.addEventListener("click", async () => {
-          const confirmed = await customConfirm("Are you sure you want to clear all workspace data? This cannot be undone.", "Clear Workspace", "Clear All");
+      // Clear All Data (header menu) and Dub Whole Series' "Clear all old work": every bit of work
+      // in the app goes - the project tabs, the planned series, the export list, Batch transcribe,
+      // Translate subtitles and Character names. It used to clear only the tabs, so the next
+      // series opened with the last one's batch list, exports and character names (which every
+      // transcription is told to use). Files on disk stay. Returns true when it cleared.
+      clearAllWorkspace = async () => {
+        if (seriesRun) {
+          showToast("Dub Whole Series is working. Stop it first, then clear.", "warning");
+          return false;
+        }
+        if (window.seriesRenderApi?.isRunning?.()) {
+          showToast("The export queue is rendering. Stop it or let it finish, then clear.", "warning");
+          return false;
+        }
+        const confirmed = await customConfirm("Clear all work? The project tabs, the planned series, the export list, Batch transcribe, Translate subtitles and Character names are all cleared. Exported videos and your episodes stay on disk. This cannot be undone.", "Clear All Data", "Clear All");
+        if (!confirmed || seriesRun || window.seriesRenderApi?.isRunning?.()) return false;
 
-          if (!confirmed) return;
+        if (allTabsJob || isTranscribingAll) stopAllTabsJob();
 
-          // ── STEP 1: Abort & cancel ALL background jobs across every project ──
-          // Must happen first so no in-flight fetch can write back to a project
-          // after we've already torn it down.
-          projects.forEach((p) => {
-            // Cancel audio generation loop for this project
-            if (p._cancelGenRef) p._cancelGenRef.cancelled = true;
+        // ── STEP 1: Abort & cancel ALL background jobs across every project ──
+        // Must happen first so no in-flight fetch can write back to a project
+        // after we've already torn it down.
+        projects.forEach((p) => {
+          // Cancel audio generation loop for this project
+          if (p._cancelGenRef) p._cancelGenRef.cancelled = true;
 
-            // Abort all network requests
-            if (p.transcribeAbortController) p.transcribeAbortController.abort();
-            if (p.generateAbortController) p.generateAbortController.abort();
-            if (p.isolateAbortController) p.isolateAbortController.abort();
-            if (p.renderAbortController) p.renderAbortController.abort();
-            stopDetectText(p);
-          });
-
-          // ── STEP 2: Release ALL blob URLs for every project (video + BGM) ──
-          // The old code only revoked the currently-loaded project's blobs.
-          // Every other tab's video and BGM blob held RAM silently.
-          projects.forEach((p) => {
-            if (p.blobUrl && p.blobUrl.startsWith("blob:")) {
-              URL.revokeObjectURL(p.blobUrl);
-            }
-            if (p.bgmTrack && p.bgmTrack.src && p.bgmTrack.src.startsWith("blob:")) {
-              URL.revokeObjectURL(p.bgmTrack.src);
-            }
-          });
-
-          // ── STEP 3: Destroy ALL cached Audio elements (active + pre-warmed) ──
-          Object.keys(activeAudios).forEach((key) => {
-            const audio = activeAudios[key];
-            if (audio) {
-              audio.pause();
-              if (typeof window.releaseAudioChain === "function") window.releaseAudioChain(audio);
-              audio.src = "";
-              audio.load();
-            }
-            delete activeAudios[key];
-          });
-
-          // ── STEP 4: Kill the global BGM Audio element ──
-          if (typeof bgmAudio !== "undefined" && bgmAudio) {
-            bgmAudio.pause();
-            bgmAudio.src = "";
-            bgmAudio.load();
-            bgmAudio = null;
-          }
-
-          // ── STEP 5: Stop the main video and revoke its blob ──
-          mainVideo.pause();
-          if (currentVideoBlobUrl) {
-            URL.revokeObjectURL(currentVideoBlobUrl);
-            currentVideoBlobUrl = null;
-          }
-          mainVideo.removeAttribute("src");
-          mainVideo.load();
-
-          projects = [];
-          activeProjectIndex = 0;
-
-          // ── STEP 7: Reset all global state variables ──
-          // NOTE: blurBoxes, videoColorAdj, videoVignette, and the flip/pan/zoom/crop
-          // transforms are intentionally left untouched here. They act as a "sticky"
-          // edit template — the user wants blur/filter/etc. set on one project to
-          // carry over to the next video they load, and only reset when the app
-          // itself is closed (a fresh page load resets these `let`s naturally),
-          // not every time they hit "Clear All Data".
-          subtitles = [];
-          pastStates = [];
-          freeTexts = [];
-          detachedAudios = [];
-          isA1Muted = false;
-          isPlaying = false;
-          duration = 0;
-          videoFile = null;
-          videoFileName = "project_subtitles.srt";
-          isGeneratingAudio = false;
-          cancelGeneration = false;
-          generateAbortController = null;
-          bgmTrack = {
-            src: null,
-            file: null,
-            name: "",
-            start: 0,
-            duration: 0,
-            volume: getGlobalBgmVolume(),
-            isMuted: false,
-            fadeIn: 0,
-            fadeOut: 0,
-          };
-
-          // ── STEP 8: Reset all UI ──
-          clearVocalWaveform();
-          renderFreeTexts();
-
-          // Hide Color Adjustment, Video Preset, and Vignette panels if open.
-          // Must also strip "flex"/animation classes — the toggle handlers check
-          // classList.contains("flex") to decide open vs. closed, so leaving it
-          // behind here makes the next tap run the "close" branch instead of
-          // "open", and the panel appears permanently stuck shut.
-          const colorAdjPanel = document.getElementById("color-adjust-panel");
-          if (colorAdjPanel) {
-            colorAdjPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
-            colorAdjPanel.classList.add("hidden");
-          }
-          document.getElementById("btn-color-adjust")?.classList.remove("text-yellow-400");
-
-          const videoPresetPanel = document.getElementById("video-preset-panel");
-          if (videoPresetPanel) {
-            videoPresetPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
-            videoPresetPanel.classList.add("hidden");
-          }
-          document.getElementById("btn-video-preset")?.classList.remove("text-purple-400");
-
-          const vignettePanel = document.getElementById("vignette-panel");
-          if (vignettePanel) {
-            vignettePanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
-            vignettePanel.classList.add("hidden");
-          }
-          document.getElementById("btn-vignette")?.classList.remove("text-fuchsia-400");
-
-          videoUploadInput.value = "";
-          bgmUploadInput.value = "";
-          srtUploadInput.value = "";
-
-          mainVideo.classList.add("hidden");
-          videoPlaceholder.classList.remove("hidden");
-          document.getElementById("video-black-backdrop").classList.add("hidden");
-
-          // Remove ONLY the dynamic filename nodes — never touch the static label
-          videoTitle.querySelectorAll(".proj-title-dynamic").forEach((el) => el.remove());
-          // Always restore the static "Video Preview" label visibility
-          const staticLabel = document.getElementById("video-title-static");
-          if (staticLabel) staticLabel.style.display = "";
-
-          currentTimeDisplay.textContent = "00:00.00";
-          durationDisplay.textContent = "00:00.00";
-          progressBarFill.style.width = "0%";
-        if (typeof window.__invalidatePlayhead === "function") window.__invalidatePlayhead();
-
-          const _lottiePlay = document.getElementById("lottie-play-icon");
-          const _lottiePause = document.getElementById("lottie-pause-icon");
-          if (_lottiePlay) _lottiePlay.classList.remove("hidden");
-          if (_lottiePause) _lottiePause.classList.add("hidden");
-          [btnPlayPause, btnStop, btnToggleSubtitles, volumeSlider, btnMuteToggle].forEach((btn) => (btn.disabled = true));
-
-          subtitleOverlay.classList.add("hidden");
-          const existingA2 = document.getElementById("track-a2");
-          if (existingA2) existingA2.remove();
-
-          BlurSettings.save(blurBoxes);
-          if (typeof renderBlurBoxes === "function") renderBlurBoxes();
-          if (typeof updateTranscribeButtonState === "function") updateTranscribeButtonState();
-          if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
-
-          updateWorkspaceToolbar(false);
-          renderSubtitles();
-          renderProjectTabs();
-          _lucideCreateIcons();
-          showToast("Workspace cleared successfully.", "success");
+          // Abort all network requests
+          if (p.transcribeAbortController) p.transcribeAbortController.abort();
+          if (p.generateAbortController) p.generateAbortController.abort();
+          if (p.isolateAbortController) p.isolateAbortController.abort();
+          if (p.renderAbortController) p.renderAbortController.abort();
+          stopDetectText(p);
         });
-      }
+
+        // ── STEP 2: Release ALL blob URLs for every project (video + BGM) ──
+        // The old code only revoked the currently-loaded project's blobs.
+        // Every other tab's video and BGM blob held RAM silently.
+        projects.forEach((p) => {
+          if (p.blobUrl && p.blobUrl.startsWith("blob:")) {
+            URL.revokeObjectURL(p.blobUrl);
+          }
+          if (p.bgmTrack && p.bgmTrack.src && p.bgmTrack.src.startsWith("blob:")) {
+            URL.revokeObjectURL(p.bgmTrack.src);
+          }
+        });
+
+        // ── STEP 3: Destroy ALL cached Audio elements (active + pre-warmed) ──
+        Object.keys(activeAudios).forEach((key) => {
+          const audio = activeAudios[key];
+          if (audio) {
+            audio.pause();
+            if (typeof window.releaseAudioChain === "function") window.releaseAudioChain(audio);
+            audio.src = "";
+            audio.load();
+          }
+          delete activeAudios[key];
+        });
+
+        // ── STEP 4: Kill the global BGM Audio element ──
+        if (typeof bgmAudio !== "undefined" && bgmAudio) {
+          bgmAudio.pause();
+          bgmAudio.src = "";
+          bgmAudio.load();
+          bgmAudio = null;
+        }
+
+        // ── STEP 5: Stop the main video and revoke its blob ──
+        mainVideo.pause();
+        if (currentVideoBlobUrl) {
+          URL.revokeObjectURL(currentVideoBlobUrl);
+          currentVideoBlobUrl = null;
+        }
+        mainVideo.removeAttribute("src");
+        mainVideo.load();
+
+        projects = [];
+        activeProjectIndex = 0;
+
+        // ── STEP 7: Reset all global state variables ──
+        // NOTE: blurBoxes, videoColorAdj, videoVignette, and the flip/pan/zoom/crop
+        // transforms are intentionally left untouched here. They act as a "sticky"
+        // edit template — the user wants blur/filter/etc. set on one project to
+        // carry over to the next video they load, and only reset when the app
+        // itself is closed (a fresh page load resets these `let`s naturally),
+        // not every time they hit "Clear All Data".
+        subtitles = [];
+        pastStates = [];
+        freeTexts = [];
+        detachedAudios = [];
+        isA1Muted = false;
+        isPlaying = false;
+        duration = 0;
+        videoFile = null;
+        videoFileName = "project_subtitles.srt";
+        isGeneratingAudio = false;
+        cancelGeneration = false;
+        generateAbortController = null;
+        bgmTrack = {
+          src: null,
+          file: null,
+          name: "",
+          start: 0,
+          duration: 0,
+          volume: getGlobalBgmVolume(),
+          isMuted: false,
+          fadeIn: 0,
+          fadeOut: 0,
+        };
+
+        // ── STEP 8: Reset all UI ──
+        clearVocalWaveform();
+        renderFreeTexts();
+
+        // Hide Color Adjustment, Video Preset, and Vignette panels if open.
+        // Must also strip "flex"/animation classes — the toggle handlers check
+        // classList.contains("flex") to decide open vs. closed, so leaving it
+        // behind here makes the next tap run the "close" branch instead of
+        // "open", and the panel appears permanently stuck shut.
+        const colorAdjPanel = document.getElementById("color-adjust-panel");
+        if (colorAdjPanel) {
+          colorAdjPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
+          colorAdjPanel.classList.add("hidden");
+        }
+        document.getElementById("btn-color-adjust")?.classList.remove("text-yellow-400");
+
+        const videoPresetPanel = document.getElementById("video-preset-panel");
+        if (videoPresetPanel) {
+          videoPresetPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
+          videoPresetPanel.classList.add("hidden");
+        }
+        document.getElementById("btn-video-preset")?.classList.remove("text-purple-400");
+
+        const vignettePanel = document.getElementById("vignette-panel");
+        if (vignettePanel) {
+          vignettePanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
+          vignettePanel.classList.add("hidden");
+        }
+        document.getElementById("btn-vignette")?.classList.remove("text-fuchsia-400");
+
+        videoUploadInput.value = "";
+        bgmUploadInput.value = "";
+        srtUploadInput.value = "";
+
+        mainVideo.classList.add("hidden");
+        videoPlaceholder.classList.remove("hidden");
+        document.getElementById("video-black-backdrop").classList.add("hidden");
+
+        // Remove ONLY the dynamic filename nodes — never touch the static label
+        videoTitle.querySelectorAll(".proj-title-dynamic").forEach((el) => el.remove());
+        // Always restore the static "Video Preview" label visibility
+        const staticLabel = document.getElementById("video-title-static");
+        if (staticLabel) staticLabel.style.display = "";
+
+        currentTimeDisplay.textContent = "00:00.00";
+        durationDisplay.textContent = "00:00.00";
+        progressBarFill.style.width = "0%";
+      if (typeof window.__invalidatePlayhead === "function") window.__invalidatePlayhead();
+
+        const _lottiePlay = document.getElementById("lottie-play-icon");
+        const _lottiePause = document.getElementById("lottie-pause-icon");
+        if (_lottiePlay) _lottiePlay.classList.remove("hidden");
+        if (_lottiePause) _lottiePause.classList.add("hidden");
+        [btnPlayPause, btnStop, btnToggleSubtitles, volumeSlider, btnMuteToggle].forEach((btn) => (btn.disabled = true));
+
+        subtitleOverlay.classList.add("hidden");
+        const existingA2 = document.getElementById("track-a2");
+        if (existingA2) existingA2.remove();
+
+        BlurSettings.save(blurBoxes);
+        if (typeof renderBlurBoxes === "function") renderBlurBoxes();
+        if (typeof updateTranscribeButtonState === "function") updateTranscribeButtonState();
+        if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
+
+        updateWorkspaceToolbar(false);
+        renderSubtitles();
+        renderProjectTabs();
+
+        // ── STEP 9: The work outside the tabs ──
+        forgetSeriesPlan();
+        window.seriesRenderApi?.clear?.();
+        window.daiStudio?.clearAllWork?.();
+
+        _lucideCreateIcons();
+        showToast("All work cleared.", "success");
+        return true;
+      };
+      if (btnClear) btnClear.addEventListener("click", () => clearAllWorkspace());
+
+      // --- Cover (js/cover-maker.js): a 9:16 picture with a Khmer title, saved beside the video ---
+      // Each tab keeps its own (proj.cover, made when the editor first opens or the box is ticked);
+      // an export of a tab whose cover is on saves "<video name>_cover.jpg" next to the video.
+      const KHMER_LETTER = /[ក-៿]/;
+      const khmerTabTitle = (proj) => (proj && KHMER_LETTER.test(proj.tabTitle || "") ? proj.tabTitle : "");
+      // The tab's video for the cover's frame: the player's for the open tab, else the tab's own.
+      const coverSourceOf = (proj) => {
+        if (!proj || proj.isAudioOnly) return null;
+        const isOpen = projects[activeProjectIndex] === proj;
+        const src = isOpen ? mainVideo.currentSrc || mainVideo.src : proj.previewBlobUrl || proj.blobUrl;
+        if (!src) return null;
+        return {
+          src,
+          flipH: isOpen ? isFlippedH : !!proj.isFlippedH,
+          flipV: isOpen ? isFlippedV : !!proj.isFlippedV,
+          time: isOpen ? mainVideo.currentTime || 0 : proj.currentTime || 0,
+        };
+      };
+      // Khmer titles to pick from: the tab's name and Title AI's ideas for it.
+      const coverIdeasOf = (proj) => [khmerTabTitle(proj), ...((proj && proj.titleIdeas && proj.titleIdeas.suggestions) || []).map((s) => s && s.khmerTitle)].filter(Boolean);
+
+      const refreshCoverRow = () => {
+        const proj = projects[activeProjectIndex];
+        const box = document.getElementById("render-cover-enabled");
+        const summary = document.getElementById("render-cover-summary");
+        if (!box || !summary || !window.coverMaker) return;
+        const cover = proj && proj.cover;
+        box.checked = !!(cover && cover.enabled);
+        const title = cover ? cover.title.replace(/\s*\n\s*/g, " ").trim() : "";
+        summary.textContent = title || (cover ? "No title yet: Edit cover to write one." : "A frame of the video with a Khmer title, saved as …_cover.jpg");
+        window.coverMaker.thumb(document.getElementById("render-cover-thumb"), cover || window.coverMaker.fresh(khmerTabTitle(proj)), coverSourceOf(proj)).catch(() => {});
+      };
+
+      const openCoverEditor = () => {
+        const proj = projects[activeProjectIndex];
+        if (!proj || !window.coverMaker) return showToast("Open a tab first.", "warning");
+        window.coverMaker.open({
+          cover: proj.cover || null,
+          title: khmerTabTitle(proj),
+          source: coverSourceOf(proj),
+          currentTime: () => mainVideo.currentTime || 0,
+          ideas: coverIdeasOf(proj),
+          // "Save JPG now": the export folder, named after the video this export will make.
+          saveTarget: () => ({
+            folder: (exportPath || "").trim(),
+            name: (renderFilenameInput && renderFilenameInput.value.trim()) || `${(proj.file?.name || "video").replace(/\.[^/.]+$/, "")}_Dubbed.mp4`,
+          }),
+          onChange: (cover) => { proj.cover = cover; },
+          onClose: () => refreshCoverRow(),
+        });
+      };
+      document.getElementById("render-cover-edit")?.addEventListener("click", openCoverEditor);
+      document.getElementById("render-cover-thumb-btn")?.addEventListener("click", openCoverEditor);
+      document.getElementById("render-cover-enabled")?.addEventListener("change", (e) => {
+        const proj = projects[activeProjectIndex];
+        if (!proj || !window.coverMaker) return;
+        proj.cover = { ...(proj.cover || window.coverMaker.fresh(khmerTabTitle(proj))), enabled: e.target.checked };
+        if (proj.cover.time === null) proj.cover.time = mainVideo.currentTime || 0;
+        refreshCoverRow();
+      });
+
+      // The JPEG of a tab's cover for its export (a promise), or null: no cover, cover off or an
+      // audio export. Drawn when the export starts, while the tab's video is still at hand.
+      const coverJpegFor = (proj, audioOnly) => {
+        if (audioOnly || !proj || !proj.cover || !proj.cover.enabled || !window.coverMaker) return null;
+        const jpeg = window.coverMaker.render(proj.cover, coverSourceOf(proj));
+        jpeg.catch(() => {}); // reported by saveCoverBeside
+        return jpeg;
+      };
+      // After an export: the cover beside the video. A cover that fails never fails the export.
+      const saveCoverBeside = async (jpegPromise, outputPath, label) => {
+        if (!jpegPromise || !outputPath) return;
+        try {
+          const where = await window.coverMaker.save(await jpegPromise, { outputPath });
+          showToast(`Cover saved: ${String(where).split(/[\\/]/).pop()}`, "success");
+        } catch (e) {
+          showToast(`${label ? `"${label}": ` : ""}the cover was not saved - ${e.message}`, "warning");
+        }
+      };
 
       // --- Custom Render Success Modal Logic ---
       const modalRenderSuccess = document.getElementById("modal-render-success");
@@ -25705,6 +25924,7 @@
 
         // Intro & Outro joins onto the picture: not for an Audio Only export.
         document.getElementById("render-branding-row")?.classList.toggle("hidden", isAudio);
+        document.getElementById("render-cover-row")?.classList.toggle("hidden", isAudio); // a cover goes with a video
 
         // Show/hide blur background row — only hide when Audio Only
         const blurRow = document.getElementById("render-bg-blur-row");
@@ -25809,6 +26029,7 @@
 
         const defaultExt = isSrtOnly ? ".mp3" : ".mp4";
         renderFilenameInput.value = `${baseName}_${langSuffix}_Dubbed${defaultExt}`;
+        refreshCoverRow();
 
         // Show audio format dropdown immediately if SRT Only
         if (isSrtOnly) {
@@ -26306,6 +26527,8 @@
             });
             (targetProject._pollers = targetProject._pollers || []).push(renderProgressInterval);
 
+            // The cover is drawn now, while this tab's video is in the player.
+            const coverJpeg = coverJpegFor(targetProject, configData.audioOnly);
             try {
               // A request lost to a network change waits for the server's render (sendRender).
               const data = await sendRender(formData, renderToken, targetProject.renderAbortController.signal, { waitIfBusy: false });
@@ -26315,6 +26538,7 @@
                 if (projects[activeProjectIndex] === targetProject) {
                   openRenderSuccessModal(activeRenderExportPath);
                 }
+                saveCoverBeside(coverJpeg, data.outputPath);
                 if (data.warning) showToast(data.warning, "warning"); // e.g. an intro/outro clip left out
               } else if (data.status === 409) {
                 showToast("Another project is already rendering. Use \"Add to Queue\" instead so this one starts automatically when it's done.", "error");
@@ -26772,6 +26996,7 @@
               progress: 0,
               projectLabel: proj.file.name,
               ...snapshot,
+              _cover: coverJpegFor(proj, _isAudioQueue), // saved beside the video once it is exported
             });
 
             closeRenderConfigModal();
@@ -26858,6 +27083,7 @@
                 progress: 0,
                 projectLabel: proj.file.name,
                 ...snapshot,
+                _cover: coverJpegFor(proj, _isAudioBatch), // saved beside the video once it is exported
               });
               addedCount++;
             });
@@ -27578,6 +27804,7 @@
             item.progress = 100;
             updateQueueCard();
             showToast(`Queue: "${item.config.outputFileName}" done! ✅`, "success");
+            saveCoverBeside(item._cover, item.outputPath, item.config.outputFileName);
             if (result.warning) showToast(`Queue: "${item.config.outputFileName}" - ${result.warning}`, "warning");
           } catch (err) {
             if (err.name === "AbortError") {
@@ -27767,7 +27994,18 @@
           renderQueueList();
           return items;
         };
-        window.seriesRenderApi = { queueAllTabs: queueAllTabsForSeries, renderItems: renderSeriesItems, stop: stopRenderQueue, stopItems: stopSeriesItems, refreshItems: refreshSeriesItems, restoreItems: restoreSeriesItems, stops: () => queueStops };
+        // Clear All Data / Clear all old work: the whole export list goes (not while it renders -
+        // the caller refuses then). The exported files stay on disk.
+        const clearRenderQueue = () => {
+          if (queueRunning) return false;
+          renderQueue = [];
+          queueWanted.clear();
+          renderQueueList();
+          updateQueueBadge();
+          hideQueueCard();
+          return true;
+        };
+        window.seriesRenderApi = { queueAllTabs: queueAllTabsForSeries, renderItems: renderSeriesItems, stop: stopRenderQueue, stopItems: stopSeriesItems, refreshItems: refreshSeriesItems, restoreItems: restoreSeriesItems, stops: () => queueStops, isRunning: () => queueRunning, clear: clearRenderQueue };
 
         // Initial render of empty queue UI
         renderQueueList();
