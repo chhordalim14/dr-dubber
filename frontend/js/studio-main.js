@@ -17189,6 +17189,75 @@
         window.introOutro?.open(v && v !== "none" ? v : undefined);
       });
 
+      // Cover (js/series-cover.js): the series' poster with a Khmer title, one per episodes folder.
+      // Saved beside the full video once it is joined; a series not joined into one video gets it
+      // in its export folder, named after the series.
+      const seriesCoverFolder = () => plan?.folder || scan?.folder || "";
+      const seriesCoverWhere = () => (mergeWanted() && mergeScope() === "series" ? "on the full video" : "in the export folder");
+      function showSeriesCover() {
+        const row = $("ds-cover-row");
+        if (!row || !window.seriesCover) return;
+        row.classList.toggle("hidden", !handsFree());
+        $("ds-cover-where").textContent = seriesCoverWhere();
+        const folder = seriesCoverFolder();
+        const st = window.seriesCover.state(folder);
+        const thumb = $("ds-cover-thumb");
+        const hasCover = !!st?.stashPath;
+        thumb.classList.toggle("hidden", !hasCover);
+        if (hasCover) thumb.src = window.seriesCover.media(st.stashPath, st.stashedAt || 1);
+        const title = (st?.title || "").replace(/\s+/g, " ").trim();
+        $("ds-cover-summary").textContent = !folder ? "Choose the episodes folder first."
+          : !hasCover ? (title ? `${title} · no picture yet` : "No cover yet: Edit to get a title and import the cover.")
+          : !st.enabled ? "Ready, but turned off."
+          : title || "Cover ready.";
+      }
+      window.addEventListener("load", () => window.seriesCover?.onChange(showSeriesCover));
+      $("ds-cover-edit")?.addEventListener("click", () => {
+        const folder = seriesCoverFolder();
+        if (!folder) return showToast("Choose the episodes folder first.", "warning");
+        window.seriesCover?.open({
+          folder,
+          seriesName: $("ds-name").value.trim() || plan?.seriesName || scan?.seriesName || "",
+          story: projects.map((p) => p.titleIdeas && p.titleIdeas.synopsis).find(Boolean) || "",
+          where: seriesCoverWhere(),
+        });
+      });
+      // Once the series is exported: its cover beside the full video, or in its export folder when
+      // it is not joined into one. A failure only warns.
+      async function saveSeriesCover() {
+        if (!plan || plan.coverSaved || !window.seriesCover || !handsFree()) return;
+        if (!plan.parts.every((p) => p.exported)) return;
+        const wantsFull = mergeWanted() && mergeScope() === "series";
+        if (wantsFull && !plan.fullMerged) return; // the full video isn't made yet: saved after it is
+        const first = plan.parts.flatMap((p) => p.outputs || []).find(Boolean);
+        const target = plan.fullMerged ? { outputPath: plan.fullMerged }
+          : first ? { folder: dirOf(first), name: `${plan.seriesName}_Dubbed_cover.jpg` } : null;
+        if (!target) return;
+        try {
+          const where = await window.seriesCover.saveFor(plan.folder, target);
+          if (!where) return;
+          plan.coverSaved = where;
+          savePlan();
+          showToast(`Cover saved: ${where.split(/[\\/]/).pop()}`, "success");
+        } catch (e) {
+          showToast(`The series cover was not saved - ${e.message}`, "warning");
+          return;
+        }
+        // And inside the full video as its thumbnail (no re-encoding: seconds, the disk's speed).
+        if (!plan.fullMerged || plan.coverEmbedded) return;
+        const video = plan.fullMerged.split(/[\\/]/).pop();
+        try {
+          setLabel("Putting the cover inside the full video…");
+          const ms = await window.seriesCover.embedFor(plan.folder, plan.fullMerged);
+          if (ms == null) return;
+          plan.coverEmbedded = true;
+          savePlan();
+          showToast(`The cover is inside ${video} as its thumbnail (${Math.max(1, Math.round(ms / 1000))} s)`, "success");
+        } catch (e) {
+          showToast(`The cover was not put inside ${video} - ${e.message}. The video and its _cover.jpg are fine.`, "warning");
+        }
+      }
+
       const savePrefs = () => {
         const prefs = { joinMinutes: joinMinutes(), splitMinutes: splitMinutes(), episodeTabs: $("ds-episodes").checked };
         OPTIONAL_STEPS.forEach((k) => { prefs[k] = $(`ds-step-${k}`).checked; });
@@ -17449,6 +17518,7 @@
             : mergeScope() === "series" ? "on the full video" : "on each part video";
         }
         showBrandingSummary();
+        showSeriesCover();
         showFolder(plan?.folder || scan?.folder || "");
         const show = !!(plan || scan);
         $("ds-intro").classList.toggle("is-hidden", show);
@@ -18660,6 +18730,7 @@
             checkStop();
             await deletePartExports();
             await deleteWorkingFiles();
+            await saveSeriesCover();
             const merged = plan.parts.filter((p) => p.merged).length;
             const joined = mergeScope() === "series"
               ? (plan.fullMerged ? `, joined into one video: ${plan.fullMerged.split(/[\\/]/).pop()}` : "")
@@ -18942,6 +19013,7 @@
         }
         await deletePartExports();
         await deleteWorkingFiles();
+        await saveSeriesCover();
       }
 
       // "One video for the whole series": every part's exported tabs in order, joined once after
@@ -25626,6 +25698,86 @@
       };
       if (btnClear) btnClear.addEventListener("click", () => clearAllWorkspace());
 
+      // --- Cover (js/cover-maker.js): a 9:16 picture with a Khmer title, saved beside the video ---
+      // Each tab keeps its own (proj.cover, made when the editor first opens or the box is ticked);
+      // an export of a tab whose cover is on saves "<video name>_cover.jpg" next to the video.
+      const KHMER_LETTER = /[ក-៿]/;
+      const khmerTabTitle = (proj) => (proj && KHMER_LETTER.test(proj.tabTitle || "") ? proj.tabTitle : "");
+      // The tab's video for the cover's frame: the player's for the open tab, else the tab's own.
+      const coverSourceOf = (proj) => {
+        if (!proj || proj.isAudioOnly) return null;
+        const isOpen = projects[activeProjectIndex] === proj;
+        const src = isOpen ? mainVideo.currentSrc || mainVideo.src : proj.previewBlobUrl || proj.blobUrl;
+        if (!src) return null;
+        return {
+          src,
+          flipH: isOpen ? isFlippedH : !!proj.isFlippedH,
+          flipV: isOpen ? isFlippedV : !!proj.isFlippedV,
+          time: isOpen ? mainVideo.currentTime || 0 : proj.currentTime || 0,
+        };
+      };
+      // Khmer titles to pick from: the tab's name and Title AI's ideas for it.
+      const coverIdeasOf = (proj) => [khmerTabTitle(proj), ...((proj && proj.titleIdeas && proj.titleIdeas.suggestions) || []).map((s) => s && s.khmerTitle)].filter(Boolean);
+
+      const refreshCoverRow = () => {
+        const proj = projects[activeProjectIndex];
+        const box = document.getElementById("render-cover-enabled");
+        const summary = document.getElementById("render-cover-summary");
+        if (!box || !summary || !window.coverMaker) return;
+        const cover = proj && proj.cover;
+        box.checked = !!(cover && cover.enabled);
+        const title = cover ? cover.title.replace(/\s*\n\s*/g, " ").trim() : "";
+        summary.textContent = title || (cover ? "No title yet: Edit cover to write one." : "A frame of the video with a Khmer title, saved as …_cover.jpg");
+        window.coverMaker.thumb(document.getElementById("render-cover-thumb"), cover || window.coverMaker.fresh(khmerTabTitle(proj)), coverSourceOf(proj)).catch(() => {});
+      };
+
+      const openCoverEditor = () => {
+        const proj = projects[activeProjectIndex];
+        if (!proj || !window.coverMaker) return showToast("Open a tab first.", "warning");
+        window.coverMaker.open({
+          cover: proj.cover || null,
+          title: khmerTabTitle(proj),
+          source: coverSourceOf(proj),
+          currentTime: () => mainVideo.currentTime || 0,
+          ideas: coverIdeasOf(proj),
+          // "Save JPG now": the export folder, named after the video this export will make.
+          saveTarget: () => ({
+            folder: (exportPath || "").trim(),
+            name: (renderFilenameInput && renderFilenameInput.value.trim()) || `${(proj.file?.name || "video").replace(/\.[^/.]+$/, "")}_Dubbed.mp4`,
+          }),
+          onChange: (cover) => { proj.cover = cover; },
+          onClose: () => refreshCoverRow(),
+        });
+      };
+      document.getElementById("render-cover-edit")?.addEventListener("click", openCoverEditor);
+      document.getElementById("render-cover-thumb-btn")?.addEventListener("click", openCoverEditor);
+      document.getElementById("render-cover-enabled")?.addEventListener("change", (e) => {
+        const proj = projects[activeProjectIndex];
+        if (!proj || !window.coverMaker) return;
+        proj.cover = { ...(proj.cover || window.coverMaker.fresh(khmerTabTitle(proj))), enabled: e.target.checked };
+        if (proj.cover.time === null) proj.cover.time = mainVideo.currentTime || 0;
+        refreshCoverRow();
+      });
+
+      // The JPEG of a tab's cover for its export (a promise), or null: no cover, cover off or an
+      // audio export. Drawn when the export starts, while the tab's video is still at hand.
+      const coverJpegFor = (proj, audioOnly) => {
+        if (audioOnly || !proj || !proj.cover || !proj.cover.enabled || !window.coverMaker) return null;
+        const jpeg = window.coverMaker.render(proj.cover, coverSourceOf(proj));
+        jpeg.catch(() => {}); // reported by saveCoverBeside
+        return jpeg;
+      };
+      // After an export: the cover beside the video. A cover that fails never fails the export.
+      const saveCoverBeside = async (jpegPromise, outputPath, label) => {
+        if (!jpegPromise || !outputPath) return;
+        try {
+          const where = await window.coverMaker.save(await jpegPromise, { outputPath });
+          showToast(`Cover saved: ${String(where).split(/[\\/]/).pop()}`, "success");
+        } catch (e) {
+          showToast(`${label ? `"${label}": ` : ""}the cover was not saved - ${e.message}`, "warning");
+        }
+      };
+
       // --- Custom Render Success Modal Logic ---
       const modalRenderSuccess = document.getElementById("modal-render-success");
       const renderSuccessPanel = document.getElementById("render-success-panel");
@@ -25772,6 +25924,7 @@
 
         // Intro & Outro joins onto the picture: not for an Audio Only export.
         document.getElementById("render-branding-row")?.classList.toggle("hidden", isAudio);
+        document.getElementById("render-cover-row")?.classList.toggle("hidden", isAudio); // a cover goes with a video
 
         // Show/hide blur background row — only hide when Audio Only
         const blurRow = document.getElementById("render-bg-blur-row");
@@ -25876,6 +26029,7 @@
 
         const defaultExt = isSrtOnly ? ".mp3" : ".mp4";
         renderFilenameInput.value = `${baseName}_${langSuffix}_Dubbed${defaultExt}`;
+        refreshCoverRow();
 
         // Show audio format dropdown immediately if SRT Only
         if (isSrtOnly) {
@@ -26373,6 +26527,8 @@
             });
             (targetProject._pollers = targetProject._pollers || []).push(renderProgressInterval);
 
+            // The cover is drawn now, while this tab's video is in the player.
+            const coverJpeg = coverJpegFor(targetProject, configData.audioOnly);
             try {
               // A request lost to a network change waits for the server's render (sendRender).
               const data = await sendRender(formData, renderToken, targetProject.renderAbortController.signal, { waitIfBusy: false });
@@ -26382,6 +26538,7 @@
                 if (projects[activeProjectIndex] === targetProject) {
                   openRenderSuccessModal(activeRenderExportPath);
                 }
+                saveCoverBeside(coverJpeg, data.outputPath);
                 if (data.warning) showToast(data.warning, "warning"); // e.g. an intro/outro clip left out
               } else if (data.status === 409) {
                 showToast("Another project is already rendering. Use \"Add to Queue\" instead so this one starts automatically when it's done.", "error");
@@ -26839,6 +26996,7 @@
               progress: 0,
               projectLabel: proj.file.name,
               ...snapshot,
+              _cover: coverJpegFor(proj, _isAudioQueue), // saved beside the video once it is exported
             });
 
             closeRenderConfigModal();
@@ -26925,6 +27083,7 @@
                 progress: 0,
                 projectLabel: proj.file.name,
                 ...snapshot,
+                _cover: coverJpegFor(proj, _isAudioBatch), // saved beside the video once it is exported
               });
               addedCount++;
             });
@@ -27645,6 +27804,7 @@
             item.progress = 100;
             updateQueueCard();
             showToast(`Queue: "${item.config.outputFileName}" done! ✅`, "success");
+            saveCoverBeside(item._cover, item.outputPath, item.config.outputFileName);
             if (result.warning) showToast(`Queue: "${item.config.outputFileName}" - ${result.warning}`, "warning");
           } catch (err) {
             if (err.name === "AbortError") {

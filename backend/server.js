@@ -1916,6 +1916,7 @@ app.use('/api', require('./routes/render')({
     maxRenders: () => pcProfile.limits().renders,
     memoryHold: () => memoryGuard.holdReason('render'),
     branding: require('./lib/branding').createBranding({ file: BRANDING_FILE, probe: probeMediaFile }),
+    embedCover: (video, cover) => require('./lib/embed-cover').embedCover({ ffmpeg: getFFmpegBinary(), video, cover, trackProcess }),
 }));
 // On-screen subtitle detection (the render blurs them while they show).
 const textDetect = require('./text_detect_service').createTextDetectService({

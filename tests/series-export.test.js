@@ -59,6 +59,8 @@ function makeSeries({ parts = 3, outcome = () => 'done', renderMs = 10, dubMs = 
     const mergeWanted = () => merge;
     const mergeScope = () => scope;
     const brandPreset = () => ''; // Intro & Outro: the preset Export Settings uses
+    // Cover (js/series-cover.js): saved once the series is exported (beside the full video).
+    const saveSeriesCover = async () => { env.log.push('save cover' + (plan.fullMerged ? ' beside ' + plan.fullMerged : '')); };
     // "Delete the joined and split working files" (off unless the test turns it on).
     const cleanWorkingWanted = () => !!env.clean;
     const keepFullOnlyWanted = () => !!env.keepFullOnly;
@@ -243,6 +245,8 @@ describe('Dub Whole Series hands-free export', () => {
     assert.deepEqual(env.saved.parts.map((p) => p.outputs.length), [3, 3, 3], "each part's videos kept in the plan (an app restart)");
     assert.ok(env.toasts.some((t) => /All 3 parts are dubbed and exported, joined into one video: Show_Dubbed_full\.mp4 ✓ in 1:00 of work$/.test(t.m)));
     // ^ how long the whole series took to make, in the last message
+    assert.ok(env.log.includes('save cover beside D:/out/Show_Dubbed_full.mp4'), 'the series cover goes beside the full video');
+    assert.ok(firstIndex(env.log, /^save cover/) > firstIndex(env.log, /^join /), 'once the full video is made');
   });
 
   test('whole series: a failed join warns, and Continue joins it again without rendering', async () => {
@@ -255,6 +259,7 @@ describe('Dub Whole Series hands-free export', () => {
     await api.retryMerges();
     assert.equal(plan.fullMerged, 'D:/out/Show_Dubbed_full.mp4');
     assert.equal(api.wholeToRetry(), false);
+    assert.ok(env.log.includes('save cover beside D:/out/Show_Dubbed_full.mp4'), 'Continue saves the cover once the full video is joined');
     assert.equal(env.log.filter((l) => /^render /.test(l)).length, 6, 'the tabs are not rendered again');
   });
 

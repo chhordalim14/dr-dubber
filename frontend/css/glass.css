@@ -482,6 +482,7 @@
     #modal-dub-series .ds-window,
     #modal-dai-transcribe .dai-window,
     #modal-intro-outro .io-window,
+    :is(#modal-cover, #modal-series-cover) .cv-window,
     #gemini-web-modal .gw-panel,
     #queue-drawer,
     #title-ai-drawer
@@ -498,6 +499,7 @@
     #modal-dub-series .ds-window,
     #modal-dai-transcribe .dai-window,
     #modal-intro-outro .io-window,
+    :is(#modal-cover, #modal-series-cover) .cv-window,
     #gemini-web-modal .gw-panel
   ) {
   border-radius: var(--g-radius);
@@ -522,6 +524,10 @@
 
 :root.glass-ui #modal-intro-outro {
   --io-line: var(--g-border);
+}
+
+:root.glass-ui :is(#modal-cover, #modal-series-cover) {
+  --cv-line: var(--g-border);
 }
 
 /* Fields in windows: a soft well, so they read as fields on the frosted panel. */

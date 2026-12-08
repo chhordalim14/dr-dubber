@@ -1221,6 +1221,7 @@
   <link rel="stylesheet" href="css/vox.css" />
   <link rel="stylesheet" href="css/fix-rushed.css" />
   <link rel="stylesheet" href="css/intro-outro.css" />
+  <link rel="stylesheet" href="css/cover.css" />
   <link rel="stylesheet" href="css/glass.css" />
   <script src="app.js"></script>
 
@@ -3599,6 +3600,19 @@
                 <button type="button" id="ds-branding-edit" class="ds-chip-btn ds-branding-edit"><i data-lucide="pencil"></i>Edit</button>
               </div>
               <div id="ds-branding-summary" class="ds-branding-sum"></div>
+            </div>
+            <!-- Cover: the series' poster with a Khmer title, saved beside the full video (js/series-cover.js) -->
+            <div id="ds-cover-row" class="ds-hf-sub ds-branding" title="A 9:16 cover made from the drama's poster with a Khmer title: AI suggests the title and redraws the poster's title in Khmer. Saved beside the full joined video as Name_Dubbed_full_cover.jpg.">
+              <div class="ds-branding-head">
+                <i data-lucide="image"></i>
+                <span>Cover</span>
+                <span id="ds-cover-where" class="ds-branding-where"></span>
+              </div>
+              <div class="ds-branding-line ds-cover-line">
+                <img id="ds-cover-thumb" class="ds-cover-thumb hidden" alt="">
+                <div id="ds-cover-summary" class="ds-branding-sum font-khmer flex-1 min-w-0"></div>
+                <button type="button" id="ds-cover-edit" class="ds-chip-btn ds-branding-edit"><i data-lucide="pencil"></i>Edit</button>
+              </div>
             </div>
             <div id="ds-clean-row" class="ds-hf-sub" title="Once every part is exported (and joined, if you asked for that), the joined parts in &quot;DR Dubber Joined&quot; and their split tabs in &quot;DR Dubber Split&quot; that this series made are deleted - they are copies of the episodes, often many GB. Your episodes and the dubbed videos are never touched.">
               <label class="ds-inline-switch">
@@ -6187,6 +6201,27 @@
           <p id="branding-preset-summary" class="text-[10px] text-[var(--text-muted)]"></p>
         </div>
 
+        <!-- ── COVER: a 9:16 picture with a Khmer title, saved beside the video (js/cover-maker.js) ── -->
+        <div id="render-cover-row" class="flex gap-3 p-3 rounded-xl bg-[var(--bg-base)] border border-[var(--border-light)]">
+          <button type="button" id="render-cover-thumb-btn" class="render-cover-thumb shrink-0" title="Edit the cover">
+            <canvas id="render-cover-thumb" width="90" height="160"></canvas>
+          </button>
+          <div class="flex flex-col gap-2 min-w-0 flex-1">
+            <label class="text-xs text-[var(--text-secondary)] font-medium flex items-center gap-2">
+              <i data-lucide="image" class="w-3.5 h-3.5 text-pink-400"></i>
+              Cover (9:16)
+            </label>
+            <p id="render-cover-summary" class="text-[10px] text-[var(--text-muted)] -mt-1 font-khmer break-words"></p>
+            <label class="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none">
+              <input type="checkbox" id="render-cover-enabled" class="w-3.5 h-3.5" style="accent-color: var(--accent-primary)">
+              <span>Save the cover with the video</span>
+            </label>
+            <button type="button" id="render-cover-edit"
+              class="self-start h-8 rounded-lg text-[11px] font-semibold border border-[var(--border-light)] text-[var(--text-secondary)] hover:border-pink-400/50 transition-all inline-flex items-center gap-1.5"
+              style="padding: 0 10px"><i data-lucide="pencil" class="w-3.5 h-3.5"></i>Edit cover</button>
+          </div>
+        </div>
+
         <!-- ── SUBTITLE VISUAL STYLE PRESETS ── -->
         <div class="flex flex-col gap-2 p-3 rounded-xl bg-[var(--bg-base)] border border-[var(--border-light)]">
           <label class="text-xs text-[var(--text-secondary)] font-medium flex items-center justify-between">
@@ -6740,6 +6775,8 @@
 <script src="js/transcribe-stepper.js"></script>
 <script src="js/studio-main.js"></script>
 <script src="js/intro-outro.js"></script>
+<script src="js/cover-maker.js"></script>
+<script src="js/series-cover.js"></script>
 <script src="js/vox-gallery.js"></script>
 <script src="js/voice-capture.js"></script>
 <script src="js/vox-speakers.js"></script>
