@@ -13,7 +13,7 @@
  * POST /api/embed-cover, no re-encoding).
  *
  * window.seriesCover: open({ folder, seriesName, story }), state(folder), setEnabled(folder, on),
- * saveFor(folder, target), embedFor(folder, video), onChange(fn).
+ * saveFor(folder, target), embedFor(folder, video), onChange(fn), isOpen().
  */
 (() => {
   "use strict";
@@ -460,10 +460,13 @@
 
   function close() {
     if (!cur) return;
+    const folder = cur.folder;
     save();
     cur = null;
     ui.modalSeriesCover.classList.add("hidden");
+    emit(folder); // once more, closed: what waits for the title to be final (isOpen) goes on
   }
 
-  window.seriesCover = { open, close, state, setEnabled, saveFor, embedFor, onChange: (fn) => listeners.add(fn), media };
+  // isOpen(): the window is open - its title may still be being typed.
+  window.seriesCover = { open, close, isOpen: () => !!cur, state, setEnabled, saveFor, embedFor, onChange: (fn) => listeners.add(fn), media };
 })();

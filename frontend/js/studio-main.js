@@ -6970,16 +6970,33 @@
     }
 
     // Bottom margin (% of the video height) that puts a one-line subtitle on the middle of the
-    // row the video's own subtitles sit on.
-    function marginForScreenRow(tb) {
+    // row the video's own subtitles sit on. With the tab (proj) the row is where its zoom, pan
+    // and vertical flip move it (scaled by videoScaleY, as the preview and the export do).
+    function marginForScreenRow(tb, proj = null) {
       const row = tb && tb.row;
       if (!row) return null;
       const textY = Number.isFinite(row.textY) ? row.textY : row.y + row.h * 0.19;
       const textH = Number.isFinite(row.textH) ? row.textH : row.h * 0.62;
       const w = tb.width || mainVideo.videoWidth || 1080, h = tb.height || mainVideo.videoHeight || 1920;
       const lineBox = (window.SubtitleLayout.scaledFontSize(globalSubtitleSize, w, h) * window.SubtitleLayout.CSS_FONT_RATIO * window.SubtitleLayout.CSS_LINE_HEIGHT / h) * 100;
-      const margin = 100 - (textY + textH / 2) - lineBox / 2;
+      let mid = textY + textH / 2;
+      if (proj) {
+        if (proj.isFlippedV) mid = 100 - mid;
+        const scaleY = parseFloat(proj.videoScaleY) || parseFloat(proj.videoScaleX) || parseFloat(proj.videoZoom) || 1;
+        mid = 50 + (mid - 50) * scaleY + (parseFloat(proj.videoPan?.y) || 0);
+      }
+      const margin = 100 - mid - lineBox / 2;
       return Math.round(Math.min(50, Math.max(0, margin)) * 2) / 2;
+    }
+    // A matched tab's subtitles drawn on the row of the video's own subtitles.
+    function placeOnScreenRow(proj) {
+      const margin = marginForScreenRow(proj.textBlur, proj);
+      if (margin === null) return;
+      proj.subtitleMarginV = margin;
+      if (proj === projects[activeProjectIndex]) {
+        globalSubtitleMarginV = margin;
+        syncSubtitleControlsUI();
+      }
     }
 
     // Retimes one tab's subtitles to its video's lines. Finds the lines first when the tab
@@ -7057,14 +7074,7 @@
       settleMatchedSubtitles(proj.subtitles, proj.duration > 0 ? proj.duration : Infinity); // shown while its voice speaks
 
       // Drawn where the old subtitles were.
-      const margin = marginForScreenRow(proj.textBlur);
-      if (margin !== null) {
-        proj.subtitleMarginV = margin;
-        if (isActive()) {
-          globalSubtitleMarginV = margin;
-          syncSubtitleControlsUI();
-        }
-      }
+      placeOnScreenRow(proj);
       proj.screenSync = { videoPath, matched, total: subs.length, parts };
       if (isActive()) {
         refreshActiveTabFromProject();
@@ -16999,6 +17009,15 @@
       };
       const colorPreset = () => (colorSel.value ? caLoadPresets().find((p) => p.name === colorSel.value) || null : null);
       fillColorOptions("");
+      // Zoom and Mirror: like the color filter, what every tab of each part opens with. ""
+      // (No change) leaves it as the tab opens (the auto-apply video preset's, if any).
+      const zoomSel = $("ds-zoom");
+      const mirrorSel = $("ds-mirror");
+      const seriesFraming = () => ({
+        mirror: mirrorSel?.value === "on" ? true : mirrorSel?.value === "off" ? false : null,
+        zoom: parseFloat(zoomSel?.value) || null,
+      });
+      const setSelect = (sel, v) => { if (sel && typeof v === "string" && [...sel.options].some((o) => o.value === v)) sel.value = v; };
 
       // Hands-free exports of this session: part (its plan object) -> { items, run, rendering, result }.
       // A part's queue items (and so its export) only live in this session's render queue.
@@ -17127,6 +17146,9 @@
         const prefs = JSON.parse(localStorage.getItem("aiDubberSeriesPrefs") || "null");
         if (prefs) {
           if (typeof prefs.colorFilter === "string") fillColorOptions(prefs.colorFilter);
+          setSelect(zoomSel, prefs.zoom);
+          setSelect(mirrorSel, prefs.mirror);
+          if (typeof prefs.titleName === "boolean" && $("ds-title-name")) $("ds-title-name").checked = prefs.titleName;
           if (prefs.joinMinutes) $("ds-join-minutes").value = prefs.joinMinutes;
           if (prefs.splitMinutes) $("ds-split-minutes").value = prefs.splitMinutes;
           OPTIONAL_STEPS.forEach((k) => { if (typeof prefs[k] === "boolean") $(`ds-step-${k}`).checked = prefs[k]; });
@@ -17258,6 +17280,98 @@
         }
       }
 
+      // "Name the folder and videos after the title": once the series is exported - and joined,
+      // when that was asked for - its export folder and videos take the cover's Khmer title:
+      // <Title>\<Title>.mp4 (the full video), <Title>_cover.jpg, <Title>_part01.mp4 (each joined
+      // part), <Title>_01.mp4... (each tab, in order). Not before: the folder is still written to,
+      // and a folder in use can't be renamed. Done again when the title changes later (plan.namedAs:
+      // the title the files have). A failure only warns - the videos are fine as they are.
+      const titleNameWanted = () => !!$("ds-title-name")?.checked;
+      const fileSafeName = (s) => Array.from(String(s || "").replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "")).slice(0, 100).join("").trim();
+      const seriesTitleName = () => (plan ? fileSafeName(window.seriesCover?.state(plan.folder)?.title) : "");
+      // Every part exported and joined as asked, nothing left writing into the folder.
+      const seriesExportFinished = () => !!(plan && handsFree() && plan.parts.length && plan.parts.every((p) => p.exported) && !wholeJoin &&
+        ![...seriesExports.values()].some((j) => j.rendering || j.merging) &&
+        (!mergeWanted() || (mergeScope() === "series" ? !!plan.fullMerged : plan.parts.every((p) => p.merged))));
+      // One folder however it is written: \ or /, a trailing one, the drive letter's case.
+      const samePath = (a, b) => String(a || "").replace(/[\\/]+/g, "/").replace(/\/+$/, "").toLowerCase() === String(b || "").replace(/[\\/]+/g, "/").replace(/\/+$/, "").toLowerCase();
+      // The renames for a title: [{ from, to }] (to without extension) for the files in `dir`.
+      function titleRenames(title, dir) {
+        const pad = (n, w = 2) => String(n).padStart(w, "0");
+        const inDir = (p) => !!p && samePath(dirOf(p), dir);
+        const list = [];
+        const add = (from, to) => { if (inDir(from) && !list.some((r) => r.from === from)) list.push({ from, to }); };
+        const episodesList = (video) => video.replace(/\.(?:mp4|m4a)$/i, "_episodes.txt"); // the joiner's list beside it
+        if (!plan.partsCleaned) {
+          const tabs = [...new Set(plan.parts.flatMap((p) => p.outputs || []).filter(Boolean))];
+          const w = Math.max(2, String(tabs.length).length);
+          tabs.forEach((p, k) => add(p, `${title}_${pad(k + 1, w)}`));
+        }
+        plan.parts.forEach((p, k) => {
+          if (!p.merged) return;
+          add(p.merged, `${title}_part${pad(k + 1)}`);
+          add(episodesList(p.merged), `${title}_part${pad(k + 1)}_episodes`);
+        });
+        if (plan.fullMerged) {
+          add(plan.fullMerged, title);
+          add(episodesList(plan.fullMerged), `${title}_episodes`);
+        }
+        if (typeof plan.coverSaved === "string") add(plan.coverSaved, `${title}_cover`);
+        return list;
+      }
+      let titleRenaming = null;
+      function renameToTitle() {
+        if (titleRenaming) return titleRenaming.then(() => renameToTitle()); // the title changed meanwhile
+        titleRenaming = (async () => {
+          const title = seriesTitleName();
+          if (!title || !titleNameWanted() || plan.namedAs === title || !seriesExportFinished()) return;
+          const ofPlan = plan;
+          // The folder the videos are in, as the disk spells it (the Save Path may be typed otherwise).
+          const written = plan.fullMerged || plan.parts.map((p) => p.merged).find(Boolean) || plan.parts.flatMap((p) => p.outputs || []).find(Boolean);
+          const dir = written ? dirOf(written) : seriesExportDir();
+          if (!dir) return;
+          const files = titleRenames(title, dir);
+          let r;
+          try {
+            r = await postJson(`${API}/episodes/rename-exports`, { dir, files, folderName: title });
+            if (!r?.success) throw new Error(r?.error || "no answer");
+          } catch (e) {
+            showToast(`The series was not named after its title - ${e.message}. The videos are fine as they are.`, "warning");
+            return;
+          }
+          if (plan !== ofPlan) return; // Start over meanwhile
+          // The plan follows the files (Continue, Open Folder, and a later title change use it).
+          const moved = new Map();
+          files.forEach((f, k) => { if (r.files[k]?.path) moved.set(f.from, r.files[k].path); }); // answered in the order sent
+          const at = (p) => (!p ? p : moved.get(p) || (!samePath(r.dir, dir) && samePath(dirOf(p), dir) ? pathJoin(r.dir, p.split(/[\\/]/).pop()) : p));
+          plan.parts.forEach((p) => {
+            if (p.outputs) p.outputs = p.outputs.map(at);
+            if (p.merged) p.merged = at(p.merged);
+          });
+          if (plan.fullMerged) plan.fullMerged = at(plan.fullMerged);
+          if (typeof plan.coverSaved === "string") plan.coverSaved = at(plan.coverSaved);
+          plan.exportDir = r.dir;
+          // A file that is gone (e.g. the part videos "Keep only the joined full video" removed) is no failure.
+          const failed = r.files.filter((f) => f.error && f.error !== "gone");
+          if (!failed.length && !r.folderError) plan.namedAs = title;
+          savePlan();
+          render();
+          if (failed.length || r.folderError) {
+            const why = r.folderError ? `the folder: ${r.folderError}` : `${failed.length} file(s): ${failed[0].error}`;
+            showToast(`Named after "${title}", except ${why}.`, "warning");
+          } else {
+            showToast(`The series is named after its title: ${r.dir.split(/[\\/]/).pop()}${plan.fullMerged ? ` \\ ${plan.fullMerged.split(/[\\/]/).pop()}` : ""}`, "success");
+          }
+        })().finally(() => { titleRenaming = null; });
+        return titleRenaming;
+      }
+      // The title picked or changed after the series was exported: named again once the cover
+      // window is closed (not while the title is being typed).
+      window.addEventListener("load", () => window.seriesCover?.onChange((folder) => {
+        if (plan && folder === plan.folder && !window.seriesCover.isOpen?.()) renameToTitle();
+      }));
+      $("ds-title-name")?.addEventListener("change", () => { savePrefs(); renameToTitle(); });
+
       const savePrefs = () => {
         const prefs = { joinMinutes: joinMinutes(), splitMinutes: splitMinutes(), episodeTabs: $("ds-episodes").checked };
         OPTIONAL_STEPS.forEach((k) => { prefs[k] = $(`ds-step-${k}`).checked; });
@@ -17267,6 +17381,9 @@
         prefs.cleanWorking = $("ds-clean").checked;
         if ($("ds-keep-full")) prefs.keepFullOnly = $("ds-keep-full").checked;
         prefs.colorFilter = colorSel.value;
+        if (zoomSel) prefs.zoom = zoomSel.value;
+        if (mirrorSel) prefs.mirror = mirrorSel.value;
+        if ($("ds-title-name")) prefs.titleName = $("ds-title-name").checked;
         prefs.brandPreset = brandPreset();
         try { localStorage.setItem("aiDubberSeriesPrefs", JSON.stringify(prefs)); } catch (e) { }
       };
@@ -17332,6 +17449,24 @@
         caUpdateActiveCards();
         showToast(`Color filter "${preset.name}" applied to the ${projects.length} tab${projects.length !== 1 ? "s" : ""} of this part.`, "success");
       });
+      // Zoom or Mirror changed while a part is open: its tabs change too, and matched subtitles
+      // move with the row of the video's own subtitles (tabs already exported keep theirs).
+      const onFramingChange = () => {
+        savePrefs();
+        const framing = seriesFraming();
+        if ((framing.mirror === null && !framing.zoom) || !piecesOpen()) return;
+        saveCurrentProjectState();
+        projects.forEach((p) => {
+          setTabFraming(p, framing);
+          if (p.screenSync) placeOnScreenRow(p);
+        });
+        showActiveTabFraming();
+        updateSubtitleDisplay();
+        saveTabsCheckpoint();
+        showToast(`Zoom and mirror applied to the ${projects.length} tab${projects.length !== 1 ? "s" : ""} of this part.`, "success");
+      };
+      zoomSel?.addEventListener("change", onFramingChange);
+      mirrorSel?.addEventListener("change", onFramingChange);
       // Read when each step starts, so a step can be switched off while the series runs.
       const wanted = (step) => !OPTIONAL_STEPS.includes(step) || $(`ds-step-${step}`).checked;
 
@@ -18131,7 +18266,7 @@
         }
         const preset = colorPreset();
         await loadVideoFiles(plan.pieces.map((p) => ({ name: p.split(/[\\/]/).pop(), path: p, url: `${API}/audio?path=${encodeURIComponent(p)}` })),
-          { videoColorAdj: preset?.adj });
+          { videoColorAdj: preset?.adj, framing: seriesFraming() });
         if (preset) {
           window.activeColorPresetName = preset.name;
           caUpdateActiveCards();
@@ -18731,6 +18866,7 @@
             await deletePartExports();
             await deleteWorkingFiles();
             await saveSeriesCover();
+            await renameToTitle();
             const merged = plan.parts.filter((p) => p.merged).length;
             const joined = mergeScope() === "series"
               ? (plan.fullMerged ? `, joined into one video: ${plan.fullMerged.split(/[\\/]/).pop()}` : "")
@@ -19014,6 +19150,7 @@
         await deletePartExports();
         await deleteWorkingFiles();
         await saveSeriesCover();
+        await renameToTitle();
       }
 
       // "One video for the whole series": every part's exported tabs in order, joined once after
@@ -19477,6 +19614,35 @@
 
     // opts (Dub Whole Series), over the auto-apply preset's: videoColorAdj, the new tabs' color
     // filter.
+    // Mirror and zoom of a tab (Dub Whole Series' Look). mirror: true flips it left-right, false
+    // not, null leaves it. zoom: enlarges the picture around its centre (1 = none), null leaves
+    // it. The zoom goes in videoScaleX/Y - what the preview and the export scale by - and in
+    // videoZoom, which mirrors the zoom slider (it shows the slider at the same value).
+    function setTabFraming(proj, { mirror = null, zoom = null } = {}) {
+      if (typeof mirror === "boolean") proj.isFlippedH = mirror;
+      if (zoom > 0) {
+        proj.videoZoom = zoom;
+        proj.videoScaleX = zoom;
+        proj.videoScaleY = zoom;
+      }
+    }
+    // The open tab shows its mirror and zoom again (after setTabFraming changed them).
+    function showActiveTabFraming() {
+      const p = projects[activeProjectIndex];
+      if (!p) return;
+      isFlippedH = !!p.isFlippedH;
+      videoZoom = p.videoZoom || p.videoScaleX || 1;
+      window.videoScaleX = p.videoScaleX || 1;
+      window.videoScaleY = p.videoScaleY || 1;
+      const btnH = document.getElementById("btn-flip-h");
+      if (btnH) btnH.classList.toggle("text-[var(--accent-primary)]", isFlippedH);
+      const zoomSlider = document.getElementById("crop-zoom-slider");
+      const zoomText = document.getElementById("crop-zoom-text");
+      if (zoomSlider) zoomSlider.value = window.videoScaleX;
+      if (zoomText) zoomText.textContent = Math.round(window.videoScaleX * 100) + "%";
+      updateVideoTransforms();
+    }
+
     async function loadVideoFiles(files, opts = {}) {
       const remaining = MAX_PROJECT_TABS - projects.length;
       if (remaining <= 0) {
@@ -19564,6 +19730,7 @@
           }
         }
         if (opts.videoColorAdj) proj.videoColorAdj = { ...colorDefaults, ...opts.videoColorAdj };
+        if (opts.framing) setTabFraming(proj, opts.framing);
 
         projects.push(proj);
       }

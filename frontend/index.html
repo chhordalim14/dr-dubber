@@ -3540,7 +3540,7 @@
             </label>
           </div>
 
-          <div class="ds-label" title="Voice style and colors for every tab">Look</div>
+          <div class="ds-label" title="Voice style, colors, zoom and mirror for every tab">Look</div>
           <div class="ds-grid1">
             <label class="ds-field" title="The Khmer register Transcribe uses. Same setting as the genre button and the DAI window.">
               <span>Drama Style</span>
@@ -3559,6 +3559,29 @@
             <label class="ds-field" title="The Color Studio filter every tab of each part opens with (and is exported with). Changing it while a part is open changes that part's tabs too.">
               <span>Color filter</span>
               <select id="ds-color"></select>
+            </label>
+          </div>
+          <div class="ds-grid2">
+            <label class="ds-field" title="Every tab of each part opens with (and is exported with) its picture enlarged this much around the centre - the edges are cut off. Changing it while a part is open changes that part's tabs too.">
+              <span>Zoom</span>
+              <select id="ds-zoom">
+                <option value="">No change</option>
+                <option value="1">100% (no zoom)</option>
+                <option value="1.05">105%</option>
+                <option value="1.1">110%</option>
+                <option value="1.15">115%</option>
+                <option value="1.2">120%</option>
+                <option value="1.25">125%</option>
+                <option value="1.3">130%</option>
+              </select>
+            </label>
+            <label class="ds-field" title="Every tab of each part opens with (and is exported with) its picture flipped left to right, like a mirror. The subtitles are not mirrored. Changing it while a part is open changes that part's tabs too.">
+              <span>Mirror</span>
+              <select id="ds-mirror">
+                <option value="">No change</option>
+                <option value="on">Mirrored</option>
+                <option value="off">Not mirrored</option>
+              </select>
             </label>
           </div>
 
@@ -3613,6 +3636,10 @@
                 <div id="ds-cover-summary" class="ds-branding-sum font-khmer flex-1 min-w-0"></div>
                 <button type="button" id="ds-cover-edit" class="ds-chip-btn ds-branding-edit"><i data-lucide="pencil"></i>Edit</button>
               </div>
+              <label class="ds-inline-switch ds-title-name" title="Once the series is exported (and joined, when you asked for that), its folder and videos take the cover's Khmer title: Title\Title.mp4 for the full video, Title_cover.jpg, Title_part01.mp4 for each joined part and Title_01.mp4, Title_02.mp4… for each episode. Changing the title later renames them again. A name already taken gets (2).">
+                <input id="ds-title-name" type="checkbox" class="ds-switch ds-switch--sm" checked>
+                <span>Name the folder and videos after the title</span>
+              </label>
             </div>
             <div id="ds-clean-row" class="ds-hf-sub" title="Once every part is exported (and joined, if you asked for that), the joined parts in &quot;DR Dubber Joined&quot; and their split tabs in &quot;DR Dubber Split&quot; that this series made are deleted - they are copies of the episodes, often many GB. Your episodes and the dubbed videos are never touched.">
               <label class="ds-inline-switch">

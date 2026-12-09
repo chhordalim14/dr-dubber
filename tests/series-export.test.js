@@ -61,6 +61,8 @@ function makeSeries({ parts = 3, outcome = () => 'done', renderMs = 10, dubMs = 
     const brandPreset = () => ''; // Intro & Outro: the preset Export Settings uses
     // Cover (js/series-cover.js): saved once the series is exported (beside the full video).
     const saveSeriesCover = async () => { env.log.push('save cover' + (plan.fullMerged ? ' beside ' + plan.fullMerged : '')); };
+    // "Name the folder and videos after the title" (tests/series-title-name.test.js): last.
+    const renameToTitle = async () => { env.log.push('name after title'); };
     // "Delete the joined and split working files" (off unless the test turns it on).
     const cleanWorkingWanted = () => !!env.clean;
     const keepFullOnlyWanted = () => !!env.keepFullOnly;
@@ -246,6 +248,7 @@ describe('Dub Whole Series hands-free export', () => {
     assert.ok(env.toasts.some((t) => /All 3 parts are dubbed and exported, joined into one video: Show_Dubbed_full\.mp4 ✓ in 1:00 of work$/.test(t.m)));
     // ^ how long the whole series took to make, in the last message
     assert.ok(env.log.includes('save cover beside D:/out/Show_Dubbed_full.mp4'), 'the series cover goes beside the full video');
+    assert.ok(env.log.indexOf('name after title') > env.log.indexOf('save cover beside D:/out/Show_Dubbed_full.mp4'), 'named after the title last, with the cover saved');
     assert.ok(firstIndex(env.log, /^save cover/) > firstIndex(env.log, /^join /), 'once the full video is made');
   });
 

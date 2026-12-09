@@ -1863,17 +1863,15 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         // intentionally unaffected by this, matching the editor's DOM layering)
         let currentVideoTag = scaledTag;
         {
-            const zoom = Math.max(0.05, parseFloat(videoZoom) || 1);
-            const stretchX = Math.max(0.05, parseFloat(videoScaleX) || 1);
-            const stretchY = Math.max(0.05, parseFloat(videoScaleY !== undefined ? videoScaleY : videoScaleX) || 1);
+            const scale = pictureScale({ videoZoom, videoScaleX, videoScaleY });
             const panXPct = (videoPan && videoPan.x !== undefined) ? (parseFloat(videoPan.x) || 0) : 0;
             const panYPct = (videoPan && videoPan.y !== undefined) ? (parseFloat(videoPan.y) || 0) : 0;
 
-            const hasPanZoom = Math.abs(zoom - 1) > 0.001 || Math.abs(stretchX - 1) > 0.001 || Math.abs(stretchY - 1) > 0.001 || Math.abs(panXPct) > 0.001 || Math.abs(panYPct) > 0.001;
+            const hasPanZoom = Math.abs(scale.x - 1) > 0.001 || Math.abs(scale.y - 1) > 0.001 || Math.abs(panXPct) > 0.001 || Math.abs(panYPct) > 0.001;
 
             if (hasPanZoom) {
-                const placedW = Math.max(2, Math.round(canvasW * zoom * stretchX / 2) * 2);
-                const placedH = Math.max(2, Math.round(canvasH * zoom * stretchY / 2) * 2);
+                const placedW = Math.max(2, Math.round(canvasW * scale.x / 2) * 2);
+                const placedH = Math.max(2, Math.round(canvasH * scale.y / 2) * 2);
 
                 const posX = Math.round((canvasW - placedW) / 2 + (canvasW * panXPct / 100));
                 const posY = Math.round((canvasH - placedH) / 2 + (canvasH * panYPct / 100));
@@ -2299,6 +2297,21 @@ function renderingOutputs() {
     return runningRenderJobs().map(j => j.outputFile).filter(Boolean);
 }
 
+// How much the picture is enlarged (x, y), as the editor shows it: by videoScaleX/Y, which the
+// zoom slider and the stretch handles set. The editor's videoZoom is only a copy of the slider,
+// so it counts only when no scale is sent. Multiplying the two exported a 120% zoom at 144%
+// (2026-12-09).
+function pictureScale({ videoZoom, videoScaleX, videoScaleY } = {}) {
+    const num = (v) => {
+        const n = parseFloat(v);
+        return Number.isFinite(n) && n > 0 ? n : null;
+    };
+    const sx = num(videoScaleX), sy = num(videoScaleY);
+    const zoom = num(videoZoom) || 1;
+    const x = sx ?? sy ?? zoom, y = sy ?? sx ?? zoom;
+    return { x: Math.max(0.05, x), y: Math.max(0.05, y) };
+}
+
 module.exports = {
     renderVideo,
     cancelRender,
@@ -2315,5 +2328,6 @@ module.exports = {
     _textMotionSegments: textMotionSegments,
     _buildFreeTextAssFile: buildFreeTextAssFile,
     _logoGeometry: logoGeometry,
+    _pictureScale: pictureScale, // tests/zoom-export.test.js
     _richTextToAss: richTextToAss
 };
