@@ -63,9 +63,15 @@ function makeSeries({ parts = 3, outcome = () => 'done', renderMs = 10, dubMs = 
     const saveSeriesCover = async () => { env.log.push('save cover' + (plan.fullMerged ? ' beside ' + plan.fullMerged : '')); };
     // "Name the folder and videos after the title" (tests/series-title-name.test.js): last.
     const renameToTitle = async () => { env.log.push('name after title'); };
+    // The logo-only full video over 4 GB split into pieces (tests/split-under-size.test.js): after the naming.
+    const splitLogoCopy = async () => { env.log.push('split logo'); };
+    const logoFullName = () => plan.fullMergedLogo.split('/').pop();
     // "Delete the joined and split working files" (off unless the test turns it on).
     const cleanWorkingWanted = () => !!env.clean;
     const keepFullOnlyWanted = () => !!env.keepFullOnly;
+    // "Also make a logo-only full video" (off unless the test turns it on); a logo-only copy's queue item.
+    const logoCopyWanted = () => !!env.logoCopy && merge && scope === 'series';
+    const isLogoCopy = (it) => !!it?.config?.lineup?.logoOnly;
     const postJson = async (url, body) => {
       if (/delete-working/.test(url)) {
         env.deleted = (env.deleted || []).concat(body.paths);
@@ -78,7 +84,7 @@ function makeSeries({ parts = 3, outcome = () => 'done', renderMs = 10, dubMs = 
         return { success: true, deleted: body.paths.length, freed: body.paths.length * 5e8, refused: 0 };
       }
       env.joins.push(body);
-      env.log.push('join part' + body.partNumbers[0]);
+      env.log.push('join part' + body.partNumbers[0] + (body.fileName ? ' ' + body.fileName : ''));
       return { success: true, jobId: String(env.joins.length - 1) };
     };
     const getJson = async (url) => {
@@ -158,8 +164,12 @@ function makeSeries({ parts = 3, outcome = () => 'done', renderMs = 10, dubMs = 
     };
     ${renderBlock}
     const window = { seriesRenderApi: {
-      queueAllTabs: (tag) => {
-        const items = projects.map((p) => ({ status: 'pending', tab: p.name, tag, projectLabel: p.name, config: { outputFileName: p.name + '.mp4' } }));
+      queueAllTabs: (tag, pieces, dir, logoCopies) => {
+        // logoCopies: each tab's logo-only copy right after it (as the real queueAllTabsForSeries).
+        const items = projects.flatMap((p) => [
+          { status: 'pending', tab: p.name, tag, projectLabel: p.name, config: { outputFileName: p.name + '.mp4' } },
+          ...(logoCopies ? [{ status: 'pending', tab: p.name + '_logo', tag, projectLabel: p.name, config: { outputFileName: p.name + '_logo.mp4', lineup: { logoOnly: true } } }] : []),
+        ]);
         env.log.push('queue ' + tag);
         renderQueue.push(...items);
         return items;
@@ -304,6 +314,105 @@ describe('Dub Whole Series hands-free export', () => {
     assert.equal(env.partExportsDeleted[0].paths.length, 6);
     assert.ok(lastIndex(env.log, /^join /) < firstIndex(env.log, /^delete part exports$/));
     assert.ok(env.toasts.some((t) => /Kept Show_Dubbed_full\.mp4 and removed 6 part video\(s\)/.test(t.m)));
+  });
+
+  test('"Also make a logo-only full video": each tab twice, two full videos, the copies with only the logo', async () => {
+    const { env, plan, api } = makeSeries({ parts: 2, merge: true, scope: 'series' });
+    env.logoCopy = true;
+    env.keepFullOnly = true;
+    await api.exportAndContinue();
+    const renders = env.log.filter((l) => /^render /.test(l));
+    assert.equal(renders.length, 12, '6 tabs, each with its logo-only copy');
+    // The copies: the preset's logo only. The exports: placed in the joined video without the copies.
+    const copies = env.renderQueue.filter((i) => i.config.lineup?.logoOnly);
+    assert.equal(copies.length, 6);
+    assert.ok(copies.every((i) => i.config.lineup.logoOnly === true && !('before' in i.config.lineup) && !('joined' in i.config.lineup)));
+    const main = env.renderQueue.filter((i) => !i.config.lineup?.logoOnly);
+    assert.deepEqual(main.map((i) => [i.config.lineup.before, i.config.lineup.after]), [[true, false], [false, false], [false, false], [false, false], [false, false], [false, true]], 'before clips on the first tab, after clips on the last');
+    assert.deepEqual(main[2].config.lineup.prev, [], 'a fake tab has no video path; no copy is counted as an earlier tab');
+    // Two joins after the last part: the exports, then the copies, each in tab order.
+    const full = env.joins.filter((j) => /_Dubbed_full/.test(j.fileName || ''));
+    assert.deepEqual(full.map((j) => j.fileName), ['Show_Dubbed_full', 'Show_Dubbed_full_logo']);
+    assert.deepEqual(full[0].parts[0], [1, 2].flatMap((k) => [1, 2, 3].map((t) => `D:/out/part${k}_tab${t}.mp4`)));
+    assert.deepEqual(full[1].parts[0], [1, 2].flatMap((k) => [1, 2, 3].map((t) => `D:/out/part${k}_tab${t}_logo.mp4`)));
+    assert.equal(plan.fullMerged, 'D:/out/Show_Dubbed_full.mp4');
+    assert.equal(plan.fullMergedLogo, 'D:/out/Show_Dubbed_full_logo.mp4');
+    assert.deepEqual(plan.parts.map((p) => p.outputs.length), [3, 3], 'the copies are not part of the exports');
+    // "Keep only the joined full video": the exports go beside the full one as soon as it is
+    // joined - before the logo-only join, which needs their space (2026-12-10: it ran out of disk
+    // with them still there) - and the copies beside the logo-only video after it.
+    assert.deepEqual(env.partExportsDeleted.map((d) => [d.keepFile, d.paths.length]), [['D:/out/Show_Dubbed_full.mp4', 6], ['D:/out/Show_Dubbed_full_logo.mp4', 6]]);
+    assert.ok(env.partExportsDeleted[0].paths.every((p) => !p.endsWith('_logo.mp4')));
+    assert.ok(env.partExportsDeleted[1].paths.every((p) => p.endsWith('_logo.mp4')));
+    const logoJoin = env.log.findIndex((l) => /^join .*_logo/.test(l));
+    assert.ok(logoJoin > 0 && firstIndex(env.log, /^delete part exports$/) < logoJoin, `the exports deleted before the logo-only join: ${env.log.join(' | ')}`);
+    assert.ok(lastIndex(env.log, /^join /) < firstIndex(env.log, /^save cover/), 'the cover after both joins');
+    assert.ok(firstIndex(env.log, /^name after title$/) < firstIndex(env.log, /^split logo$/), 'split under 4 GB last, once the files have their names');
+    assert.ok(env.toasts.some((t) => /Show_Dubbed_full\.mp4 \(and Show_Dubbed_full_logo\.mp4, logo only\)/.test(t.m)));
+    assert.equal(api.wholeToRetry(), false);
+  });
+
+  test('logo-only full video: its join failing warns, and Continue joins only it again', async () => {
+    const { env, plan, api } = makeSeries({ parts: 2, merge: true, scope: 'series' });
+    env.logoCopy = true;
+    // The full video joins; the copy's join hits a full disk.
+    Object.defineProperty(env, 'joinError', { configurable: true, get: () => (env.joins.at(-1)?.fileName === 'Show_Dubbed_full_logo' ? 'disk full' : null) });
+    await api.exportAndContinue();
+    assert.equal(plan.fullMerged, 'D:/out/Show_Dubbed_full.mp4');
+    assert.equal(plan.fullMergedLogo, undefined);
+    assert.ok(env.toasts.some((t) => t.type === 'warning' && /logo-only full video could not be joined \(disk full\)/.test(t.m)));
+    assert.equal(api.wholeToRetry(), true);
+    delete env.joinError;
+    const joinsBefore = env.joins.length;
+    await api.retryMerges();
+    assert.deepEqual(env.joins.slice(joinsBefore).map((j) => j.fileName), ['Show_Dubbed_full_logo'], 'the full video is not joined again');
+    assert.equal(plan.fullMergedLogo, 'D:/out/Show_Dubbed_full_logo.mp4');
+    assert.equal(env.log.filter((l) => /^render /.test(l)).length, 12, 'nothing rendered again');
+  });
+
+  test('the real queueAllTabsForSeries: a logo-only copy after each video tab, none for an audio tab, never twice', () => {
+    const block = cut('        const SERIES_AUDIO_FILE_RE', '        // Renders a hands-free part\'s queue items');
+    assert.ok(block, 'markers moved - update this test');
+    const projects = [{ file: { name: 'ep1.mp4' }, videoFilePath: 'D:/ep1.mp4' }, { file: { name: 'ep2.mp3' }, videoFilePath: 'D:/ep2.mp3' }];
+    const renderQueue = [];
+    const q = new Function('projects', 'renderQueue', `
+      const saveCurrentProjectState = () => { }; const updateQueueBadge = () => { }; const renderQueueList = () => { };
+      const targetLanguage = 'Khmer';
+      const buildConfigSnapshot = (proj, fileName) => ({ config: { outputFileName: fileName, videoFilePath: proj.videoFilePath } });
+      ${block} return queueAllTabsForSeries;`)(projects, renderQueue);
+    const items = q('tag1', null, 'D:/out', true);
+    assert.deepEqual(items.map((i) => [i.config.outputFileName, !!i.config.lineup?.logoOnly, i.config.exportPath]), [
+      ['ep1_Khmer_Dubbed.mp4', false, 'D:/out'],
+      ['ep1_Khmer_Dubbed_logo.mp4', true, 'D:/out'],
+      ['ep2_Khmer_Dubbed.mp3', false, 'D:/out'],
+    ]);
+    assert.deepEqual(q('tag1', null, 'D:/out', true), items, 'asked again (a retry): the same items');
+    assert.equal(renderQueue.length, 3);
+    assert.equal(q('tag2', null, null, false).length, 2, 'without copies: one item per tab');
+  });
+
+  test('sponsors: the whole series\' length goes with every export of a whole-series video, not a per-part one', async () => {
+    const plan = () => ({ outDir: 'D:\\out', seriesName: 'Show', lastDone: { index: 0 },
+      parts: [{ status: 'done', duration: 3600 }, { status: 'joined', duration: 3000 }] });
+    const whole = makeSeries({ merge: true, scope: 'series', plan: plan() });
+    whole.env.logoCopy = true;
+    await whole.api.exportAndContinue();
+    const main = whole.env.renderQueue.filter((i) => !i.config.lineup?.logoOnly);
+    assert.ok(main.length === 6 && main.every((i) => i.config.lineup.sponsorTotal === 6600), 'every tab: the full video is 1 h 50');
+    assert.ok(whole.env.renderQueue.filter((i) => i.config.lineup?.logoOnly).every((i) => !('sponsorTotal' in i.config.lineup)), 'the logo-only copies: none');
+    const perPart = makeSeries({ merge: true, scope: 'part', plan: plan() });
+    await perPart.api.exportAndContinue();
+    assert.ok(perPart.env.renderQueue.every((i) => !('sponsorTotal' in i.config.lineup)), 'one video per part: no sponsors');
+  });
+
+  test('logo-only copy off (the default): one export per tab, one full video', async () => {
+    const { env, plan, api } = makeSeries({ parts: 2, merge: true, scope: 'series' });
+    await api.exportAndContinue();
+    assert.equal(env.log.filter((l) => /^render /.test(l)).length, 6);
+    assert.equal(env.renderQueue.filter((i) => i.config.lineup?.logoOnly).length, 0);
+    assert.deepEqual(env.joins.filter((j) => j.fileName).map((j) => j.fileName), ['Show_Dubbed_full']);
+    assert.equal(plan.fullMergedLogo, undefined);
+    assert.equal(api.wholeToRetry(), false);
   });
 
   test('a join that failed after the last part: Continue joins it again (nothing else is left to do)', async () => {

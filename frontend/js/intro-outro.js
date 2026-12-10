@@ -1,6 +1,7 @@
 /* Intro & Outro page: a library of clips and named presets that place them before the video, at
  * times inside it (the dub pauses for the clip, then goes on) and after it. A preset can also put
- * a logo (an image) in a corner of the dubbed video, all through it. Every video export
+ * a logo (an image) in a corner of the dubbed video, all through it, and a sponsor banner (a
+ * video, its green removed) looping over the whole dubbed video where it is dragged. Every video export
  * gets the preset marked "Used for exports"; Dub Whole Series can pick another one.
  * Kept by the server (backend/lib/branding.js, /api/branding); every change saves at once.
  *
@@ -24,6 +25,21 @@
   const LOGO_DEFAULTS = { corner: "tr", size: 12, opacity: 85, margin: 10 };
   // A logo saved before margins were set has none: the server's default.
   const marginOf = (l) => (l && Number.isFinite(l.margin) ? l.margin : LOGO_DEFAULTS.margin);
+  // Sponsor banner: where a new one goes (low in the middle, 90 % wide) and its key (the green
+  // removed), as the server keeps them (backend/lib/sponsor-banner.js).
+  const BANNER_DEFAULTS = { x: 0.05, y: 0.62, w: 0.9, opacity: 100 };
+  const KEY_DEFAULTS = { on: true, color: "00ff00", tolerance: 80 };
+  // Its loop in the export: the first 2 minutes at most (MAX_BANNER_SECONDS).
+  const BANNER_MAX_SECONDS = 120;
+  // Sponsor clips: spread over a Dub Whole Series full video by its length, as the server does
+  // (backend/lib/branding.js sponsorTimes): under 2 h 3 places, 2-3 h 4, over 3 h 5; the movie
+  // divided evenly, the last place after it. Sponsor k takes place k.
+  const MAX_SPONSORS = 5;
+  const sponsorTimes = (total) => {
+    if (!(total > 0)) return [];
+    const n = total < 7200 ? 3 : total <= 10800 ? 4 : 5;
+    return Array.from({ length: n }, (_, k) => (k < n - 1 ? { at: (total / n) * (k + 1), end: false } : { at: total, end: true }));
+  };
   // The drawing's shape: the export's (its aspect ratio, else the open video's, else the saved
   // default), or one of these picked to check another shape while the window is open.
   const SHAPES = [["9:16", 9, 16], ["16:9", 16, 9], ["1:1", 1, 1]];
@@ -70,10 +86,11 @@
     if (!preset) return "";
     const n = (pl) => preset.items.filter((it) => it.place === pl).length;
     const parts = [n("before") && `${n("before")} before`, n("at") && `${n("at")} inside`, n("after") && `${n("after")} after`].filter(Boolean);
-    const logo = preset.logo ? "logo" : "";
-    if (!parts.length) return logo ? "Logo only" : "No clips";
+    const ns = (preset.sponsors || []).length;
+    const extras = [preset.logo && "logo", preset.banner && "sponsor banner", ns && `${ns} sponsor${ns > 1 ? "s" : ""}`].filter(Boolean);
+    if (!parts.length) return extras.length ? `${extras.join(" + ")} only`.replace(/^./, (c) => c.toUpperCase()) : "No clips";
     const adds = preset.items.reduce((s, it) => s + (clipOf(it.clipId)?.duration || 0), 0);
-    return `${parts.join(" · ")} · adds ${fmt(adds)}${logo ? " · logo" : ""}`;
+    return `${parts.join(" · ")} · adds ${fmt(adds)}${extras.map((x) => ` · ${x}`).join("")}`;
   };
 
   const emit = () => listeners.forEach((fn) => { try { fn(data); } catch (_) { } });
@@ -99,6 +116,12 @@
   }
 
   const logoBody = (l) => (l ? { path: l.path, corner: l.corner, size: l.size, opacity: l.opacity, margin: marginOf(l) } : null);
+  const keyOf = (b) => ({
+    on: b?.key?.on !== false,
+    color: /^[0-9a-f]{6}$/i.test(b?.key?.color || "") ? b.key.color.toLowerCase() : KEY_DEFAULTS.color,
+    tolerance: Number.isFinite(b?.key?.tolerance) ? b.key.tolerance : KEY_DEFAULTS.tolerance,
+  });
+  const bannerBody = (b) => (b ? { path: b.path, x: b.x, y: b.y, w: b.w, opacity: b.opacity, key: keyOf(b) } : null);
 
   // ── Saving the preset being edited (each change, a moment after the last one) ──
   let saveTimer = null, saving = Promise.resolve();
@@ -109,7 +132,12 @@
     el.textContent = text;
     el.dataset.kind = kind;
   };
-  function saveSoon() {
+  // The preset a change waits to be saved for: the one in the window, or (the banner dragged on
+  // the main preview) the one used for exports.
+  let saveId = null;
+  function saveSoon(id = selected) {
+    if (saveId && saveId !== id) saveNow(); // another preset's change goes first
+    saveId = id;
     edits++;
     savedNote("Saving…");
     clearTimeout(saveTimer);
@@ -118,13 +146,14 @@
   }
   function saveNow() {
     clearTimeout(saveTimer);
-    const p = current();
+    const p = presetOf(saveId) || current();
+    saveId = null;
     if (!p) return saving;
     saving = saving.then(async () => {
       const mine = presetOf(p.id);
       if (!mine) return;
       const sent = edits;
-      const body = { id: mine.id, name: mine.name, items: mine.items.map(({ id, clipId, place, at }) => ({ id, clipId, place, at })), logo: logoBody(mine.logo) };
+      const body = { id: mine.id, name: mine.name, items: mine.items.map(({ id, clipId, place, at }) => ({ id, clipId, place, at })), logo: logoBody(mine.logo), banner: bannerBody(mine.banner), sponsors: [...(mine.sponsors || [])] };
       try {
         const j = await call(`${API}/presets`, body);
         const newer = edits !== sent ? presetOf(mine.id) : null;
@@ -262,7 +291,7 @@
     await saveNow();
     const name = from ? `${from.name} copy` : `Preset ${data.presets.length + 1}`;
     try {
-      const j = take(await call(`${API}/presets`, { name, items: from ? from.items.map(({ clipId, place, at }) => ({ clipId, place, at })) : [], ...(from?.logo ? { logo: logoBody(from.logo) } : {}) }));
+      const j = take(await call(`${API}/presets`, { name, items: from ? from.items.map(({ clipId, place, at }) => ({ clipId, place, at })) : [], ...(from?.logo ? { logo: logoBody(from.logo) } : {}), ...(from?.banner ? { banner: bannerBody(from.banner) } : {}), ...(from?.sponsors?.length ? { sponsors: [...from.sponsors] } : {}) }));
       selected = j.id;
     } catch (e) {
       toast(`Intro & Outro: ${e.message}`, "error");
@@ -518,6 +547,294 @@
     renderPresets();
   }
 
+  // ── Sponsor banner: a video looping over the whole dubbed video, where it is dragged ──
+  // The page shows a copy with its green removed, made by the server with the export's own
+  // filters (/branding/banner-preview, a WebM with transparency); while a new one is made (the
+  // key changed) the last one stays up. Made with the key off too (ProRes and other banners the
+  // page's player can't play; a transparent MOV keeps its transparency in it).
+  const bannerPreviews = new Map(); // "path|on|color|tolerance" -> { url } | { pending } | { error }
+  const lastPreview = new Map(); // path -> the keyed preview shown last
+  const previewKey = (b) => { const k = keyOf(b); return `${b.path}|${k.on ? 1 : 0}|${k.color}|${k.tolerance}`; };
+  function bannerSrc(b) {
+    const key = keyOf(b);
+    const id = previewKey(b);
+    const e = bannerPreviews.get(id);
+    if (e && e.url) return e.url;
+    if (e && e.error) return mediaUrl(b.path);
+    if (!e) {
+      bannerPreviews.set(id, { pending: true });
+      call(`${API}/banner-preview`, { path: b.path, key })
+        .then((j) => {
+          const url = j.file ? mediaUrl(j.file) : mediaUrl(b.path);
+          bannerPreviews.set(id, { url });
+          lastPreview.set(b.path, url);
+        })
+        .catch((err) => {
+          bannerPreviews.set(id, { error: err.message });
+          toast(`Sponsor banner preview: ${err.message}${key.on ? " The export still removes the green." : ""}`, "warning");
+        })
+        .finally(refreshBanners);
+    }
+    return lastPreview.get(b.path) || null;
+  }
+  const bannerBusy = (b) => !!bannerPreviews.get(previewKey(b))?.pending;
+  // A <video> pointed at src (only when it changed, so it doesn't start over).
+  function setVideoSrc(v, src) {
+    if (!v || (v.dataset.src || "") === (src || "")) return;
+    v.dataset.src = src || "";
+    if (src) v.src = src;
+    else { v.removeAttribute("src"); v.load(); }
+  }
+  const pct = (v) => `${Math.round(v * 1000) / 10}%`;
+  // A banner's box at its place: x, y its top-left corner and w its width, as shares of the frame.
+  function placeBox(box, b) {
+    if (!box || !b) return;
+    box.style.left = pct(b.x);
+    box.style.top = pct(b.y);
+    box.style.width = pct(b.w);
+    box.style.opacity = String(b.opacity / 100);
+  }
+  // Both drawings of the banner (this window's and the main preview's) after a change.
+  function refreshBanners() {
+    const p = current();
+    const card = $("io-banner");
+    if (p && p.banner && card && !modal.classList.contains("hidden")) {
+      const box = card.querySelector(".io-banner-box");
+      placeBox(box, p.banner);
+      const src = p.banner.exists === false ? null : bannerSrc(p.banner);
+      setVideoSrc(box?.querySelector("video"), src);
+      card.querySelector(".io-banner-busy")?.classList.toggle("hidden", !bannerBusy(p.banner));
+      card.querySelectorAll("[data-bval]").forEach((el) => {
+        const k = el.dataset.bval;
+        el.textContent = k === "w" ? `${Math.round(p.banner.w * 100)}%` : k === "tolerance" ? String(keyOf(p.banner).tolerance) : `${p.banner[k]}%`;
+      });
+      const size = card.querySelector("[data-banner-size]");
+      if (size && document.activeElement !== size) size.value = String(Math.round(p.banner.w * 100));
+    }
+    renderPreviewBanner();
+  }
+
+  function renderBanner(p) {
+    const box = $("io-banner");
+    if (!box) return;
+    const b = p.banner;
+    const head = `
+      <div class="io-lane-head">
+        <span class="io-lane-icon"><i data-lucide="megaphone"></i></span>
+        <div class="min-w-0 flex-1"><div class="io-lane-title">Sponsor banner on the video</div><div class="io-lane-desc">A video that plays on a loop over the whole dubbed video. Drag it where you want it and pull its corner to resize it, here or on the main video.</div></div>
+        ${b ? '<button type="button" class="io-mini io-danger" data-banner-remove title="Take the banner off this preset"><i data-lucide="x"></i></button>' : ""}
+      </div>`;
+    if (!b) {
+      box.innerHTML = `${head}
+      <div class="io-logo-empty">
+        <button type="button" class="io-btn io-btn--sm io-btn--primary" data-banner-pick><i data-lucide="film"></i>Choose banner video</button>
+        <span class="io-muted">An MP4 or MOV on a green background (the green is taken out), or a transparent MOV (ProRes 4444). Up to 2 minutes; it loops.</span>
+      </div>`;
+      return;
+    }
+    const missing = b.exists === false;
+    const key = keyOf(b);
+    const own = exportShape();
+    const [w, h] = shapePick || own || [9, 16];
+    const on = nearestShape([w, h])[0];
+    const ownName = own ? nearestShape(own)[0] : null;
+    const src = missing ? null : bannerSrc(b);
+    box.innerHTML = `${head}
+      <div class="io-logo-body">
+        <div class="io-logo-stage">
+          <div class="io-logo-frame io-banner-frame" style="aspect-ratio:${w} / ${h};width:min(100%, ${Math.round((280 * w) / h)}px)">
+            <span class="io-logo-sub" aria-hidden="true"></span>
+            ${missing ? '<span class="io-banner-missing"><i data-lucide="file-x"></i>Video not found</span>' : `
+            <div class="io-banner-box" title="Drag to move · pull the corner to resize" style="left:${pct(b.x)};top:${pct(b.y)};width:${pct(b.w)};opacity:${b.opacity / 100}">
+              <video muted loop autoplay playsinline${src ? ` src="${esc(src)}" data-src="${esc(src)}"` : ""}></video>
+              <span class="io-banner-handle" data-corner="bl" aria-hidden="true"></span><span class="io-banner-handle" data-corner="br" aria-hidden="true"></span>
+            </div>`}
+            <span class="io-banner-busy${bannerBusy(b) ? "" : " hidden"}"><i data-lucide="loader-circle"></i>${key.on ? "Taking out the green…" : "Preparing the preview…"}</span>
+          </div>
+          <div class="io-shapes" role="group" aria-label="Preview shape">
+            ${SHAPES.map(([name, sw, sh]) => `<button type="button" class="io-shape${name === on ? " is-on" : ""}" data-shape="${sw}x${sh}" aria-pressed="${name === on}"${name === ownName ? ' title="Your video\'s shape"' : ""}>${name}${name === ownName ? '<i data-lucide="film"></i>' : ""}</button>`).join("")}
+          </div>
+        </div>
+        <div class="io-logo-controls">
+          <div class="io-logo-file${missing ? " is-missing" : ""}" title="${esc(b.path)}">
+            <i data-lucide="${missing ? "file-x" : "film"}"></i><span>${esc(missing ? `${b.name || "Banner"} - not found` : b.name || "Banner")}</span>
+            <button type="button" class="io-btn io-btn--sm" data-banner-pick>Change</button>
+          </div>
+          <div class="io-logo-row">
+            <span class="io-logo-label">Green</span>
+            <label class="io-check"><input type="checkbox" data-banner-key${key.on ? " checked" : ""}> Take out</label>
+            <input type="color" class="io-color" data-banner-color value="#${esc(key.color)}" title="The colour taken out"${key.on ? "" : " disabled"}>
+            <button type="button" class="io-btn io-btn--sm" data-banner-auto title="Find the background colour again from the video"${key.on ? "" : " disabled"}>Auto</button>
+          </div>
+          <label class="io-logo-row" title="More takes out more of the colours near it; less keeps more of the banner">
+            <span class="io-logo-label">Strength</span>
+            <input type="range" class="io-range" data-banner-tolerance min="0" max="255" step="5" value="${key.tolerance}"${key.on ? "" : " disabled"}>
+            <span class="io-logo-val" data-bval="tolerance">${key.tolerance}</span>
+          </label>
+          <label class="io-logo-row">
+            <span class="io-logo-label">Size</span>
+            <input type="range" class="io-range" data-banner-size min="5" max="100" step="1" value="${Math.round(b.w * 100)}">
+            <span class="io-logo-val" data-bval="w">${Math.round(b.w * 100)}%</span>
+          </label>
+          <label class="io-logo-row">
+            <span class="io-logo-label">Opacity</span>
+            <input type="range" class="io-range" data-banner-opacity min="10" max="100" step="5" value="${b.opacity}">
+            <span class="io-logo-val" data-bval="opacity">${b.opacity}%</span>
+          </label>
+          <div class="io-logo-row">
+            <span class="io-logo-label">Place</span>
+            <button type="button" class="io-btn io-btn--sm" data-banner-center title="In the middle, left to right">Center</button>
+            <button type="button" class="io-btn io-btn--sm" data-banner-reset title="Back to low in the middle, 90 % wide">Reset</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  async function pickBanner() {
+    const p = current();
+    if (!p) return;
+    if (!window.electronAPI?.openFile) return toast("Choosing a banner needs the desktop app.", "error");
+    const r = await window.electronAPI.openFile({
+      title: "Choose the sponsor banner video",
+      filters: [{ name: "Video", extensions: ["mp4", "mov", "m4v", "mkv", "webm", "avi"] }],
+    });
+    if (!r || r.canceled || !r.filePath) return;
+    let info;
+    try {
+      info = await call(`${API}/banner-inspect`, { path: r.filePath });
+    } catch (e) {
+      return toast(`Sponsor banner: ${e.message}`, "error");
+    }
+    const old = p.banner;
+    p.banner = {
+      path: info.path, name: info.name, exists: true,
+      x: old ? old.x : BANNER_DEFAULTS.x, y: old ? old.y : BANNER_DEFAULTS.y, w: old ? old.w : BANNER_DEFAULTS.w,
+      opacity: old ? old.opacity : BANNER_DEFAULTS.opacity,
+      // A plain background (a green screen): taken out, in its own shade of green.
+      key: { on: !!info.keyable, color: info.keyable ? info.keyColor : keyOf(old).color, tolerance: keyOf(old).tolerance },
+    };
+    if (info.longer) toast(`"${info.name}" is ${fmt(info.duration)} long: the export loops its first ${BANNER_MAX_SECONDS / 60} minutes.`, "warning");
+    if (info.transparent) toast(`"${info.name}" is already transparent: it is used as it is, nothing taken out.`, "success");
+    else if (!info.keyable) toast(`"${info.name}" has no plain green background, so nothing is taken out. Tick "Take out" if it should be.`, "info");
+    saveSoon();
+    render();
+  }
+
+  // A change to the banner of the preset in the window. redraw: draw the card again (a control
+  // that turns others on or off); otherwise only the boxes move.
+  function setBanner(change, redraw = false) {
+    const p = current();
+    if (!p || !p.banner) return;
+    const { key, ...rest } = change;
+    Object.assign(p.banner, rest);
+    if (key) p.banner.key = { ...keyOf(p.banner), ...key };
+    saveSoon();
+    if (redraw) return render();
+    refreshBanners();
+    renderPresets();
+  }
+
+  // Drag a banner's box to move it, or a bottom corner to resize it (the other side stays; both
+  // corners, so one is in reach when the banner runs past an edge). The frame is the box's
+  // parent: this window's drawing or the main preview's frame. Near the middle it snaps to the
+  // middle. Saved when let go.
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  function dragBanner(e, box, presetId) {
+    const p = presetOf(presetId);
+    if (!p || !p.banner || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const fr = box.parentElement.getBoundingClientRect();
+    if (!(fr.width > 0 && fr.height > 0)) return;
+    const handle = e.target.closest(".io-banner-handle, .pb-handle");
+    const resize = handle ? handle.dataset.corner || "br" : null;
+    const start = { px: e.clientX, py: e.clientY, x: p.banner.x, y: p.banner.y, w: p.banner.w };
+    const aspect = box.offsetHeight / Math.max(1, box.offsetWidth); // its height per width (px)
+    box.classList.add("is-dragging");
+    try { box.setPointerCapture(e.pointerId); } catch (_) { }
+    const move = (ev) => {
+      const b = presetOf(presetId)?.banner;
+      if (!b) return;
+      const dx = (ev.clientX - start.px) / fr.width, dy = (ev.clientY - start.py) / fr.height;
+      if (resize === "br") {
+        b.w = r3(clamp(start.w + dx, 0.05, 1));
+      } else if (resize === "bl") {
+        b.w = r3(clamp(start.w - dx, 0.05, 1));
+        b.x = r3(start.x + start.w - b.w);
+      } else {
+        const hFrac = (b.w * fr.width * aspect) / fr.height;
+        let x = start.x + dx;
+        if (Math.abs(x + b.w / 2 - 0.5) < 0.012) x = 0.5 - b.w / 2;
+        b.x = r3(clamp(x, -b.w + 0.02, 0.98));
+        b.y = r3(clamp(start.y + dy, Math.max(-0.5, -hFrac + 0.02), 0.98));
+      }
+      refreshBanners();
+    };
+    const up = () => {
+      box.classList.remove("is-dragging");
+      box.removeEventListener("pointermove", move);
+      box.removeEventListener("pointerup", up);
+      box.removeEventListener("pointercancel", up);
+      saveSoon(presetId);
+      renderPresets();
+    };
+    box.addEventListener("pointermove", move);
+    box.addEventListener("pointerup", up);
+    box.addEventListener("pointercancel", up);
+  }
+  modal.addEventListener("pointerdown", (e) => {
+    const box = e.target.closest?.(".io-banner-box");
+    if (box && selected) dragBanner(e, box, selected);
+  });
+
+  // ── Sponsor clips: spread over the Dub Whole Series full video by its length ──
+  function renderSponsors(p) {
+    const box = $("io-sponsors");
+    if (!box) return;
+    const list = p.sponsors || [];
+    const rows = list.map((cid, k) => {
+      const c = clipOf(cid);
+      const missing = !c || c.exists === false;
+      return `
+        <div class="io-item${missing ? " is-missing" : ""}" style="--c:${colorOf(cid)}">
+          <span class="io-order" title="Sponsor ${k + 1}">${k + 1}</span>
+          <button type="button" class="io-item-name" data-play="${esc(cid)}" title="${esc(c?.path || "")}">${esc(c?.name || "Clip removed")}</button>
+          <span class="io-item-len">${missing ? "not found" : fmt(c.duration, true)}</span>
+          <button type="button" class="io-mini" data-sponsor-move="-1" data-sponsor-index="${k}" title="Earlier"${k === 0 ? " disabled" : ""}><i data-lucide="chevron-up"></i></button>
+          <button type="button" class="io-mini" data-sponsor-move="1" data-sponsor-index="${k}" title="Later"${k === list.length - 1 ? " disabled" : ""}><i data-lucide="chevron-down"></i></button>
+          <button type="button" class="io-mini io-danger" data-sponsor-remove="${k}" title="Take it out of the sponsors"><i data-lucide="x"></i></button>
+        </div>`;
+    }).join("");
+    // When they play, for three movie lengths (one of each count).
+    const example = (total) => sponsorTimes(total).map((t, k) => {
+      const c = clipOf(list[k]);
+      const when = t.end ? "after the movie" : fmt(t.at);
+      return `<span class="io-sp-slot${c ? "" : " is-empty"}" title="${esc(c ? c.name : "No sponsor for this place: left out")}">${k + 1}: ${when}</span>`;
+    }).join("");
+    const examples = [[5400, "1 h 30"], [9000, "2 h 30"], [12600, "3 h 30"]]
+      .map(([t, name]) => `<div class="io-sp-row"><span class="io-sp-len">${name}</span>${example(t)}</div>`).join("");
+    box.innerHTML = `
+      <div class="io-lane-head">
+        <span class="io-lane-icon"><i data-lucide="hand-coins"></i></span>
+        <div class="min-w-0 flex-1"><div class="io-lane-title">Sponsor clips in the full movie</div><div class="io-lane-desc">Dub Whole Series, joined into one video for the whole series. Spread evenly by the movie's length: under 2 h 3 places, 2 to 3 h 4, over 3 h 5 - the last one after the movie. The movie stops, the sponsor plays, the movie goes on. No logo or banner on them.</div></div>
+        <div class="io-add-wrap">
+          <button type="button" class="io-btn io-btn--sm" data-add-menu="sponsor"${data.clips.length && list.length < MAX_SPONSORS ? "" : " disabled"}><i data-lucide="plus"></i>Add sponsor</button>
+        </div>
+      </div>
+      <div class="io-lane-list">${rows || `<div class="io-lane-empty">${data.clips.length ? "Add sponsor 1, 2, 3… in the order they play." : "Add clips to the library first (right)."}</div>`}</div>
+      ${list.length ? `<div class="io-sp-examples" title="A place without a sponsor (grey) is left out">${examples}</div>` : ""}`;
+  }
+  function addSponsor(cid) {
+    const p = current();
+    if (!p) return toast("Make a preset first (New, on the left).", "warning");
+    p.sponsors = [...(p.sponsors || [])];
+    if (p.sponsors.length >= MAX_SPONSORS) return toast(`Up to ${MAX_SPONSORS} sponsors.`, "warning");
+    p.sponsors.push(cid);
+    saveSoon();
+    render();
+  }
+
   function renderPlayer() {
     const v = $("io-player");
     const name = $("io-player-name");
@@ -551,6 +868,8 @@
       renderStrip(p);
       renderLanes(p);
       renderLogo(p);
+      renderBanner(p);
+      renderSponsors(p);
     }
     renderLibrary();
     renderPlayer();
@@ -571,7 +890,8 @@
       const b = e.target.closest("[data-menu-clip]");
       if (!b) return;
       closeAddMenu();
-      addToLineup(b.dataset.menuClip, place);
+      if (place === "sponsor") addSponsor(b.dataset.menuClip);
+      else addToLineup(b.dataset.menuClip, place);
     });
   }
   const closeAddMenu = () => $("io-add-menu")?.remove();
@@ -612,7 +932,45 @@
     if (t.dataset.shape) {
       shapePick = t.dataset.shape.split("x").map(Number);
       const p = current();
-      if (p) { renderLogo(p); icons(); }
+      if (p) { renderLogo(p); renderBanner(p); icons(); }
+      return;
+    }
+    if (t.dataset.sponsorMove) {
+      const p = current();
+      const k = +t.dataset.sponsorIndex, j = k + +t.dataset.sponsorMove;
+      if (!p?.sponsors || j < 0 || j >= p.sponsors.length) return;
+      const list = [...p.sponsors];
+      [list[k], list[j]] = [list[j], list[k]];
+      p.sponsors = list;
+      saveSoon();
+      return render();
+    }
+    if (t.dataset.sponsorRemove !== undefined) {
+      const p = current();
+      if (!p?.sponsors) return;
+      p.sponsors = p.sponsors.filter((_, k) => k !== +t.dataset.sponsorRemove);
+      saveSoon();
+      return render();
+    }
+    if (t.hasAttribute("data-banner-pick")) return pickBanner();
+    if (t.hasAttribute("data-banner-remove")) {
+      const p = current();
+      if (p) { p.banner = null; saveSoon(); render(); }
+      return;
+    }
+    if (t.hasAttribute("data-banner-center")) {
+      const b = current()?.banner;
+      return b && setBanner({ x: r3(0.5 - b.w / 2) });
+    }
+    if (t.hasAttribute("data-banner-reset")) return setBanner({ x: BANNER_DEFAULTS.x, y: BANNER_DEFAULTS.y, w: BANNER_DEFAULTS.w });
+    if (t.hasAttribute("data-banner-auto")) {
+      const b = current()?.banner;
+      if (!b) return;
+      t.disabled = true;
+      call(`${API}/banner-inspect`, { path: b.path })
+        .then((info) => setBanner({ key: { on: true, color: info.keyColor } }, true))
+        .catch((err) => toast(`Sponsor banner: ${err.message}`, "error"))
+        .finally(() => { t.disabled = false; });
       return;
     }
     const item = t.closest("[data-item]")?.dataset.item;
@@ -626,6 +984,10 @@
     const item = e.target.closest("[data-item]")?.dataset.item;
     if (item && e.target.classList.contains("io-place")) return setPlace(item, e.target.value);
     if (item && e.target.classList.contains("io-time")) return setTime(item, e.target.value, e.target);
+    if (e.target.hasAttribute?.("data-banner-key")) return setBanner({ key: { on: e.target.checked } }, true);
+    if (e.target.hasAttribute?.("data-banner-color")) return setBanner({ key: { color: e.target.value.replace("#", "").toLowerCase() } }, true);
+    // Strength: the green taken out again when the slider is let go (the server makes a new preview).
+    if (e.target.hasAttribute?.("data-banner-tolerance")) return setBanner({ key: { tolerance: +e.target.value } }, true);
     if (e.target.id === "io-example") {
       try { localStorage.setItem("aiDubberIntroOutroExample", e.target.value); } catch (_) { }
       const p = current();
@@ -640,6 +1002,18 @@
     if (e.target.hasAttribute?.("data-logo-size")) return setLogo({ size: +e.target.value }, false);
     if (e.target.hasAttribute?.("data-logo-opacity")) return setLogo({ opacity: +e.target.value }, false);
     if (e.target.hasAttribute?.("data-logo-margin")) return setLogo({ margin: +e.target.value }, false);
+    if (e.target.hasAttribute?.("data-banner-size")) {
+      const b = current()?.banner;
+      if (!b) return;
+      // Bigger or smaller about its middle, kept in the frame's width.
+      const w = clamp(+e.target.value / 100, 0.05, 1);
+      return setBanner({ w, x: r3(clamp(b.x + (b.w - w) / 2, -w + 0.02, 0.98)) });
+    }
+    if (e.target.hasAttribute?.("data-banner-opacity")) return setBanner({ opacity: +e.target.value });
+    if (e.target.hasAttribute?.("data-banner-tolerance")) {
+      const v = modal.querySelector('[data-bval="tolerance"]');
+      if (v) v.textContent = e.target.value;
+    }
   });
   $("io-preset-name")?.addEventListener("input", (e) => {
     const p = current();
@@ -749,8 +1123,9 @@
       const p = presetOf(data.active);
       const gone = p ? p.items.filter((it) => clipOf(it.clipId)?.exists === false).length : 0;
       const logoGone = !!(p && p.logo && p.logo.exists === false);
-      sum.textContent = p ? `${summary(p)}${gone ? ` · ${gone} clip file${gone > 1 ? "s" : ""} not found` : ""}${logoGone ? " · logo image not found" : ""}` : data.presets.length ? "Exports get no clips." : "No presets yet: Edit makes one.";
-      sum.style.color = gone || logoGone ? "#f87171" : "";
+      const bannerGone = !!(p && p.banner && p.banner.exists === false);
+      sum.textContent = p ? `${summary(p)}${gone ? ` · ${gone} clip file${gone > 1 ? "s" : ""} not found` : ""}${logoGone ? " · logo image not found" : ""}${bannerGone ? " · banner video not found" : ""}` : data.presets.length ? "Exports get no clips." : "No presets yet: Edit makes one.";
+      sum.style.color = gone || logoGone || bannerGone ? "#f87171" : "";
     }
   }
   listeners.add(fillExportRow);
@@ -785,9 +1160,57 @@
   }
   listeners.add(renderPreviewLogo);
   // A tab switched to or from audio-only shows or hides it.
-  const watch = new MutationObserver(renderPreviewLogo);
+  const watch = new MutationObserver(() => { renderPreviewLogo(); renderPreviewBanner(); });
   if (previewVideo) watch.observe(previewVideo, { attributes: true, attributeFilter: ["class"] });
   if (placeholder) watch.observe(placeholder, { attributes: true, attributeFilter: ["class"], childList: true });
+  // ── Main preview: the exports' sponsor banner, draggable ──
+  // In the same frame as the logo (#preview-banner-layer), under the subtitles and the Video text
+  // (as in the export). Dragged or resized here, the preset used for exports changes. With a
+  // video open, it plays with the video: at the video's time in its loop, as the export has it.
+  function renderPreviewBanner() {
+    const layer = $("preview-banner-layer");
+    const box = $("preview-banner");
+    const v = $("preview-banner-video");
+    if (!layer || !box || !v) return;
+    const p = presetOf(data.active);
+    const b = p && p.banner && p.banner.exists !== false ? p.banner : null;
+    const show = !!b && !audioOnlyTab();
+    layer.classList.toggle("hidden", !show);
+    if (!show) {
+      if (!v.paused) v.pause();
+      return;
+    }
+    placeBox(box, b);
+    setVideoSrc(v, bannerSrc(b));
+    syncPreviewBanner();
+  }
+  const mainVideoOpen = () => !!previewVideo && !previewVideo.classList.contains("hidden") && !!previewVideo.currentSrc;
+  function syncPreviewBanner() {
+    const v = $("preview-banner-video");
+    if (!v || !v.currentSrc || $("preview-banner-layer")?.classList.contains("hidden")) return;
+    if (!mainVideoOpen()) {
+      if (v.paused) v.play().catch(() => { });
+      return;
+    }
+    const loop = Math.min(BANNER_MAX_SECONDS, v.duration || 0);
+    if (loop > 0) {
+      const t = previewVideo.currentTime % loop;
+      if (Math.abs(v.currentTime - t) > 0.3) v.currentTime = t;
+    }
+    v.playbackRate = previewVideo.playbackRate || 1;
+    if (previewVideo.paused) { if (!v.paused) v.pause(); } else if (v.paused) v.play().catch(() => { });
+  }
+  listeners.add(renderPreviewBanner);
+  if (previewVideo) {
+    watch.observe(previewVideo, { attributes: true, attributeFilter: ["src"] });
+    ["play", "pause", "seeked", "ratechange", "loadeddata", "emptied"].forEach((ev) => previewVideo.addEventListener(ev, syncPreviewBanner));
+  }
+  $("preview-banner-video")?.addEventListener("loadedmetadata", syncPreviewBanner);
+  $("preview-banner")?.addEventListener("pointerdown", (e) => {
+    if (data.active) dragBanner(e, e.currentTarget, data.active);
+  });
+  // A click on the banner doesn't reach the preview (play / pause, the crop and blur tools).
+  $("preview-banner")?.addEventListener("click", (e) => e.stopPropagation());
   window.setBrandingPreset = (id) => setActive(id || null);
 
   window.introOutro = {

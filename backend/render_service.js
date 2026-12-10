@@ -8,6 +8,10 @@ const { getFFmpegBinary, getFFprobeBinary } = require('./ffmpeg_env');
 const { buildTextBlurFilters, probeDisplaySize } = require('./lib/text-blur');
 const { buildColorFilters } = require('./lib/video-color');
 const { exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, exportFrameRate, sourceVideoKbps } = require('./export_video_settings');
+const sponsorBanner = require('./lib/sponsor-banner');
+const { SEPARATED_DIR } = require('./lib/paths');
+// Keyed sponsor-banner copies (lib/sponsor-banner.js), shared with the page's previews.
+const SPONSOR_BANNER_DIR = path.join(SEPARATED_DIR, 'sponsor-banners');
 
 
 function escapeFfmpegFilterPath(p) {
@@ -1351,7 +1355,10 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         brandLineup = null,
         // The preset's logo (lib/branding.js forRender, set by the route): { path, corner, size,
         // opacity, margin } drawn over the dubbed video, not over the clips joined in. Video exports only.
-        brandLogo = null
+        brandLogo = null,
+        // The preset's sponsor banner (lib/sponsor-banner.js cleanBanner, set by the route) plus
+        // `at`: where this export starts in a joined video (s). Loops over the whole dubbed video.
+        brandBanner = null
     } = options;
     // Notes for the page about a finished export (a clip that had to be left out).
     const exportWarnings = [...(options._warnings || [])];
@@ -1920,6 +1927,40 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             filterComplex.push(`[${mainTag}][${blurredTag}]overlay=${bx}:${by}[${outTag}]`);
             currentVideoTag = outTag;
         });
+
+        // Sponsor banner over the picture, under the subtitles and free text (they stay readable
+        // on it), looping to the end. The input is a copy keyed once at its size here and with its
+        // opacity (lib/sponsor-banner.js): the export only reads it and lays it over. In a joined
+        // video each tab starts the loop where the tab before left it.
+        if (brandBanner && typeof brandBanner.path === 'string' && fs.existsSync(brandBanner.path)) {
+            try {
+                const info = await probeMediaFile(brandBanner.path);
+                const dims = info && info.dimensions;
+                if (!dims) throw new Error('not a video the app can read');
+                const g = sponsorBanner.bannerGeometry(brandBanner, dims.width, dims.height, canvasW, canvasH);
+                const madeAt = Date.now();
+                const copy = await sponsorBanner.prepareForRender({
+                    ffmpeg: getFFmpegBinary(), dir: SPONSOR_BANNER_DIR, src: brandBanner.path,
+                    w: g.w, h: g.h, key: brandBanner.key, alpha: g.alpha,
+                });
+                stopIfCancelled();
+                const loopLen = Math.min(sponsorBanner.MAX_BANNER_SECONDS, info.duration || 0);
+                const phase = loopLen > 0.1 ? (Math.max(0, +brandBanner.at || 0) % loopLen) : 0;
+                const idx = nextInputIndex++;
+                args.push('-stream_loop', '-1', ...(phase > 0.02 ? ['-ss', phase.toFixed(3)] : []), '-i', copy);
+                // shortest: the banner loops for ever, the picture decides where it ends.
+                filterComplex.push(`[${currentVideoTag}][${idx}:v]overlay=x=${g.x}:y=${g.y}:shortest=1:format=auto[v_banner]`);
+                currentVideoTag = 'v_banner';
+                const k = sponsorBanner.cleanKey(brandBanner.key);
+                console.log(`[Render] Sponsor banner: ${path.basename(brandBanner.path)} ${g.w}x${g.h} at ${g.x},${g.y}, ${Math.round(g.alpha * 100)}%${k.on ? `, #${k.color} removed` : ''}${phase > 0.02 ? `, from ${phase.toFixed(1)} s` : ''} (copy ready in ${((Date.now() - madeAt) / 1000).toFixed(1)} s)`);
+            } catch (e) {
+                if (e && e.cancelled) throw e;
+                console.warn(`[Render] Sponsor banner left out: ${e.message}`);
+                exportWarnings.push(`Exported without the sponsor banner "${path.basename(brandBanner.path)}": ${e.message}.`);
+            }
+        } else if (brandBanner) {
+            exportWarnings.push(`Exported without the sponsor banner "${path.basename(String(brandBanner.path || ''))}": the video is not there any more.`);
+        }
 
         // Subtitles burning or soft muxing
         let softSrtInputIndex = -1;

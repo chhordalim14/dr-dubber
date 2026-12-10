@@ -16940,7 +16940,7 @@
       // Everything done: every part dubbed, hands-free exports made, the whole-series video joined.
       const seriesFinished = () => !!plan && plan.parts.length > 0 &&
         plan.parts.every((p) => p.status === "done" && (!p.autoExport || p.exported)) &&
-        !(mergeWanted() && mergeScope() === "series" && !plan.fullMerged);
+        !(mergeWanted() && mergeScope() === "series" && !plan.fullMerged) && !logoJoinWanted();
       const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
       const dirOf = (p) => p.replace(/[\\/][^\\/]*$/, "");
       const pathJoin = (dir, name) => (dir.includes("\\") ? `${dir}\\${name}` : `${dir}/${name}`);
@@ -17158,6 +17158,7 @@
           if (typeof prefs.episodeTabs === "boolean") $("ds-episodes").checked = prefs.episodeTabs;
           if (typeof prefs.cleanWorking === "boolean") $("ds-clean").checked = prefs.cleanWorking;
           if (typeof prefs.keepFullOnly === "boolean" && $("ds-keep-full")) $("ds-keep-full").checked = prefs.keepFullOnly;
+          if (typeof prefs.logoCopy === "boolean" && $("ds-logo-copy")) $("ds-logo-copy").checked = prefs.logoCopy;
           if (typeof prefs.brandPreset === "string") wantedBrandPreset = prefs.brandPreset;
         }
         // "Each episode its own tab" is new: the first time, every episode's own video plus the
@@ -17247,10 +17248,11 @@
       // Once the series is exported: its cover beside the full video, or in its export folder when
       // it is not joined into one. A failure only warns.
       async function saveSeriesCover() {
-        if (!plan || plan.coverSaved || !window.seriesCover || !handsFree()) return;
+        if (!plan || !window.seriesCover || !handsFree()) return;
         if (!plan.parts.every((p) => p.exported)) return;
         const wantsFull = mergeWanted() && mergeScope() === "series";
         if (wantsFull && !plan.fullMerged) return; // the full video isn't made yet: saved after it is
+        if (plan.coverSaved) return embedLogoCover();
         const first = plan.parts.flatMap((p) => p.outputs || []).find(Boolean);
         const target = plan.fullMerged ? { outputPath: plan.fullMerged }
           : first ? { folder: dirOf(first), name: `${plan.seriesName}_Dubbed_cover.jpg` } : null;
@@ -17278,6 +17280,89 @@
         } catch (e) {
           showToast(`The cover was not put inside ${video} - ${e.message}. The video and its _cover.jpg are fine.`, "warning");
         }
+        await embedLogoCover();
+      }
+      // The same cover inside the logo-only full video (one _cover.jpg serves both).
+      async function embedLogoCover() {
+        if (!plan?.fullMergedLogo || plan.coverEmbeddedLogo || !plan.coverSaved || !window.seriesCover) return;
+        const video = plan.fullMergedLogo.split(/[\\/]/).pop();
+        try {
+          setLabel("Putting the cover inside the logo-only full video…");
+          const ms = await window.seriesCover.embedFor(plan.folder, plan.fullMergedLogo);
+          if (ms == null) return;
+          plan.coverEmbeddedLogo = true;
+          savePlan();
+        } catch (e) {
+          showToast(`The cover was not put inside ${video} - ${e.message}. The video is fine.`, "warning");
+        }
+      }
+
+      // The logo-only full video over 4 GB: split into pieces under 4 GB, cut where an episode
+      // starts (no re-encoding), Title_logo_part01.mp4, Title_logo_part02.mp4... and the big file
+      // deleted once they are checked. Last, after the title naming, so the pieces have their
+      // final names. plan.logoSplit: { pieces } (none when it was under 4 GB). A failure only
+      // warns - the video stays one file.
+      async function splitLogoCopy() {
+        if (!plan?.fullMergedLogo || plan.logoSplit || !handsFree()) return;
+        if (titleRenaming) await titleRenaming;
+        if (plan.fullMergedLogo === plan.fullMerged) return; // never the main full video (banner + sponsors)
+        const ofPlan = plan, file = plan.fullMergedLogo, name = (p) => p.split(/[\\/]/).pop();
+        let st;
+        try {
+          const r = await postJson(`${API}/split/under-size`, { file, deleteOriginal: true });
+          if (!r?.success) throw new Error(r?.error || "no answer");
+          splitLogoCopy.running = { jobId: r.jobId, percent: 0 };
+          for (;;) {
+            await sleep(1000);
+            st = await getJson(`${API}/split/status?jobId=${encodeURIComponent(r.jobId)}`).catch(() => null);
+            if (!st?.success) throw new Error("lost track of the split");
+            if (st.status !== "running") break;
+            if (st.percent !== splitLogoCopy.running.percent) {
+              splitLogoCopy.running.percent = st.percent;
+              setLabel(`Splitting the logo-only full video under 4 GB ${st.percent}%`);
+              render();
+            }
+          }
+          if (st.status === "cancelled") return;
+          if (st.status !== "done") throw new Error(st.error || "it failed");
+        } catch (e) {
+          if (plan !== ofPlan) return;
+          plan.logoSplitError = e.message;
+          savePlan();
+          showToast(`The logo-only full video was not split under 4 GB (${e.message}). It is kept as one file: ${name(file)}.`, "warning");
+          return;
+        } finally {
+          splitLogoCopy.running = null;
+          render();
+        }
+        if (plan !== ofPlan) return;
+        delete plan.logoSplitError;
+        plan.logoSplit = { pieces: st.unsplit ? [] : st.parts.map((p) => p.outPath) };
+        savePlan();
+        render();
+        if (st.unsplit) return;
+        const gb = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
+        showToast(`${name(file)} was ${gb(st.size)}: split into ${st.parts.length} pieces under 4 GB at episode starts - ${st.parts.map((p) => `${name(p.outPath)} (${gb(p.size)})`).join(", ")}.`, "success");
+        // The cover inside each piece too, as the big file had it.
+        if (!plan.coverSaved || !window.seriesCover) return;
+        for (const piece of plan.logoSplit.pieces) {
+          try {
+            setLabel(`Putting the cover inside ${name(piece)}…`);
+            await window.seriesCover.embedFor(plan.folder, piece);
+          } catch (e) {
+            showToast(`The cover was not put inside ${name(piece)} - ${e.message}. The video is fine.`, "warning");
+          }
+        }
+      }
+      function stopLogoSplit() {
+        if (splitLogoCopy.running?.jobId) postJson(`${API}/split/cancel`, { jobId: splitLogoCopy.running.jobId }).catch(() => { });
+      }
+      // The logo-only full video as the window and the last toast name it: its pieces once split.
+      function logoFullName() {
+        const name = (p) => p.split(/[\\/]/).pop();
+        const pieces = plan?.logoSplit?.pieces || [];
+        if (pieces.length) return `${pieces.map(name).join(" + ")}`;
+        return plan?.fullMergedLogo ? name(plan.fullMergedLogo) : "";
       }
 
       // "Name the folder and videos after the title": once the series is exported - and joined,
@@ -17292,7 +17377,7 @@
       // Every part exported and joined as asked, nothing left writing into the folder.
       const seriesExportFinished = () => !!(plan && handsFree() && plan.parts.length && plan.parts.every((p) => p.exported) && !wholeJoin &&
         ![...seriesExports.values()].some((j) => j.rendering || j.merging) &&
-        (!mergeWanted() || (mergeScope() === "series" ? !!plan.fullMerged : plan.parts.every((p) => p.merged))));
+        (!mergeWanted() || (mergeScope() === "series" ? !!plan.fullMerged && !logoJoinWanted() : plan.parts.every((p) => p.merged))));
       // One folder however it is written: \ or /, a trailing one, the drive letter's case.
       const samePath = (a, b) => String(a || "").replace(/[\\/]+/g, "/").replace(/\/+$/, "").toLowerCase() === String(b || "").replace(/[\\/]+/g, "/").replace(/\/+$/, "").toLowerCase();
       // The renames for a title: [{ from, to }] (to without extension) for the files in `dir`.
@@ -17307,6 +17392,11 @@
           const w = Math.max(2, String(tabs.length).length);
           tabs.forEach((p, k) => add(p, `${title}_${pad(k + 1, w)}`));
         }
+        if (!plan.logoPartsCleaned) {
+          const copies = [...new Set(plan.parts.flatMap((p) => p.logoOutputs || []).filter(Boolean))];
+          const w = Math.max(2, String(copies.length).length);
+          copies.forEach((p, k) => add(p, `${title}_${pad(k + 1, w)}_logo`));
+        }
         plan.parts.forEach((p, k) => {
           if (!p.merged) return;
           add(p.merged, `${title}_part${pad(k + 1)}`);
@@ -17316,6 +17406,11 @@
           add(plan.fullMerged, title);
           add(episodesList(plan.fullMerged), `${title}_episodes`);
         }
+        if (plan.fullMergedLogo) {
+          add(plan.fullMergedLogo, `${title}_logo`);
+          add(episodesList(plan.fullMergedLogo), `${title}_logo_episodes`);
+        }
+        (plan.logoSplit?.pieces || []).forEach((p, k) => add(p, `${title}_logo_part${pad(k + 1)}`)); // split under 4 GB
         if (typeof plan.coverSaved === "string") add(plan.coverSaved, `${title}_cover`);
         return list;
       }
@@ -17346,9 +17441,12 @@
           const at = (p) => (!p ? p : moved.get(p) || (!samePath(r.dir, dir) && samePath(dirOf(p), dir) ? pathJoin(r.dir, p.split(/[\\/]/).pop()) : p));
           plan.parts.forEach((p) => {
             if (p.outputs) p.outputs = p.outputs.map(at);
+            if (p.logoOutputs) p.logoOutputs = p.logoOutputs.map(at);
             if (p.merged) p.merged = at(p.merged);
           });
           if (plan.fullMerged) plan.fullMerged = at(plan.fullMerged);
+          if (plan.fullMergedLogo) plan.fullMergedLogo = at(plan.fullMergedLogo);
+          if (plan.logoSplit?.pieces) plan.logoSplit.pieces = plan.logoSplit.pieces.map(at);
           if (typeof plan.coverSaved === "string") plan.coverSaved = at(plan.coverSaved);
           plan.exportDir = r.dir;
           // A file that is gone (e.g. the part videos "Keep only the joined full video" removed) is no failure.
@@ -17380,6 +17478,7 @@
         prefs.mergeScope = mergeScope();
         prefs.cleanWorking = $("ds-clean").checked;
         if ($("ds-keep-full")) prefs.keepFullOnly = $("ds-keep-full").checked;
+        if ($("ds-logo-copy")) prefs.logoCopy = $("ds-logo-copy").checked;
         prefs.colorFilter = colorSel.value;
         if (zoomSel) prefs.zoom = zoomSel.value;
         if (mirrorSel) prefs.mirror = mirrorSel.value;
@@ -17393,6 +17492,12 @@
       const cleanWorkingWanted = () => !!$("ds-clean")?.checked;
       // "Keep only the joined full video": delete individual exported part files once Name_Dubbed_full.mp4 exists.
       const keepFullOnlyWanted = () => !!$("ds-keep-full")?.checked;
+      // "Also make a logo-only full video": with the whole series joined into one video, each tab
+      // is exported twice - as the preset says, and with only its logo (no banner, no clips) - and
+      // the copies are joined into Name_Dubbed_full_logo.mp4 (Title_logo.mp4 once named).
+      function logoCopyWanted() { return mergeWanted() && mergeScope() === "series" && !!$("ds-logo-copy")?.checked; }
+      // A queue item that is a tab's logo-only copy (its lineup says so; kept by the checkpoint).
+      function isLogoCopy(it) { return !!it?.config?.lineup?.logoOnly; }
       // Hands-free: each exported part's tab videos are joined into one video.
       const mergeWanted = () => handsFree() && $("ds-merge").checked;
       // "part": one video per part, joined as each part is exported. "series": the whole series in
@@ -17401,6 +17506,7 @@
       $("ds-merge").addEventListener("change", () => { savePrefs(); render(); });
       $("ds-clean").addEventListener("change", savePrefs);
       $("ds-keep-full")?.addEventListener("change", savePrefs);
+      $("ds-logo-copy")?.addEventListener("change", () => { savePrefs(); render(); });
       $("ds-merge-scope")?.addEventListener("change", () => { savePrefs(); render(); });
       // A finished part whose hands-free export didn't complete, with its tabs still open (tabs
       // open after its own were closed belong to something else).
@@ -17541,8 +17647,10 @@
             : r && !exportComplete(r) ? ["failed", `${r.done} of ${r.total} tab(s) exported${r.failed ? ` (${r.failed} failed)` : ""}`]
               : ["pending", `${ex.total} tab(s) waiting in the render queue`];
         if (mergeScope() === "series") {
-          const whole = wholeJoin ? ["running", `${wholeJoin.percent || 0}%`]
-            : plan.fullMerged ? ["done", plan.fullMerged.split(/[\\/]/).pop()]
+          const name = (p) => p.split(/[\\/]/).pop();
+          const whole = wholeJoin ? ["running", `${wholeJoin.logo ? "logo-only copy · " : ""}${wholeJoin.percent || 0}%`]
+            : splitLogoCopy.running ? ["running", `splitting the logo-only video under 4 GB · ${splitLogoCopy.running.percent || 0}%`]
+            : plan.fullMerged ? ["done", `${name(plan.fullMerged)}${plan.fullMergedLogo ? ` + ${logoFullName()}` : plan.fullMergeLogoError && logoCopyWanted() ? ` · logo-only: ${plan.fullMergeLogoError}` : ""}`]
               : plan.fullMergeError ? ["failed", plan.fullMergeError]
                 : mergeWanted() ? ["pending", "after the last part"] : null;
           return stepRow(state, "Export", note) + (whole ? stepRow(whole[0], "Join the whole series", whole[1]) : "");
@@ -17644,6 +17752,8 @@
         $("ds-merge-row").classList.toggle("hidden", !handsFree()); // joining needs hands-free
         if ($("ds-keep-full")) $("ds-keep-full").disabled = !handsFree() || !mergeWanted() || mergeScope() !== "series";
         $("ds-keep-full-row")?.classList.toggle("hidden", !handsFree() || !mergeWanted() || mergeScope() !== "series");
+        if ($("ds-logo-copy")) $("ds-logo-copy").disabled = !handsFree() || !mergeWanted() || mergeScope() !== "series";
+        $("ds-logo-copy-row")?.classList.toggle("hidden", !handsFree() || !mergeWanted() || mergeScope() !== "series");
         // Episodes as tabs make no working files; the rest have joined parts and split tabs.
         $("ds-clean-row").classList.toggle("hidden", !handsFree() || episodeTabsShown());
         // Intro & Outro: the preset hands-free exports get (by hand, Export Settings has it).
@@ -18867,9 +18977,10 @@
             await deleteWorkingFiles();
             await saveSeriesCover();
             await renameToTitle();
+            await splitLogoCopy();
             const merged = plan.parts.filter((p) => p.merged).length;
             const joined = mergeScope() === "series"
-              ? (plan.fullMerged ? `, joined into one video: ${plan.fullMerged.split(/[\\/]/).pop()}` : "")
+              ? (plan.fullMerged ? `, joined into one video: ${plan.fullMerged.split(/[\\/]/).pop()}${plan.fullMergedLogo ? ` (and ${logoFullName()}, logo only)` : ""}` : "")
               : (merged ? ` (${merged} joined into one video each)` : "");
             const allParts = plan.parts.length === 1 ? "The part is" : `All ${plan.parts.length} parts are`;
             showToast(`${allParts} dubbed and exported${joined} ✓ ${workedText()}`.trim(), "success");
@@ -18920,10 +19031,23 @@
 
       // "Keep only the joined full video": once every part is exported and Name_Dubbed_full.mp4
       // exists, delete the individual exported part videos beside it. A failure only warns.
+      // The logo-only copies go the same way once the logo-only full video is made.
       async function deletePartExports() {
         const wanted = typeof keepFullOnlyWanted === "function" && keepFullOnlyWanted();
-        if (!plan || plan.partsCleaned || !wanted || !handsFree() || !mergeWanted() || mergeScope() !== "series") return;
-        if (!plan.fullMerged || !plan.parts.every((p) => p.exported)) return;
+        if (!plan || !wanted || !handsFree() || !mergeWanted() || mergeScope() !== "series") return;
+        if (!plan.parts.every((p) => p.exported)) return;
+        if (plan.fullMergedLogo && !plan.logoPartsCleaned) {
+          const copies = [...new Set(plan.parts.flatMap((p) => p.logoOutputs || []))].filter((p) => p && p !== plan.fullMergedLogo);
+          try {
+            const r = copies.length ? await postJson(`${API}/episodes/delete-part-exports`, { paths: copies, keepFile: plan.fullMergedLogo }) : { success: true };
+            if (!r?.success) throw new Error(r?.error || "no answer");
+            plan.logoPartsCleaned = true;
+            savePlan();
+          } catch (e) {
+            showToast(`The logo-only part videos could not be deleted (${e.message}). They are next to ${plan.fullMergedLogo.split(/[\\/]/).pop()}.`, "warning");
+          }
+        }
+        if (plan.partsCleaned || !plan.fullMerged) return;
         const paths = [...new Set(plan.parts.flatMap((p) => p.outputs || []))].filter((p) => p && p !== plan.fullMerged);
         if (!paths.length) return;
         try {
@@ -18961,8 +19085,11 @@
       //                last the after clips; each inside clip goes to the tab its time falls in:
       //                `offset` (the earlier parts of a whole-series video) plus the lengths of
       //                `prev` (this part's earlier tabs) is where the tab starts in the joined video.
-      function setIntroOutroPlaces(i, items) {
+      //   logo-only copies - { preset, logoOnly }: the preset's logo, nothing else.
+      function setIntroOutroPlaces(i, allItems) {
         const preset = brandPreset() || undefined; // undefined: the one Export Settings uses
+        allItems.filter(isLogoCopy).forEach((it) => { it.config.lineup = { preset, logoOnly: true }; });
+        const items = allItems.filter((it) => !isLogoCopy(it));
         if (!mergeWanted()) {
           items.forEach((it) => {
             if (!it.config) return;
@@ -18975,6 +19102,9 @@
         const firstPart = !wholeSeries || i === 0;
         const lastPart = !wholeSeries || i === plan.parts.length - 1;
         const offset = wholeSeries ? plan.parts.slice(0, i).reduce((s, p) => s + (p.duration || 0), 0) : 0;
+        // The preset's sponsors are spread over the whole series' full video only: its length.
+        const total = plan.parts.reduce((s, p) => s + (p.duration || 0), 0);
+        const sponsorTotal = wholeSeries && total > 0 ? Math.round(total * 1000) / 1000 : undefined;
         const paths = items.map((it) => it.config?.videoFilePath || null);
         items.forEach((it, k) => {
           if (!it.config) return;
@@ -18986,6 +19116,7 @@
             after: lastPart && k === items.length - 1,
             offset,
             prev: paths.slice(0, k).filter(Boolean),
+            ...(sponsorTotal ? { sponsorTotal } : {}),
           };
         });
       }
@@ -18997,7 +19128,7 @@
         // Only the part's own tabs; the tag names this series run (plan.id), so dubbing the same
         // folder again never takes an earlier run's export as this one.
         const pieces = plan.lastDone?.index === i ? plan.lastDone.pieces : null;
-        const items = window.seriesRenderApi.queueAllTabs(`${plan.outDir}|${plan.id || ""}|part${i + 1}`, pieces || null, seriesExportDir() || null);
+        const items = window.seriesRenderApi.queueAllTabs(`${plan.outDir}|${plan.id || ""}|part${i + 1}`, pieces || null, seriesExportDir() || null, logoCopyWanted());
         if (!items.length) throw new Error(`Part ${i + 1}: no tab to export.`);
         setIntroOutroPlaces(i, items);
         seriesExports.set(part, { items, run: null, rendering: false, result: null, tabsClosed: false });
@@ -19037,9 +19168,13 @@
             if (exportComplete(r)) {
               part.exported = true;
               part.outputs = r.outputs; // kept for the whole-series join (after an app restart too)
+              if (r.logoOutputs?.length) part.logoOutputs = r.logoOutputs; // its tabs' logo-only copies
+              else delete part.logoOutputs;
               ckDelete([ckKey(i, "tabs"), ckKey(i, "export")]);
               if (plan?.parts.includes(part)) {
                 delete plan.fullMerged; // a part exported again: the whole-series video is out of date
+                delete plan.fullMergedLogo;
+                delete plan.coverEmbeddedLogo;
                 savePlan();
               }
               mergePartExport(i, r.outputs);
@@ -19061,7 +19196,8 @@
       // again: false - only report (the render queue was stopped: nothing is rendered again).
       async function finishPartExport(i, { again = true } = {}) {
         const job = seriesExports.get(plan.parts[i]);
-        setLabel(`Part ${i + 1}/${plan.parts.length} · Exporting ${job.items.length} tab(s)`);
+        const copies = job.items.filter(isLogoCopy).length;
+        setLabel(`Part ${i + 1}/${plan.parts.length} · Exporting ${job.items.length - copies} tab(s)${copies ? " + logo-only copies" : ""}`);
         const waited = !!job.run;
         let r = waited ? await job.run : job.result;
         checkStop();
@@ -19143,14 +19279,17 @@
         const merged = indices.filter((k) => plan.parts[k].merged);
         if (merged.length) showToast(`Part ${merged.map((k) => k + 1).join(", ")} joined into one video ✓`, "success");
         if (wholeToRetry()) {
+          const hadFull = !!plan.fullMerged;
           await joinWholeSeries();
           checkStop();
-          if (plan.fullMerged) showToast(`The whole series is joined into one video: ${plan.fullMerged.split(/[\\/]/).pop()} ✓`, "success");
+          if (plan.fullMerged && !hadFull) showToast(`The whole series is joined into one video: ${plan.fullMerged.split(/[\\/]/).pop()} ✓`, "success");
+          if (plan.fullMergedLogo) showToast(`Logo-only full video: ${plan.fullMergedLogo.split(/[\\/]/).pop()} ✓`, "success");
         }
         await deletePartExports();
         await deleteWorkingFiles();
         await saveSeriesCover();
         await renameToTitle();
+        await splitLogoCopy();
       }
 
       // "One video for the whole series": every part's exported tabs in order, joined once after
@@ -19160,52 +19299,109 @@
         if (!plan?.parts.length || !plan.parts.every((p) => p.exported && p.outputs?.length && p.outputs.every(Boolean))) return null;
         return plan.parts.flatMap((p) => p.outputs);
       }
-      // Every part exported, but the whole-series video not made (stopped, failed, or chosen after).
-      // Not for a series exported before each part's videos were kept: nothing to join them from.
+      // The tabs' logo-only copies in the same order, when every part has them (null otherwise:
+      // a part exported before "Also make a logo-only full video" was ticked).
+      function wholeSeriesLogoFiles() {
+        if (!plan?.parts.length || !plan.parts.every((p) => p.exported && p.logoOutputs?.length && p.logoOutputs.every(Boolean))) return null;
+        return plan.parts.flatMap((p) => p.logoOutputs);
+      }
+      // The logo-only full video is wanted, can be made, and isn't yet.
+      function logoJoinWanted() { return !!(plan && logoCopyWanted() && !plan.fullMergedLogo && wholeSeriesLogoFiles()); }
+      // Every part exported, but the whole-series video (or its logo-only copy) not made (stopped,
+      // failed, or chosen after). Not for a series exported before each part's videos were kept:
+      // nothing to join them from.
       function wholeToRetry() {
-        return !!(plan && mergeWanted() && mergeScope() === "series" && !plan.fullMerged && !wholeJoin &&
+        return !!(plan && mergeWanted() && mergeScope() === "series" && (!plan.fullMerged || logoJoinWanted()) && !wholeJoin &&
           plan.parts.every((p) => p.status === "done") && wholeSeriesFiles());
+      }
+      // One join of exported videos into outDir/<fileName>.mp4, followed in wholeJoin (its jobId, for
+      // Stop; its percent, for the window). Returns the joined file, or null when stopped.
+      async function joinIntoOne(files, fileName, label) {
+        const r = await postJson(`${API}/episodes/join`, { parts: [files], partNumbers: [1], outDir: dirOf(files[0]), seriesName: `${plan.seriesName}_Dubbed`, fileName });
+        if (!r.success) throw new Error(r.error);
+        wholeJoin.jobId = r.jobId;
+        if (seriesRun?.stopped) postJson(`${API}/episodes/cancel`, { jobId: r.jobId }).catch(() => { }); // Stop came while it started
+        for (;;) {
+          await sleep(1000);
+          const st = await getJson(`${API}/episodes/status?jobId=${encodeURIComponent(r.jobId)}`).catch(() => null);
+          if (!st?.success) throw new Error("lost track of the joining job");
+          const sp = st.parts[0];
+          if (st.status === "running") {
+            if (sp && sp.percent !== wholeJoin.percent) {
+              wholeJoin.percent = sp.percent;
+              setLabel(`${label} ${sp.percent || 0}%`);
+            }
+            continue;
+          }
+          if (st.status === "cancelled") return null;
+          if (sp?.status !== "done") throw new Error(sp?.error || "it failed");
+          return sp.outPath;
+        }
       }
       async function joinWholeSeries() {
         if (!plan || !mergeWanted() || mergeScope() !== "series" || wholeJoin) return;
-        const files = wholeSeriesFiles();
-        if (!files) {
-          const k = plan.parts.findIndex((p) => !p.outputs?.length);
-          plan.fullMergeError = `part ${k + 1} was exported before its videos were kept - join them with Join Episodes`;
-          savePlan();
-          return;
-        }
-        delete plan.fullMergeError;
-        wholeJoin = { jobId: null, percent: 0 };
-        setLabel("Joining the whole series into one video");
-        try {
-          const r = await postJson(`${API}/episodes/join`, { parts: [files], partNumbers: [1], outDir: dirOf(files[0]), seriesName: `${plan.seriesName}_Dubbed`, fileName: `${plan.seriesName}_Dubbed_full` });
-          if (!r.success) throw new Error(r.error);
-          wholeJoin.jobId = r.jobId;
-          if (seriesRun?.stopped) postJson(`${API}/episodes/cancel`, { jobId: r.jobId }).catch(() => { }); // Stop came while it started
-          for (;;) {
-            await sleep(1000);
-            const st = await getJson(`${API}/episodes/status?jobId=${encodeURIComponent(r.jobId)}`).catch(() => null);
-            if (!st?.success) throw new Error("lost track of the joining job");
-            const sp = st.parts[0];
-            if (st.status === "running") {
-              if (sp && sp.percent !== wholeJoin.percent) {
-                wholeJoin.percent = sp.percent;
-                setLabel(`Joining the whole series into one video ${sp.percent || 0}%`);
-              }
-              continue;
-            }
-            if (st.status === "cancelled") {
+        if (!plan.fullMerged) {
+          const files = wholeSeriesFiles();
+          if (!files) {
+            const k = plan.parts.findIndex((p) => !p.outputs?.length);
+            plan.fullMergeError = `part ${k + 1} was exported before its videos were kept - join them with Join Episodes`;
+            savePlan();
+            return;
+          }
+          delete plan.fullMergeError;
+          wholeJoin = { jobId: null, percent: 0 };
+          setLabel("Joining the whole series into one video");
+          try {
+            const out = await joinIntoOne(files, `${plan.seriesName}_Dubbed_full`, "Joining the whole series into one video");
+            if (!out) {
               plan.fullMergeError = "stopped - Continue joins it"; // the series' Stop
               return;
             }
-            if (sp?.status !== "done") throw new Error(sp?.error || "it failed");
-            plan.fullMerged = sp.outPath;
+            plan.fullMerged = out;
+          } catch (e) {
+            plan.fullMergeError = e.message;
+            showToast(`The whole series could not be joined into one video (${e.message}). Each tab's own video is in the export folder.`, "warning");
+            return;
+          } finally {
+            wholeJoin = null;
+            savePlan();
+            render();
+          }
+        }
+        // Before the logo-only join: the tab videos just joined and the working files go now
+        // (when those options are on), not after. That join needs about twice the movie's size
+        // free, and with them still there it ran out of disk (2026-12-10: "Conversion failed!").
+        if (logoJoinWanted()) {
+          await deletePartExports();
+          await deleteWorkingFiles();
+        }
+        await joinLogoCopy();
+      }
+      // "Also make a logo-only full video": the tabs' logo-only copies joined the same way, into
+      // Name_Dubbed_full_logo.mp4. A failure only warns - the full video is made.
+      async function joinLogoCopy() {
+        if (!plan || !plan.fullMerged || wholeJoin || !logoCopyWanted() || plan.fullMergedLogo) return;
+        const files = wholeSeriesLogoFiles();
+        if (!files) {
+          const k = plan.parts.findIndex((p) => !p.logoOutputs?.length);
+          plan.fullMergeLogoError = `part ${k + 1} was exported without its logo-only copies`;
+          savePlan();
+          showToast(`No logo-only full video: ${plan.fullMergeLogoError}. Tick "Also make a logo-only full video" before the series is exported.`, "warning");
+          return;
+        }
+        delete plan.fullMergeLogoError;
+        wholeJoin = { jobId: null, percent: 0, logo: true };
+        setLabel("Joining the logo-only full video");
+        try {
+          const out = await joinIntoOne(files, `${plan.seriesName}_Dubbed_full_logo`, "Joining the logo-only full video");
+          if (!out) {
+            plan.fullMergeLogoError = "stopped - Continue joins it";
             return;
           }
+          plan.fullMergedLogo = out;
         } catch (e) {
-          plan.fullMergeError = e.message;
-          showToast(`The whole series could not be joined into one video (${e.message}). Each tab's own video is in the export folder.`, "warning");
+          plan.fullMergeLogoError = e.message;
+          showToast(`The logo-only full video could not be joined (${e.message}). The full video is made.`, "warning");
         } finally {
           wholeJoin = null;
           savePlan();
@@ -19219,6 +19415,7 @@
           if (job.mergeJobId) postJson(`${API}/episodes/cancel`, { jobId: job.mergeJobId }).catch(() => { });
         }
         if (wholeJoin?.jobId) postJson(`${API}/episodes/cancel`, { jobId: wholeJoin.jobId }).catch(() => { });
+        if (typeof stopLogoSplit === "function") stopLogoSplit(); // the logo-only video being split under 4 GB
       };
 
       async function startBackgroundJoin(indices) {
@@ -28046,15 +28243,12 @@
         // exports instead of rendering them again. onlyPaths: the part's own tabs (their video
         // files) - a tab opened for something else is never exported as part of the series.
         // exportDir: the series' own export folder (made when the first video is written there).
-        const queueAllTabsForSeries = (tag = null, onlyPaths = null, exportDir = null) => {
+        // logoCopies: each video tab also gets a logo-only copy, "<name>_Dubbed_logo.mp4" (its
+        // lineup { logoOnly: true }: the preset's logo, no banner or clips), right after it.
+        const queueAllTabsForSeries = (tag = null, onlyPaths = null, exportDir = null, logoCopies = false) => {
           saveCurrentProjectState();
           const items = new Set();
-          projects.forEach((proj) => {
-            if (!proj.file) return;
-            if (onlyPaths && !onlyPaths.includes(proj.videoFilePath)) return;
-            const audioOnly = !!proj.isAudioOnly || SERIES_AUDIO_FILE_RE.test(proj.videoFilePath || proj.file.name || "");
-            const baseName = (proj.file.name || "video").replace(/\.[^/.]+$/, "");
-            const fileName = `${baseName}_${proj.targetLanguage || targetLanguage || "Khmer"}_Dubbed.${audioOnly ? "mp3" : "mp4"}`;
+          const queue = (proj, fileName, audioOnly, logoOnly) => {
             // A waiting or running item of another series run (an earlier dub of the same files)
             // is not this part's export.
             const queued = renderQueue.find((i) => i.projectLabel === proj.file.name && i.config?.outputFileName === fileName &&
@@ -28065,8 +28259,18 @@
             }
             const item = { status: "pending", progress: 0, projectLabel: proj.file.name, seriesTag: tag, ...buildConfigSnapshot(proj, fileName, audioOnly, "mp3") };
             if (exportDir) item.config.exportPath = exportDir;
+            if (logoOnly) item.config.lineup = { logoOnly: true };
             renderQueue.push(item);
             items.add(item);
+          };
+          projects.forEach((proj) => {
+            if (!proj.file) return;
+            if (onlyPaths && !onlyPaths.includes(proj.videoFilePath)) return;
+            const audioOnly = !!proj.isAudioOnly || SERIES_AUDIO_FILE_RE.test(proj.videoFilePath || proj.file.name || "");
+            const baseName = (proj.file.name || "video").replace(/\.[^/.]+$/, "");
+            const stem = `${baseName}_${proj.targetLanguage || targetLanguage || "Khmer"}_Dubbed`;
+            queue(proj, `${stem}.${audioOnly ? "mp3" : "mp4"}`, audioOnly, false);
+            if (logoCopies && !audioOnly) queue(proj, `${stem}_logo.mp4`, false, true);
           });
           updateQueueBadge();
           renderQueueList();
@@ -28096,7 +28300,9 @@
             failed: items.filter((i) => i.status === "error").length,
             cancelled: items.filter((i) => i.status === "cancelled" || i.status === "pending").length,
             stopped: queueStops !== stopsBefore,
-            outputs: items.map((i) => (i.status === "done" && i.outputPath) || null), // in tab order
+            // In tab order; a tab's logo-only copy (Dub Whole Series) apart from its export.
+            outputs: items.filter((i) => !i.config?.lineup?.logoOnly).map((i) => (i.status === "done" && i.outputPath) || null),
+            logoOutputs: items.filter((i) => i.config?.lineup?.logoOnly).map((i) => (i.status === "done" && i.outputPath) || null),
           };
         };
         // Dub Whole Series' Stop: only the series' own exports stop. The user's own queue items keep

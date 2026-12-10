@@ -975,6 +975,176 @@
 #preview-logo-layer[data-corner="bl"] #preview-logo { bottom: var(--m); left: var(--m); }
 #preview-logo-layer[data-corner="br"] #preview-logo { bottom: var(--m); right: var(--m); }
 
+/* ── Sponsor banner (renderBanner): the banner's box in the drawing, where it was dragged (left,
+   top, width: % of the frame), its height from the video's own shape. ── */
+#modal-intro-outro .io-banner-frame { touch-action: none; }
+
+#modal-intro-outro .io-banner-box,
+#preview-banner {
+  position: absolute;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+  outline: 1px dashed transparent;
+  outline-offset: 1px;
+  transition: outline-color 0.15s;
+}
+
+#modal-intro-outro .io-banner-box:hover,
+#modal-intro-outro .io-banner-box.is-dragging,
+#preview-banner:hover,
+#preview-banner.is-dragging {
+  outline-color: rgb(255 255 255 / 0.85);
+}
+
+#modal-intro-outro .io-banner-box video,
+#preview-banner video {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: none;
+  pointer-events: none;
+}
+
+/* The corners to pull, inside the banner (outside it they would be cut off at the frame's edge). */
+#modal-intro-outro .io-banner-handle,
+#preview-banner .pb-handle {
+  position: absolute;
+  bottom: 2px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--io-accent, #22c55e);
+  border-radius: 50%;
+  background: #fff;
+  cursor: nwse-resize;
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity 0.15s;
+}
+
+#modal-intro-outro .io-banner-handle[data-corner="br"],
+#preview-banner .pb-handle[data-corner="br"] { right: 2px; }
+#modal-intro-outro .io-banner-handle[data-corner="bl"],
+#preview-banner .pb-handle[data-corner="bl"] { left: 2px; cursor: nesw-resize; }
+
+#modal-intro-outro .io-banner-box:hover .io-banner-handle,
+#modal-intro-outro .io-banner-box.is-dragging .io-banner-handle,
+#preview-banner:hover .pb-handle,
+#preview-banner.is-dragging .pb-handle {
+  opacity: 1;
+}
+
+#modal-intro-outro .io-banner-busy {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+  font-size: 10.5px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+#modal-intro-outro .io-banner-busy svg { width: 12px; height: 12px; animation: io-spin 1s linear infinite; }
+#modal-intro-outro .io-banner-busy.hidden { display: none; }
+@keyframes io-spin { to { transform: rotate(360deg); } }
+
+#modal-intro-outro .io-banner-missing {
+  position: absolute;
+  inset: 40% 8% auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px dashed #f87171;
+  border-radius: 6px;
+  color: #f87171;
+  font-size: 11px;
+}
+
+#modal-intro-outro .io-banner-missing svg { width: 14px; height: 14px; }
+
+#modal-intro-outro .io-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+#modal-intro-outro .io-check input { accent-color: var(--io-accent); }
+
+#modal-intro-outro .io-color {
+  width: 34px;
+  height: 24px;
+  padding: 0 2px;
+  border: 1px solid var(--io-line);
+  border-radius: 6px;
+  background: var(--io-field);
+  cursor: pointer;
+}
+
+#modal-intro-outro .io-color:disabled,
+#modal-intro-outro .io-range:disabled { opacity: 0.4; cursor: default; }
+
+/* Main preview: the layer is the export's frame; the banner beyond its edge is cut off, as in
+   the export. Only the banner itself takes the pointer. */
+#preview-banner-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#preview-banner-layer.hidden { display: none; }
+#preview-banner { pointer-events: auto; }
+
+/* ── Sponsor clips (renderSponsors): when they play, for three movie lengths ── */
+#modal-intro-outro .io-sp-examples {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 12px 14px;
+}
+
+#modal-intro-outro .io-sp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+#modal-intro-outro .io-sp-len {
+  width: 52px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+#modal-intro-outro .io-sp-slot {
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--io-accent) 45%, var(--io-line));
+  border-radius: 999px;
+  background: var(--io-accent-soft);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+#modal-intro-outro .io-sp-slot.is-empty {
+  border-color: var(--io-line);
+  background: transparent;
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
 /* Preview shape: 9:16 / 16:9 / 1:1; the film icon marks the export's own shape */
 #modal-intro-outro .io-shapes {
   display: inline-flex;

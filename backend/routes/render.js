@@ -63,6 +63,18 @@ module.exports = function createRenderRouter({
     // { id?, name, items: [{ clipId, place, at }] }: a new preset (no id) or a changed one.
     router.post('/branding/presets', express.json({ limit: '1mb' }), brandingRoute((body) => branding.savePreset(body)));
     router.post('/branding/presets/remove', express.json(), brandingRoute(({ id }) => branding.deletePreset(String(id || ''))));
+    // Sponsor banner: { path } -> its size, length and background colour; { path, key } -> a
+    // preview with that colour removed (a WebM the page plays through /api/audio).
+    router.post('/branding/banner-inspect', express.json(), brandingRoute(({ path: p }) => {
+        const file = resolveLocalFilePath(p);
+        if (!file) throw Object.assign(new Error('That file cannot be used.'), { status: 400 });
+        return branding.inspectBanner(file);
+    }));
+    router.post('/branding/banner-preview', express.json(), brandingRoute(({ path: p, key }) => {
+        const file = resolveLocalFilePath(p);
+        if (!file) throw Object.assign(new Error('That file cannot be used.'), { status: 400 });
+        return branding.bannerPreview(file, key);
+    }));
     // { id: preset or null }: what exports use when they don't name one.
     router.post('/branding/active', express.json(), brandingRoute(({ id }) => branding.setActive(id ? String(id) : null)));
     // Renders the server took but hasn't started yet (it checks the video's own audio first),
@@ -207,7 +219,8 @@ module.exports = function createRenderRouter({
 
         // Intro & Outro, from the saved setting only (an Audio Only export has no picture to join).
         // renderOpts.lineup (Dub Whole Series, a tab of a joined video): { preset, before, after,
-        // offset, prev }; renderOpts.introOutro: the same from an export queued before presets.
+        // offset, prev, sponsorTotal (a whole-series video's length) }, or { preset, logoOnly: true } (its logo-only copy: the logo, no clips or
+        // banner); renderOpts.introOutro: the same from an export queued before presets.
         const lineup = renderOpts.lineup && typeof renderOpts.lineup === 'object' ? renderOpts.lineup : {};
         const clips = (branding && !isAudioOnly)
             ? await branding.forRender({
@@ -217,6 +230,8 @@ module.exports = function createRenderRouter({
                 offset: lineup.offset,
                 prev: (Array.isArray(lineup.prev) ? lineup.prev : []).map((p) => resolveLocalFilePath(p)).filter(Boolean),
                 which: renderOpts.introOutro,
+                logoOnly: lineup.logoOnly === true,
+                sponsorTotal: lineup.sponsorTotal,
             }).catch((e) => {
                 console.warn(`[Render] Intro & Outro could not be read, exported without it: ${e.message}`);
                 return null;
@@ -229,6 +244,11 @@ module.exports = function createRenderRouter({
         const brandLogo = clips ? clips.logo : null;
         const missingLogo = clips ? clips.missingLogo : null;
         if (missingLogo) console.warn(`[Render] Intro & Outro logo not found, exported without it: ${missingLogo}`);
+        // The preset's sponsor banner, looping over the whole dubbed video; bannerAt: where this
+        // tab starts in a joined video (the loop goes on across the tabs).
+        const brandBanner = clips && clips.banner ? { ...clips.banner, at: clips.bannerAt || 0 } : null;
+        const missingBanner = clips ? clips.missingBanner : null;
+        if (missingBanner) console.warn(`[Render] Intro & Outro sponsor banner not found, exported without it: ${missingBanner}`);
 
         // 5. Run render and wait for completion
         renderVideo({
@@ -267,6 +287,7 @@ module.exports = function createRenderRouter({
             outroPath: null,
             brandLineup,
             brandLogo,
+            brandBanner,
             outputPath
         },
         (progress, eta) => { },
@@ -275,6 +296,7 @@ module.exports = function createRenderRouter({
                 const warnings = [...(info.warnings || [])];
                 if (missingClips.length) warnings.unshift(`Exported without ${missingClips.map((n) => `"${n}"`).join(' and ')}: the clip is not there any more. Add it again in Intro & Outro.`);
                 if (missingLogo) warnings.unshift(`Exported without the logo "${missingLogo}": the image is not there any more. Choose it again in Intro & Outro.`);
+                if (missingBanner) warnings.unshift(`Exported without the sponsor banner "${missingBanner}": the video is not there any more. Choose it again in Intro & Outro.`);
                 res.json({ success: true, message: 'Render completed successfully', outputPath: outputFile, ...(warnings.length ? { warning: warnings.join(' ') } : {}) });
             }
         },

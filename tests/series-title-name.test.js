@@ -138,6 +138,43 @@ describe('the files a title renames (titleRenames)', () => {
         assert.deepEqual(make(cleaned).titleRenames('T', D).map((x) => x.to), ['T', 'T_episodes']);
     });
 
+    test('the logo-only full video is Title_logo, its tab copies Title_01_logo...', () => {
+        const plan = {
+            parts: [{ outputs: [`${D}\\a_Khmer_Dubbed.mp4`, `${D}\\b_Khmer_Dubbed.mp4`], logoOutputs: [`${D}\\a_Khmer_Dubbed_logo.mp4`, `${D}\\b_Khmer_Dubbed_logo.mp4`] }],
+            fullMerged: `${D}\\Drama_Dubbed_full.mp4`,
+            fullMergedLogo: `${D}\\Drama_Dubbed_full_logo.mp4`,
+        };
+        assert.deepEqual(make(plan).titleRenames('T', D).map((r) => [r.from.split('\\').pop(), r.to]), [
+            ['a_Khmer_Dubbed.mp4', 'T_01'],
+            ['b_Khmer_Dubbed.mp4', 'T_02'],
+            ['a_Khmer_Dubbed_logo.mp4', 'T_01_logo'],
+            ['b_Khmer_Dubbed_logo.mp4', 'T_02_logo'],
+            ['Drama_Dubbed_full.mp4', 'T'],
+            ['Drama_Dubbed_full_episodes.txt', 'T_episodes'],
+            ['Drama_Dubbed_full_logo.mp4', 'T_logo'],
+            ['Drama_Dubbed_full_logo_episodes.txt', 'T_logo_episodes'],
+        ]);
+        const cleaned = { ...plan, partsCleaned: true, logoPartsCleaned: true };
+        assert.deepEqual(make(cleaned).titleRenames('T', D).map((x) => x.to), ['T', 'T_episodes', 'T_logo', 'T_logo_episodes']);
+    });
+
+    test('the logo-only full video split under 4 GB: its pieces are Title_logo_part01, Title_logo_part02', () => {
+        const plan = {
+            parts: [{ outputs: [] }], partsCleaned: true, logoPartsCleaned: true,
+            fullMerged: `${D}\\T.mp4`,
+            fullMergedLogo: `${D}\\Old_logo.mp4`, // deleted once split: its rename comes back "gone", no failure
+            logoSplit: { pieces: [`${D}\\Old_logo_part01.mp4`, `${D}\\Old_logo_part02.mp4`] },
+        };
+        assert.deepEqual(make(plan).titleRenames('New', D).map((r) => [r.from.split('\\').pop(), r.to]), [
+            ['T.mp4', 'New'],
+            ['T_episodes.txt', 'New_episodes'],
+            ['Old_logo.mp4', 'New_logo'],
+            ['Old_logo_episodes.txt', 'New_logo_episodes'],
+            ['Old_logo_part01.mp4', 'New_logo_part01'],
+            ['Old_logo_part02.mp4', 'New_logo_part02'],
+        ]);
+    });
+
     test('only files in the series folder, however its path is written', () => {
         const plan = { parts: [{ outputs: [`${D}\\a.mp4`, 'D:\\Elsewhere\\b.mp4'] }] };
         assert.deepEqual(make(plan).titleRenames('T', 'c:/Export/Drama_Dubbed/').map((x) => x.to), ['T_01']);

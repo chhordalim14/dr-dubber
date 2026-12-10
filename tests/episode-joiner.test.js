@@ -82,6 +82,32 @@ describe('episode joiner', { skip }, () => {
         assert.ok(fs.existsSync(path.join(out, 'S_Dubbed_full_episodes.txt')));
     });
 
+    // 2026-12-10: the logo-only full video of a 2 h series ran out of disk on its last step and
+    // said only "could not combine audio and video: Conversion failed!", after 13 minutes.
+    test('not enough disk space: said before the join starts, with what it needs', async (t) => {
+        t.mock.method(fs, 'statfsSync', () => ({ bavail: 10, bsize: 4096 })); // 40 KB free
+        const files = [path.join(vdir, 'E01.mp4'), path.join(vdir, 'E02.mp4')];
+        const id = await joiner.start({ parts: [files], partNumbers: [1], outDir: out, seriesName: 'S_Dubbed', fileName: 'S_Dubbed_nospace' });
+        const st = await waitJob(() => joiner.status(id));
+        assert.equal(st.parts[0].status, 'error');
+        assert.match(st.parts[0].error, /^not enough free disk space - joining needs about [\d.]+ GB free, 0\.0 GB is\. Free some space and try again\.$/);
+        assert.ok(!fs.existsSync(path.join(out, 'S_Dubbed_nospace.mp4')));
+        assert.ok(!fs.readdirSync(out).some((n) => n.startsWith('.join_tmp_')), 'no work folder made');
+    });
+
+    test('the disk filling up during the join is said as that, not "Conversion failed!"', async () => {
+        if (process.platform === 'win32') return; // the stand-in FFmpeg is a shell script
+        const fake = path.join(root, 'ff-full.sh');
+        fs.writeFileSync(fake, `#!/bin/sh\nfor a in "$@"; do [ "$a" = "-shortest" ] && { echo "Error writing trailer: No space left on device" >&2; echo "Conversion failed!" >&2; exit 1; }; done\nexec "${FF}" "$@"\n`);
+        fs.chmodSync(fake, 0o755);
+        const full = createEpisodeJoiner({ getFFmpegBinary: () => fake, getFFprobeBinary: () => FP, trackProcess: null, detectAvailableEncoders: async () => ({}), audioRepair: null });
+        const id = await full.start({ parts: [[path.join(vdir, 'E01.mp4'), path.join(vdir, 'E02.mp4')]], partNumbers: [1], outDir: out, seriesName: 'S_Dubbed', fileName: 'S_Dubbed_full2' });
+        const st = await waitJob(() => full.status(id));
+        assert.equal(st.parts[0].status, 'error');
+        assert.match(st.parts[0].error, /^not enough free disk space - joining needs about [\d.]+ GB free, [\d.]+ GB is \(could not combine audio and video: Conversion failed!\)\. Free some space and try again\.$/);
+        assert.ok(!fs.existsSync(path.join(out, 'S_Dubbed_full2.mp4')));
+    });
+
     test('a file written after the part was joined (a part dubbed again) rebuilds it', async () => {
         const src = path.join(root, 'redub.mp4');
         fs.copyFileSync(path.join(vdir, 'E01.mp4'), src);

@@ -171,6 +171,29 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
     // Stop this part's work: the job was cancelled, or the other half of the part failed.
     const aborted = (job) => job.cancelled || !!job.partFailed;
 
+    // Disk space where the join writes (its work folder and the finished file are both in outDir).
+    // A joined video needs about twice its size free: video.mp4 and the finished file exist
+    // together for its last step (measured 2026-12-10: 15 GB at the peak for a 6.4 GB video, its
+    // episodes converted). Run out, and FFmpeg only says "Conversion failed!" after the whole join.
+    const GB = 1024 ** 3;
+    const fmtGB = (b) => `${(b / GB).toFixed(1)} GB`;
+    function freeBytes(dir) {
+        try { const s = fs.statfsSync(dir); return s.bavail * s.bsize; } catch (e) { return null; }
+    }
+    function sizeOf(file) { try { return fs.statSync(file).size; } catch (e) { return 0; } }
+    const spaceNeeded = (part) => part.episodes.reduce((s, e) => s + sizeOf(e.path), 0) * (part.audioOnly ? 1.1 : 2.1);
+    function noSpaceError(part, outDir, cause) {
+        const need = spaceNeeded(part);
+        const free = freeBytes(outDir);
+        return new Error(`not enough free disk space - joining needs about ${fmtGB(need)} free${free !== null ? `, ${fmtGB(free)} is` : ''}${cause ? ` (${cause})` : ''}. Free some space and try again.`);
+    }
+    // A failed step that was the disk filling up (or left it all but full).
+    function diskFull(outDir, tail) {
+        if (/no space left|disk full|ENOSPC/i.test(String(tail || ''))) return true;
+        const free = freeBytes(outDir);
+        return free !== null && free < 512 * 1024 ** 2;
+    }
+
     function runFFmpeg(job, args, { onProgressSec } = {}) {
         return new Promise((resolve) => {
             const proc = track(job, spawn(getFFmpegBinary(), args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
@@ -380,7 +403,7 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
         fs.writeFileSync(listFile, pieces.map((pc) => `file ${quote(pc.file)}\nduration ${pc.duration.toFixed(6)}`).join('\n') + '\n');
         const r = await runFFmpeg(job, ['-hide_banner', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-i', listFile,
             '-map', '0:v:0', '-c', 'copy', ...(copyable && eps[0].video.codec === 'hevc' ? ['-tag:v', 'hvc1'] : []), '-an', '-sn', '-dn', outPath]);
-        if (r.code !== 0) throw new Error(`could not join video: ${lastLine(r.tail)}`);
+        if (r.code !== 0) throw Object.assign(new Error(`could not join video: ${lastLine(r.tail)}`), { tail: r.tail });
     }
 
     // Episode start times: handy for YouTube chapters and for finding an episode. Also how a
@@ -458,6 +481,13 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                     console.log(`[Join] ${path.basename(part.outPath)}: already joined, reused`);
                     continue;
                 }
+                // Not enough space for it: said now, not after the whole join has run.
+                const free = freeBytes(job.outDir);
+                if (free !== null && free < spaceNeeded(part)) {
+                    Object.assign(part, { status: 'error', error: noSpaceError(part, job.outDir).message });
+                    console.warn(`[Join] Part ${p + 1}:`, part.error);
+                    continue;
+                }
                 const workDir = path.join(job.outDir, `.join_tmp_${job.id.slice(0, 8)}_${p}`);
                 fs.mkdirSync(workDir, { recursive: true });
                 // Progress: audio pass + video pass (video pass is ~free when copied).
@@ -497,7 +527,7 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                     const partial = partialPath(job, part); // each job its own: two jobs on one part never delete each other's
                     const r = await runFFmpeg(job, ['-hide_banner', '-nostdin', '-y', '-i', videoPath, '-i', audioPath, '-map', '0:v:0', '-map', '1:a:0',
                         '-c', 'copy', '-movflags', '+faststart', '-shortest', partial]);
-                    if (r.code !== 0) throw new Error(`could not combine audio and video: ${lastLine(r.tail)}`);
+                    if (r.code !== 0) throw Object.assign(new Error(`could not combine audio and video: ${lastLine(r.tail)}`), { tail: r.tail });
                     fs.renameSync(partial, part.outPath);
                     fs.writeFileSync(episodesListPath(part), episodesListText(part));
                     part.status = 'done';
@@ -506,8 +536,9 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                 } catch (e) {
                     if (job.cancelled) { part.status = 'cancelled'; break; }
                     part.status = 'error';
-                    part.error = e.message;
-                    console.warn(`[Join] Part ${p + 1} failed:`, e.message);
+                    // Checked before its temporary files are removed (finally), while the disk is still full.
+                    part.error = diskFull(job.outDir, e.tail || e.message) ? noSpaceError(part, job.outDir, e.message).message : e.message;
+                    console.warn(`[Join] Part ${p + 1} failed:`, part.error);
                 } finally {
                     // Retried: on Windows an FFmpeg that is still exiting keeps its files locked (EBUSY).
                     fs.rm(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 1000 }, () => { });

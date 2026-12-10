@@ -1931,6 +1931,9 @@
                   </div>
                 </div>
 
+                <!-- The sponsor banner exports get (Intro & Outro preset "Used for exports"): drag to move,
+                     pull the corner to resize. Under the Video text and subtitles, as in the export: js/intro-outro.js -->
+                <div id="preview-banner-layer" class="hidden"><div id="preview-banner" title="Sponsor banner: drag to move, pull the corner to resize (Intro &amp; Outro)"><video id="preview-banner-video" muted loop playsinline></video><span class="pb-handle" data-corner="bl" aria-hidden="true"></span><span class="pb-handle" data-corner="br" aria-hidden="true"></span></div></div>
                 <div id="free-text-layer" class="absolute inset-0 w-full h-full pointer-events-none"></div>
                 <!-- The logo exports get (Intro & Outro preset "Used for exports"), where they get it: js/intro-outro.js -->
                 <div id="preview-logo-layer" class="pointer-events-none hidden" aria-hidden="true"><img id="preview-logo" alt=""></div>
@@ -3609,6 +3612,12 @@
               <label class="ds-inline-switch">
                 <input id="ds-keep-full" type="checkbox" class="ds-switch ds-switch--sm" checked>
                 <span>Keep only the joined full video (remove part files)</span>
+              </label>
+            </div>
+            <div id="ds-logo-copy-row" class="ds-hf-sub" title="Two full videos: Title.mp4 with everything the Intro &amp; Outro preset adds (sponsor banner, intro, outro and inside clips), and Title_logo.mp4 - the same dubbed movie with only the logo. Every tab is exported twice, so the export takes about twice as long.">
+              <label class="ds-inline-switch">
+                <input id="ds-logo-copy" type="checkbox" class="ds-switch ds-switch--sm">
+                <span>Also make a logo-only full video (_logo: no banner or clips)</span>
               </label>
             </div>
             <!-- Intro & Outro: the preset this series' exports get (js/intro-outro.js) -->
@@ -6018,6 +6027,10 @@
             <!-- The preset's logo: an image in a corner of the dubbed video (js/intro-outro.js renderLogo).
                  Above the lanes, so its size and corner are in view when the window opens. -->
             <section id="io-logo" class="io-lane io-logo-card"></section>
+            <!-- The preset's sponsor banner: a video looping over the dubbed video (js/intro-outro.js renderBanner). -->
+            <section id="io-banner" class="io-lane io-logo-card"></section>
+            <!-- Sponsor clips spread over a Dub Whole Series full video by its length (js/intro-outro.js renderSponsors). -->
+            <section id="io-sponsors" class="io-lane io-logo-card"></section>
             <div id="io-lanes" class="io-lanes"></div>
           </div>
         </main>

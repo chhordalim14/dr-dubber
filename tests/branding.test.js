@@ -88,7 +88,7 @@ test('what an export gets: the active preset or the one it names, in lineup orde
     r = await b.forRender({ preset: other.id });
     assert.deepEqual([r.before, r.after], [[], [p('logo_1.mp4')]]);
     assert.equal((await b.forRender({ preset: 'deleted-one' })).preset, 'Main', 'a deleted preset: the active one');
-    assert.deepEqual(await b.forRender({ preset: 'none' }), { before: [], inserts: [], after: [], logo: null, missing: [], missingLogo: null, preset: null });
+    assert.deepEqual(await b.forRender({ preset: 'none' }), { before: [], inserts: [], after: [], logo: null, missing: [], missingLogo: null, banner: null, missingBanner: null, bannerAt: 0, preset: null });
     b.setActive(null);
     assert.equal((await b.forRender()).preset, null, 'no active preset: no clips');
     assert.equal((await b.forRender({ preset: main.id })).before.length, 2);
@@ -139,7 +139,7 @@ test('the first version\'s intro and outro become the library and an active "Def
 test('a damaged settings file (e.g. zeroed by a crash) means no clips', async () => {
     const dir = tmp();
     fs.writeFileSync(file(dir), Buffer.alloc(64));
-    assert.deepEqual(await createBranding({ file: file(dir), probe }).forRender(), { before: [], inserts: [], after: [], logo: null, missing: [], missingLogo: null, preset: null });
+    assert.deepEqual(await createBranding({ file: file(dir), probe }).forRender(), { before: [], inserts: [], after: [], logo: null, missing: [], missingLogo: null, banner: null, missingBanner: null, bannerAt: 0, preset: null });
 });
 
 test('the clips come only from the saved setting, never from an export request', () => {
@@ -246,6 +246,23 @@ test('a tab of a joined video says nothing about inside clips that belong to the
 });
 
 // ── Logo (a preset's image over the dubbed video) ──
+
+test('a logo-only export (Dub Whole Series\' copy) gets the preset\'s logo and nothing else', async () => {
+    const dir = tmp();
+    const b = createBranding({ file: file(dir), probe });
+    const [intro] = (await b.addClips([touch(dir, 'intro_3.mp4')])).added;
+    const png = touch(dir, 'logo.png');
+    const mp4 = touch(dir, 'sponsor.mp4');
+    b.savePreset({ name: 'A', items: [{ clipId: intro, place: 'before' }, { clipId: intro, place: 'at', at: 30 }], logo: { path: png }, banner: { path: mp4 } });
+    const full = await b.forRender({});
+    assert.ok(full.before.length && full.inserts.length && full.banner && full.logo, 'the export as the preset says');
+    const copy = await b.forRender({ logoOnly: true });
+    assert.deepEqual([copy.before, copy.inserts, copy.after, copy.banner], [[], [], [], null]);
+    assert.equal(copy.logo.path, png);
+    fs.unlinkSync(png);
+    assert.equal((await b.forRender({ logoOnly: true })).missingLogo, 'logo.png');
+    assert.equal((await b.forRender({ logoOnly: true, preset: 'none' })).logo, null);
+});
 
 test('a preset keeps a logo: checked when set, kept when only its corner, size, opacity or distance change', async () => {
     const dir = tmp();

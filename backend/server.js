@@ -1915,7 +1915,10 @@ app.use('/api', require('./routes/render')({
     upload, renderVideo, cancelRender, getRenderProgress, renderingCount, renderingOutputs, searchBusy: isSearchBusy, audioRepair,
     maxRenders: () => pcProfile.limits().renders,
     memoryHold: () => memoryGuard.holdReason('render'),
-    branding: require('./lib/branding').createBranding({ file: BRANDING_FILE, probe: probeMediaFile }),
+    branding: require('./lib/branding').createBranding({
+        file: BRANDING_FILE, probe: probeMediaFile,
+        ffmpeg: getFFmpegBinary, bannerDir: path.join(SEPARATED_DIR, 'sponsor-banners'),
+    }),
     embedCover: (video, cover) => require('./lib/embed-cover').embedCover({ ffmpeg: getFFmpegBinary(), video, cover, trackProcess }),
 }));
 // On-screen subtitle detection (the render blurs them while they show).

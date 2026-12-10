@@ -23,6 +23,11 @@ const COPY_EXTS = new Set(['.mp4', '.m4v', '.mov', '.mkv', '.webm']); // other c
 // Audio-only files (audio dramas): AAC and MP3 are cut by stream copy into their own
 // container; any other codec (WMA, AC3, FLAC, Opus...) is converted to AAC .m4a.
 const AUDIO_COPY = { aac: '.m4a', mp3: '.mp3' };
+// "Under 4 GB" (Dub Whole Series' logo-only full video): 4,000,000,000 bytes, which is under
+// 4 GiB too, so it holds for upload limits and for FAT32 USB drives alike. Pieces are aimed at
+// 90% of it: cutting at an episode start makes them a little uneven.
+const SIZE_LIMIT_BYTES = 4e9;
+const SIZE_AIM_SHARE = 0.9;
 
 function fmtClock(sec) {
     const s = Math.max(0, Math.round(sec));
@@ -286,6 +291,10 @@ function createVideoSplitter({ getFFmpegBinary, getFFprobeBinary, trackProcess }
                 offset += duration;
             }
             if (!job.parts.length) throw new Error('No parts were written.');
+            if (job.underSize) { // startUnderSize checks the pieces and finishes the job
+                job.episodeCuts = cuts.filter(c => c.episode).length;
+                return;
+            }
             const lines = job.parts.map((p, i) => `Part ${String(i + 1).padStart(2, '0')}  ${fmtClock(p.start)} - ${fmtClock(p.start + p.duration)}  (${fmtClock(p.duration)})  ${path.basename(p.outPath)}`);
             fs.writeFileSync(path.join(job.outDir, `${job.baseName}_parts.txt`),
                 `${src.name}\nSplit into ${job.parts.length} parts. After dubbing, render each part and join them with Join Episodes to get the full movie back.\n\n${lines.join('\n')}\n`);
@@ -323,12 +332,71 @@ function createVideoSplitter({ getFFmpegBinary, getFFprobeBinary, trackProcess }
         return job.id;
     }
 
+    // One video over maxBytes -> pieces under it, beside it, cut where an episode starts (its
+    // "<name>_episodes.txt") and stream-copied: "<name>_part01.mp4", "<name>_part02.mp4"...
+    // Each piece is checked; one still over gets the split done again in one more piece. With
+    // deleteOriginal the video goes once its pieces are all there and as long as it was. A video
+    // under maxBytes is left alone (status: done, unsplit).
+    async function startUnderSize({ file, maxBytes = SIZE_LIMIT_BYTES, deleteOriginal = false }) {
+        const src = await inspect(file);
+        if (src.audioOnly) throw new Error('Only a video is split by size.');
+        const ext = path.extname(src.path).toLowerCase();
+        const job = { id: crypto.randomUUID(), status: 'running', phase: 'analyzing', percent: 0, error: null, cancelled: false, proc: null,
+            src, outDir: path.dirname(src.path), partCount: 1, baseName: path.basename(src.path, path.extname(src.path)),
+            ext: COPY_EXTS.has(ext) ? ext : '.mkv', parts: [], underSize: true, size: fs.statSync(src.path).size, unsplit: false, originalDeleted: false };
+        jobs.set(job.id, job);
+        runUnderSize(job, maxBytes, deleteOriginal);
+        return job.id;
+    }
+
+    async function runUnderSize(job, maxBytes, deleteOriginal) {
+        const gb = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
+        const removePieces = () => job.parts.forEach(p => fs.rmSync(p.outPath, { force: true }));
+        try {
+            if (job.size <= maxBytes) return Object.assign(job, { status: 'done', percent: 100, unsplit: true });
+            let free = null;
+            try { const st = fs.statfsSync(job.outDir); free = st.bavail * st.bsize; } catch (e) { }
+            if (free !== null && free < job.size * 1.05) throw new Error(`not enough free disk space - splitting needs about ${gb(job.size * 1.05)} free, ${gb(free)} is`);
+            for (let n = Math.max(2, Math.ceil(job.size / (maxBytes * SIZE_AIM_SHARE))), tries = 0; ; n++, tries++) {
+                if (job.src.duration / n < MIN_PART_SEC * 2) throw new Error('the pieces would be too short');
+                Object.assign(job, { partCount: n, parts: [], phase: 'analyzing', percent: 0 });
+                await runJob(job);
+                if (job.status !== 'running') return; // stopped or failed (runJob said why)
+                job.parts.forEach(p => { p.size = fs.statSync(p.outPath).size; });
+                const over = job.parts.find(p => p.size >= maxBytes);
+                if (!over) break;
+                removePieces();
+                if (tries >= 2) throw new Error(`a piece was still ${gb(over.size)}`);
+            }
+            const total = job.parts.reduce((s, p) => s + p.duration, 0);
+            if (Math.abs(total - job.src.duration) > 2) {
+                removePieces();
+                throw new Error(`the pieces are ${fmtClock(total)} long, the video ${fmtClock(job.src.duration)}`);
+            }
+            if (deleteOriginal) {
+                fs.rmSync(job.src.path, { force: true });
+                job.originalDeleted = true;
+            }
+            console.log(`[Split] ${job.src.name}: ${gb(job.size)} -> ${job.parts.map(p => gb(p.size)).join(' + ')} (${job.episodeCuts}/${job.parts.length - 1} cuts at an episode start)`);
+            Object.assign(job, { status: 'done', percent: 100 });
+        } catch (e) {
+            if (job.cancelled) {
+                job.status = 'cancelled';
+                removePieces();
+            } else {
+                Object.assign(job, { status: 'error', error: e.message });
+                console.warn('[Split] Under size failed:', e.message);
+            }
+        }
+    }
+
     function status(jobId) {
         const job = jobs.get(jobId);
         if (!job) return null;
         return {
-            status: job.status, phase: job.phase, percent: job.percent, error: job.error, outDir: job.outDir, episodeCuts: job.episodeCuts || 0,
-            parts: job.parts.map(p => ({ outPath: p.outPath, start: p.start, duration: p.duration, quietCut: p.quietCut }))
+            status: job.status, phase: job.phase, percent: job.status === 'done' ? 100 : Math.min(99, job.percent), error: job.error, outDir: job.outDir, episodeCuts: job.episodeCuts || 0,
+            parts: job.parts.map(p => ({ outPath: p.outPath, start: p.start, duration: p.duration, quietCut: p.quietCut, size: p.size })),
+            ...(job.underSize ? { size: job.size, unsplit: job.unsplit, originalDeleted: job.originalDeleted } : {})
         };
     }
 
@@ -340,7 +408,7 @@ function createVideoSplitter({ getFFmpegBinary, getFFprobeBinary, trackProcess }
         return true;
     }
 
-    return { inspect, start, status, cancel };
+    return { inspect, start, startUnderSize, status, cancel };
 }
 
-module.exports = { createVideoSplitter, episodeStartsFor, episodeAnchors };
+module.exports = { createVideoSplitter, episodeStartsFor, episodeAnchors, SIZE_LIMIT_BYTES };
