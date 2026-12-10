@@ -17,6 +17,10 @@
   let busy = false;
   const codeDrafts = {};
   let proxyEdit = null; // account id whose proxy is being changed
+  let signOpen = null; // account id whose "Sign in again" box is open under its line
+  // id -> { pass, addr }: what was typed / picked in that box. The password stays in this window's
+  // memory only (for "Try again" after a failed sign-in) and is dropped once the Gmail is ready.
+  const signDrafts = {};
   let menuOpen = null; // account id whose "⋯" menu is open
   let addOpen = null; // Add Gmail form shown (null: open while there is no Gmail yet)
   let settingsOpen = false;
@@ -134,6 +138,66 @@
 #gemini-web-modal .gw-empty b{font-size:14px;color:var(--text-bright)}
 #gemini-web-modal .gw-spin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid var(--gw-info);border-top-color:transparent;animation:gwspin .8s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes gwspin{to{transform:rotate(360deg)}}
+#gemini-web-modal .gw-box.warn{border-color:color-mix(in srgb,var(--gw-warn) 45%,transparent);background:color-mix(in srgb,var(--gw-warn) 7%,var(--gw-page))}
+#gemini-web-modal .gw-fix{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12.5px;color:var(--text-primary)}
+#gemini-web-modal .gw-fix .gw-sp{flex:1 1 200px;min-width:0}
+#gemini-web-modal .gw-fix b{color:var(--gw-warn)}
+#gemini-web-modal .gw-stitle{font-size:12.5px;color:var(--text-secondary);margin-bottom:8px}
+#gemini-web-modal .gw-stitle b{color:var(--text-bright)}
+#gemini-web-modal .gw-addr{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;font-size:12.5px;color:var(--text-secondary)}
+#gemini-web-modal .gw-chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;border:1px solid var(--gw-line);color:var(--text-primary);background:var(--gw-card)}
+#gemini-web-modal .gw-chip:hover{border-color:color-mix(in srgb,var(--text-muted) 55%,var(--gw-line))}
+#gemini-web-modal .gw-chip.sel{color:var(--gw-ok);border-color:var(--gw-ok);box-shadow:inset 0 0 0 1px var(--gw-ok);background:color-mix(in srgb,var(--gw-ok) 8%,var(--gw-card))}
+#gemini-web-modal .gw-chip small{font-weight:600;color:var(--gw-bad)}
+/* The map: the Router in the middle, every Gmail around it, a line each coloured by its state. */
+#gemini-web-modal .gw-card.map{padding:0;overflow:hidden}
+#gemini-web-modal .gw-scene{--sky1:color-mix(in srgb,var(--gw-info) 16%,var(--gw-card));--sky2:var(--gw-card);--hill:color-mix(in srgb,var(--gw-info) 12%,var(--gw-card));--hill2:color-mix(in srgb,#6366f1 14%,var(--gw-card));position:relative;height:400px;background:radial-gradient(120% 90% at 50% 0%,var(--sky1),var(--sky2) 70%);overflow:hidden;user-select:none}
+#gemini-web-modal .gw-scene > svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#gemini-web-modal .gw-scene .ring{fill:none;stroke:color-mix(in srgb,var(--gw-info) 22%,transparent);stroke-dasharray:2 7}
+#gemini-web-modal .gw-scene .hill{fill:var(--hill)}#gemini-web-modal .gw-scene .hill2{fill:var(--hill2)}
+#gemini-web-modal .gw-scene .wire{fill:none;stroke-width:7;stroke-linecap:round;stroke:color-mix(in srgb,var(--c) 30%,transparent)}
+#gemini-web-modal .gw-scene .core-line{fill:none;stroke-width:2.5;stroke-linecap:round;stroke:var(--c)}
+#gemini-web-modal .gw-scene .flow{fill:none;stroke-width:2.5;stroke-linecap:round;stroke:#fff;stroke-opacity:.85;stroke-dasharray:1 14;animation:gwflow 2.4s linear infinite}
+#gemini-web-modal .gw-scene .flow.busy{stroke-dasharray:6 10;animation-duration:.7s}
+@keyframes gwflow{to{stroke-dashoffset:-30}}
+#gemini-web-modal .gw-scene g.st-ready{--c:var(--gw-ok)}#gemini-web-modal .gw-scene g.st-busy{--c:var(--gw-busy)}#gemini-web-modal .gw-scene g.st-limited{--c:var(--gw-warn)}
+#gemini-web-modal .gw-scene g.st-signed_out,#gemini-web-modal .gw-scene g.st-error{--c:var(--gw-bad)}#gemini-web-modal .gw-scene g.st-starting{--c:var(--gw-info)}
+#gemini-web-modal .gw-scene g.st-off{--c:var(--text-muted)}
+#gemini-web-modal .gw-scene g.st-signed_out .core-line,#gemini-web-modal .gw-scene g.st-error .core-line,#gemini-web-modal .gw-scene g.st-off .core-line{stroke-dasharray:5 6}
+#gemini-web-modal .gw-mote{position:absolute;width:5px;height:5px;border-radius:50%;background:color-mix(in srgb,var(--gw-info) 40%,#fff);opacity:.55;animation:gwmote 9s ease-in-out infinite}
+@keyframes gwmote{0%,100%{transform:translate(0,0)}50%{transform:translate(10px,-16px);opacity:.15}}
+#gemini-web-modal .gw-core{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;pointer-events:none}
+#gemini-web-modal .gw-core i{position:relative;display:grid;place-items:center;width:72px;height:72px;border-radius:22px;color:#fff;background:linear-gradient(135deg,#38bdf8,#6366f1);box-shadow:0 10px 30px -8px rgb(99 102 241 / .7),inset 0 0 0 3px rgb(255 255 255 / .25);transform:rotate(45deg)}
+#gemini-web-modal .gw-core i svg{width:30px;height:30px;transform:rotate(-45deg)}
+#gemini-web-modal .gw-core i::after{content:"";position:absolute;inset:-8px;border-radius:28px;border:2px solid color-mix(in srgb,var(--gw-ok) 60%,transparent);opacity:0}
+#gemini-web-modal .gw-core.on i::after{animation:gwpulse 2.6s ease-out infinite}
+#gemini-web-modal .gw-core.off i{filter:grayscale(.85);opacity:.75}
+@keyframes gwpulse{0%{opacity:.9;transform:scale(.92)}100%{opacity:0;transform:scale(1.35)}}
+#gemini-web-modal .gw-core > span{display:flex;flex-direction:column;align-items:center;margin-top:14px;padding:4px 12px 5px;border-radius:10px;background:color-mix(in srgb,var(--gw-card) 88%,transparent);box-shadow:0 2px 10px -4px rgb(0 0 0 / .25)}
+#gemini-web-modal .gw-core b{font-size:15px;font-weight:700;color:var(--text-bright)}
+#gemini-web-modal .gw-core small{font-size:12px;font-weight:600;color:var(--c,var(--text-secondary))}
+#gemini-web-modal .gw-node{--c:var(--text-muted);position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:7px;height:34px;padding:0 12px 0 10px;border-radius:11px;font-size:12.5px;font-weight:600;color:var(--text-bright);background:var(--gw-card);border:1px solid var(--gw-line);box-shadow:0 6px 18px -8px rgb(0 0 0 / .35);white-space:nowrap;transition:transform .15s,box-shadow .15s}
+#gemini-web-modal .gw-node:hover{transform:translate(-50%,-50%) translateY(-2px);box-shadow:0 10px 22px -8px rgb(0 0 0 / .45);border-color:color-mix(in srgb,var(--c) 55%,var(--gw-line))}
+#gemini-web-modal .gw-node > i{width:9px;height:9px;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 22%,transparent)}
+#gemini-web-modal .gw-node.busy > i{animation:gwblink 1s ease-in-out infinite}
+@keyframes gwblink{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--c) 10%,transparent)}}
+#gemini-web-modal .gw-node em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--text-secondary)}
+#gemini-web-modal .gw-node.ready{--c:var(--gw-ok)}#gemini-web-modal .gw-node.busy{--c:var(--gw-busy)}#gemini-web-modal .gw-node.limited{--c:var(--gw-warn)}
+#gemini-web-modal .gw-node.signed_out,#gemini-web-modal .gw-node.error{--c:var(--gw-bad)}#gemini-web-modal .gw-node.starting{--c:var(--gw-info)}
+#gemini-web-modal .gw-node.off{opacity:.55}
+#gemini-web-modal .gw-node.signed_out,#gemini-web-modal .gw-node.error{border-color:color-mix(in srgb,var(--gw-bad) 45%,var(--gw-line))}
+#gemini-web-modal .gw-mapbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;padding:12px 20px;border-top:1px solid var(--gw-line);font-size:12.5px;color:var(--text-secondary)}
+#gemini-web-modal .gw-mapbar b{margin-right:4px;font-size:14px;font-weight:700;color:var(--text-bright);font-variant-numeric:tabular-nums}
+#gemini-web-modal .gw-mapbar .live{display:inline-flex;align-items:center;gap:8px}
+#gemini-web-modal .gw-mapbar .live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--text-muted)}
+#gemini-web-modal .gw-mapbar .live.on::before{background:var(--gw-ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--gw-ok) 25%,transparent)}
+#gemini-web-modal .gw-mapbar .gw-sp{flex:1}
+#gemini-web-modal .gw-mapbar .gw-bar{width:110px;margin:0}
+#gemini-web-modal .gw-maphint{padding:0 20px 12px;margin-top:-4px}
+#gemini-web-modal .gw-row.gw-flash{animation:gwflash 1.6s ease-out}
+@keyframes gwflash{0%,30%{background:color-mix(in srgb,var(--gw-info) 16%,transparent)}100%{background:transparent}}
+@media (prefers-reduced-motion:reduce){#gemini-web-modal .gw-scene *,#gemini-web-modal .gw-core i::after{animation:none!important}}
+@media (max-width:700px){#gemini-web-modal .gw-scene{height:330px}#gemini-web-modal .gw-node span{display:none}#gemini-web-modal .gw-node{padding:0 9px}}
 @media (max-width:700px){#gemini-web-modal .gw-row{grid-template-columns:36px minmax(0,1fr) auto}#gemini-web-modal .gw-credit{display:none}#gemini-web-modal .gw-modes,#gemini-web-modal .gw-tiles{grid-template-columns:1fr}}
 `;
 
@@ -143,7 +207,6 @@
     globe: svg('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>'),
     route: svg('<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>'),
     users: svg('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'),
-    chart: svg('<path d="M3 3v18h18"/><path d="M7 16l4-6 4 3 5-7"/>'),
     sliders: svg('<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>'),
     alert: svg('<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>'),
     chev: svg('<path d="m6 9 6 6 6-6"/>'),
@@ -172,7 +235,7 @@
     if (v === 'auto') return { autoProxy: true };
     if (v.startsWith('id:')) return { proxyId: v.slice(3) };
     if (v === 'custom') return { proxy: (root.querySelector(`[data-proxy-custom="${CSS.escape(id)}"]`) || {}).value || '' };
-    return { proxy: '' };
+    return { noProxy: true };
   }
 
   async function api(path, opts = {}) {
@@ -228,11 +291,51 @@
       action = `<div class="gw-form" style="margin-top:8px"><button data-act="show" data-id="${esc(a.id)}" class="gw-btn pri">Show window</button></div>`;
     }
     const failed = s.state === 'failed';
+    if (failed) {
+      // The password typed for the last try is still here: the proxy buttons sign in again at once.
+      const proxyFailed = s.proxyFailed || /proxy/i.test(s.message || '');
+      action = `<div class="gw-form" style="margin-top:8px">
+        ${proxyFailed ? `<button data-act="retry" data-addr="pc" data-id="${esc(a.id)}" class="gw-btn pri">Sign in from this PC</button>
+        <button data-act="retry" data-addr="auto" data-id="${esc(a.id)}" class="gw-btn">Try another proxy</button>`
+        : `<button data-act="retry" data-id="${esc(a.id)}" class="gw-btn pri">Try again</button>`}
+        <button data-act="cancel" data-id="${esc(a.id)}" class="gw-btn">Close</button></div>`;
+    }
     return `<div class="gw-extra"><div class="gw-box ${failed ? 'fail' : 'sign'}" style="font-size:12.5px">
       ${s.state === 'working' ? '<span class="gw-spin"></span>' : ''}<b>${failed ? 'Sign-in failed:' : 'Sign-in:'}</b> ${esc(s.message)}${s.visible ? ' <span class="gw-muted">(window shown)</span>' : ''}
       ${detail}${action}
       ${!failed ? `<div style="margin-top:6px"><button data-act="cancel" data-id="${esc(a.id)}" class="gw-btn" style="padding:3px 9px">Cancel</button></div>` : ''}
     </div></div>`;
+  }
+
+  // Where Google should see a Gmail from when it signs in again. A dead proxy is not offered first.
+  function defaultAddr(a) {
+    const failedOnProxy = a.signIn && a.signIn.state === 'failed' && a.signIn.proxyFailed;
+    if (!a.proxy) return 'pc';
+    if (!a.proxyDead && !failedOnProxy) return 'keep';
+    return (data.proxySummary || {}).ownProxies ? 'auto' : 'pc';
+  }
+  const addrOf = (a) => (signDrafts[a.id] && signDrafts[a.id].addr) || defaultAddr(a);
+
+  // "Sign in again" opens this under the Gmail's own line: its password and where it signs in from.
+  function signBox(a) {
+    if (signOpen !== a.id) return '';
+    const addr = addrOf(a);
+    const chip = (key, label) => `<button type="button" data-act="addr" data-addr="${key}" data-id="${esc(a.id)}" class="gw-chip${addr === key ? ' sel' : ''}">${label}</button>`;
+    const chips = [
+      a.proxy ? chip('keep', `Its proxy${a.ip ? ` ${esc(a.ip)}` : ''}${a.proxyDead ? ' <small>not answering</small>' : ''}`) : '',
+      chip('auto', 'Another proxy'),
+      chip('pc', "This PC's address")
+    ].join('');
+    return `<div class="gw-extra"><div class="gw-box sign">
+        <div class="gw-stitle">Sign in again: <b>${esc(a.email)}</b></div>
+        <div class="gw-form">
+          <input data-signpass="${esc(a.id)}" type="password" autocomplete="new-password" placeholder="Password" class="gw-input" />
+          <button data-act="signin-go" data-id="${esc(a.id)}" class="gw-btn pri" style="padding:0 18px">Sign in</button>
+          <button data-act="signin-close" data-id="${esc(a.id)}" class="gw-btn">Cancel</button>
+        </div>
+        <div class="gw-addr"><span>Google sees it from:</span>${chips}</div>
+        <div class="gw-hint">The password is only typed into Google's page; it is not saved.</div>
+      </div></div>`;
   }
 
   function row(a) {
@@ -251,9 +354,16 @@
     ].filter(Boolean).join(' · ');
     const shared = sameIp.length ? ` <span class="gw-tag bad" title="Same address as ${esc(sameIp.join(', '))}: Google can tie them together.">shared address</span>` : '';
     // The state already says "Out of credits"; the error line is for sign-in problems and errors.
-    const err = a.error && (a.state === 'signed_out' || a.state === 'error') ? `<div class="gw-err" title="${esc(a.error)}">${esc(a.error)}</div>` : '';
-    const primary = needsSignIn ? `<button data-act="signin" data-id="${esc(a.id)}" class="gw-btn pri">Sign in again</button>`
+    const err = a.error && !a.proxyDead && (a.state === 'signed_out' || a.state === 'error') ? `<div class="gw-err" title="${esc(a.error)}">${esc(a.error)}</div>` : '';
+    const canSignIn = (needsSignIn || a.state === 'error') && !signingIn;
+    const primary = canSignIn ? `<button data-act="signin" data-id="${esc(a.id)}" class="gw-btn${needsSignIn ? ' pri' : ''}">${signOpen === a.id ? 'Close' : 'Sign in again'}</button>`
       : a.state === 'ready' ? `<button data-act="test" data-id="${esc(a.id)}" class="gw-btn">Test</button>` : '';
+    // A proxy that stopped answering: change it in one tap, no menu and no Save.
+    const fix = a.proxyDead && !signingIn && signOpen !== a.id ? `<div class="gw-extra"><div class="gw-box warn gw-fix">
+        <span class="gw-sp" title="${esc(a.error || '')}"><b>Its proxy is not answering.</b> ${esc(a.proxy || '')}</span>
+        <button data-act="auto-proxy" data-id="${esc(a.id)}" class="gw-btn pri">Another proxy</button>
+        <button data-act="use-pc" data-id="${esc(a.id)}" class="gw-btn">Use this PC</button>
+      </div></div>` : '';
     const menu = menuOpen === a.id ? `<div class="gw-menu" data-menu="${esc(a.id)}">
         <button data-act="proxy" data-id="${esc(a.id)}">Proxy…</button>
         <button data-act="auto-proxy" data-id="${esc(a.id)}" title="Another working address no other Gmail uses (your proxies first)">Change proxy</button>
@@ -268,23 +378,42 @@
           <button data-act="proxy-cancel" data-id="${esc(a.id)}" class="gw-btn">Cancel</button></div>
         <div class="gw-hint">Google then sees this Gmail only from the proxy's address. Signing in again uses it too.</div>
       </div></div>` : '';
-    return `<div class="gw-row ${a.enabled ? '' : 'off'}">
+    return `<div class="gw-row ${a.enabled ? '' : 'off'}" data-row="${esc(a.id)}">
       <span class="gw-ava ${esc(st)}" title="${esc(label)}">${esc((a.email || '?').charAt(0))}</span>
       <div style="min-width:0"><div class="gw-email" title="${esc(a.email)}">${esc(a.email)}</div>
         <div class="gw-meta">${meta}${shared}</div>${err}</div>
       ${credits(a)}
       <div class="gw-actions">${primary}<button data-act="menu" data-id="${esc(a.id)}" class="gw-btn icon" title="More">${I.more}</button></div>
       ${menu}
-    </div>${editing}${signInBlock(a)}`;
+    </div>${editing}${fix}${signBox(a)}${signInBlock(a)}`;
   }
 
-  // Ready Gmails, credits left on the working ones, and who answered in the last hour.
-  function summary(accs) {
+  // The map: the Router in the middle and every Gmail around it on a line coloured by its state
+  // (green ready, violet working, amber out of credits, red signed out or broken, grey off).
+  // A tap on a Gmail jumps to its line below (and opens "Sign in again" when it needs it).
+  // Fixed coordinates in a 1000 x 400 box: the same Gmails draw the same picture, so the 2-second
+  // redraw leaves it alone and the flowing lines do not restart.
+  const MAP_W = 1000, MAP_H = 400, CX = 500, CY = 178;
+  const MOTES = [[8, 22], [17, 68], [27, 12], [36, 82], [46, 30], [58, 74], [66, 16], [75, 58], [84, 26], [92, 70], [12, 45], [70, 88]];
+  const nodeState = (a) => (!a.enabled ? 'off' : a.busy ? 'busy' : a.proxyDead ? 'error' : a.state);
+  function mapNodes(accs) {
+    const n = accs.length;
+    const two = n > 12; // many Gmails: every other one on an inner ring
+    return accs.map((a, i) => {
+      const ang = -Math.PI / 2 + (2 * Math.PI * i) / n;
+      const k = two && i % 2 ? 0.66 : 1;
+      return { a, x: CX + Math.cos(ang) * 400 * k, y: CY + Math.sin(ang) * 140 * k };
+    });
+  }
+  function mapView(accs, useDubbing) {
     const enabled = accs.filter((a) => a.enabled);
     const ready = enabled.filter((a) => a.state === 'ready').length;
+    const busyN = enabled.filter((a) => a.busy).length;
+    const served = accs.reduce((n, a) => n + (a.served || 0), 0);
     const withQuota = enabled.filter((a) => a.quota && a.quota.total);
     const left = withQuota.reduce((n, a) => n + (a.quota.remaining || 0), 0);
     const total = withQuota.reduce((n, a) => n + (a.quota.total || 0), 0);
+    const pctLeft = total ? Math.round((left / total) * 100) : 0;
     const u = data.usage || {};
     const h = u.lastHour || {};
     const answers = (h.gmail || 0) + (h.api || 0);
@@ -294,14 +423,56 @@
     const skips = SKIPS.filter(([k]) => h[k]).map(([k, l]) => `${l} ${h[k]}`).join(' · ');
     const t = u.total || {};
     const tAnswers = (t.gmail || 0) + (t.api || 0);
-    return `<div class="gw-card">
-      <div class="gw-h">${I.chart}<span>Last hour</span></div>
-      <div class="gw-tiles">
-        <div class="gw-tile"><b>${ready} <span style="font-size:13px;font-weight:600;color:var(--text-muted)">of ${enabled.length}</span></b><span>Gmails ready</span></div>
-        <div class="gw-tile"><b>${total ? left.toLocaleString() : '–'}</b><span>${total ? `credits left of ${total.toLocaleString()}` : 'credits left'}</span></div>
-        <div class="gw-tile" title="Answers in the last hour from Gmails vs API keys. Low means work goes to your API keys."><b style="${pct == null ? '' : `color:${pctColor}`}">${pct == null ? '–' : `${pct}%`}</b><span>${answers ? `on Gmails, last hour (${h.gmail || 0} Gmail · ${h.api || 0} API)` : 'on Gmails, last hour'}</span></div>
+
+    const nodes = mapNodes(accs);
+    const f = (v) => Math.round(v * 10) / 10;
+    const wires = nodes.map(({ a, x, y }) => {
+      // An S-curve out of the Router, leaving sideways and arriving level with the Gmail.
+      const d = `M${CX},${CY} C${f(CX + (x - CX) * 0.5)},${f(CY + (y - CY) * 0.1)} ${f(CX + (x - CX) * 0.45)},${f(y)} ${f(x)},${f(y)}`;
+      const st = nodeState(a);
+      const flow = st === 'ready' || st === 'busy' ? `<path class="flow${st === 'busy' ? ' busy' : ''}" d="${d}" vector-effect="non-scaling-stroke"/>` : '';
+      return `<g class="st-${esc(st)}"><path class="wire" d="${d}" vector-effect="non-scaling-stroke"/><path class="core-line" d="${d}" vector-effect="non-scaling-stroke"/>${flow}</g>`;
+    }).join('');
+    const pills = nodes.map(({ a, x, y }) => {
+      const st = nodeState(a);
+      const name = (a.email || '?').split('@')[0];
+      const short = name.length > 12 ? `${name.slice(0, 11)}…` : name;
+      const label = st === 'busy' ? 'Working' : st === 'off' ? 'Off' : a.proxyDead ? 'Proxy not answering' : (STATE_LABEL[a.state] || a.state);
+      const num = a.quota && a.quota.total ? `<em>${a.quota.remaining}</em>` : '';
+      return `<button type="button" data-act="node" data-id="${esc(a.id)}" class="gw-node ${esc(st)}" style="left:${f(x / 10)}%;top:${f((y / MAP_H) * 100)}%" title="${esc(`${a.email} · ${label}${a.quota && a.quota.total ? ` · ${a.quota.remaining} of ${a.quota.total} credits` : ''}`)}"><i></i><span>${esc(short)}</span>${num}</button>`;
+    }).join('');
+    const bad = enabled.filter((a) => a.state === 'signed_out' || a.state === 'error' || a.proxyDead).length;
+    const coreText = !useDubbing ? 'Off: only your API keys work'
+      : !accs.length ? 'No Gmail yet: add one below'
+        : !enabled.length ? 'No Gmail turned on'
+        : ready === enabled.length ? 'Every Gmail is ready'
+          : bad ? `${bad} need${bad === 1 ? 's' : ''} you: tap ${bad === 1 ? 'it' : 'them'}`
+            : `${ready} of ${enabled.length} ready`;
+    const coreColor = !useDubbing || !enabled.length ? 'var(--text-muted)' : bad ? 'var(--gw-bad)' : ready === enabled.length ? 'var(--gw-ok)' : 'var(--gw-warn)';
+    return `<div class="gw-card map">
+      <div class="gw-scene">
+        <svg viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="none" aria-hidden="true">
+          <ellipse class="ring" cx="${CX}" cy="${CY}" rx="250" ry="88" vector-effect="non-scaling-stroke"/>
+          <ellipse class="ring" cx="${CX}" cy="${CY}" rx="440" ry="160" vector-effect="non-scaling-stroke"/>
+          <path class="hill2" d="M0,352 C120,318 230,330 340,344 C470,360 560,318 690,322 C810,326 900,350 1000,336 L1000,400 L0,400Z"/>
+          <path class="hill" d="M0,372 C150,350 260,366 400,370 C540,374 640,350 780,356 C880,360 950,372 1000,366 L1000,400 L0,400Z"/>
+          ${wires}
+        </svg>
+        ${MOTES.map(([x, y], i) => `<span class="gw-mote" style="left:${x}%;top:${y}%;animation-delay:-${i * 0.8}s"></span>`).join('')}
+        <div class="gw-core ${useDubbing ? 'on' : 'off'}" style="left:50%;top:${f((CY / MAP_H) * 100)}%;--c:${coreColor}"><i>${I.route}</i><span><b>Router</b><small>${esc(coreText)}</small></span></div>
+        ${pills}
       </div>
-      ${skips || tAnswers ? `<div class="gw-hint">${skips ? `<span>Gmails passed over: ${esc(skips)}.</span> ` : ''}${tAnswers ? `<span>Since ${esc(new Date(u.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}: ${Math.round(((t.gmail || 0) / tAnswers) * 100)}% on Gmails (${t.gmail || 0} Gmail · ${t.api || 0} API).</span>` : ''}</div>` : ''}
+      <div class="gw-mapbar">
+        <span class="live${useDubbing ? ' on' : ''}">${useDubbing ? 'Taking jobs' : 'Router off'}</span>
+        <span class="gw-sp"></span>
+        <span><b>${ready}</b>ready</span>
+        <span><b>${enabled.length}</b>in the pool</span>
+        <span><b>${busyN}</b>working</span>
+        <span><b>${served.toLocaleString()}</b>done</span>
+        <span title="Answers in the last hour from Gmails vs API keys. Low means work goes to your API keys."><b style="${pct == null ? '' : `color:${pctColor}`}">${pct == null ? '–' : `${pct}%`}</b>on Gmails, last hour</span>
+        <span title="${total ? `${left.toLocaleString()} credits left of ${total.toLocaleString()}` : 'credits left'}"><b>${total ? left.toLocaleString() : '–'}</b>credits<div class="gw-bar" style="display:inline-block;vertical-align:middle;margin-left:8px"><i style="width:${pctLeft}%;background:${pctLeft < 15 ? 'var(--gw-bad)' : pctLeft < 40 ? 'var(--gw-warn)' : 'var(--gw-ok)'}"></i></div></span>
+      </div>
+      ${skips || tAnswers ? `<div class="gw-hint gw-maphint">${skips ? `<span>Gmails passed over: ${esc(skips)}.</span> ` : ''}${tAnswers ? `<span>Since ${esc(new Date(u.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}: ${Math.round(((t.gmail || 0) / tAnswers) * 100)}% on Gmails (${t.gmail || 0} Gmail · ${t.api || 0} API).</span>` : ''}</div>` : ''}
     </div>`;
   }
 
@@ -390,7 +561,7 @@
     const body = el.querySelector('#gw-body');
     const pill = el.querySelector('#gw-pill');
     const active = document.activeElement;
-    const focusKey = active && (active.dataset.code ? `code:${active.dataset.code}` : active.dataset.proxyCustom ? `pc:${active.dataset.proxyCustom}` : active.id);
+    const focusKey = active && (active.dataset.code ? `code:${active.dataset.code}` : active.dataset.proxyCustom ? `pc:${active.dataset.proxyCustom}` : active.dataset.signpass ? `sp:${active.dataset.signpass}` : active.id);
     const keep = el._keep || {};
     const msg = keep.msg ? `<div id="gw-msg" class="gw-msg ${esc(keep.msg.cls)}">${esc(keep.msg.text)}</div>` : '<div id="gw-msg" class="gw-msg"></div>';
     if (!data.envReady) {
@@ -409,6 +580,10 @@
       return;
     }
     const accs = data.accounts || [];
+    for (const a of accs) {
+      if (a.state === 'ready') { delete signDrafts[a.id]; if (signOpen === a.id) signOpen = null; }
+    }
+    if (signOpen && !accs.some((a) => a.id === signOpen)) signOpen = null;
     const s = data.settings || {};
     const mode = modeOf(s);
     const useDubbing = mode !== 'off';
@@ -417,12 +592,12 @@
     pill.textContent = useDubbing ? `On · ${ready} of ${accs.filter((a) => a.enabled).length} ready` : 'Off';
     const showAdd = addOpen == null ? !accs.length : addOpen;
     const html = `
+      ${mapView(accs, useDubbing)}
       <div class="gw-card">
         <div class="gw-h">${I.route}<span>How to use the Gmails</span></div>
         <div class="gw-modes">${MODES.map((m) => `<button type="button" data-mode="${m.key}" class="gw-mode${m.key === mode ? ' sel' : ''}"><i></i><span><b>${esc(m.label)}${m.best ? ' <em>Recommended</em>' : ''}</b><small>${esc(m.hint)}</small></span></button>`).join('')}</div>
         ${msg}
       </div>
-      ${useDubbing && accs.length ? summary(accs) : ''}
       ${alerts(useDubbing)}
       <div class="gw-card flush">
         <div class="gw-h">${I.users}<span>Gmail accounts</span>${accs.length ? `<b class="gw-count">${accs.length}</b>` : ''}<span class="gw-sp"></span>
@@ -447,10 +622,12 @@
     if (keep.email && body.querySelector('#gw-email')) body.querySelector('#gw-email').value = keep.email;
     if (keep.pass && body.querySelector('#gw-pass')) body.querySelector('#gw-pass').value = keep.pass;
     restoreProxyDrafts(body);
+    body.querySelectorAll('[data-signpass]').forEach((inp) => { inp.value = (signDrafts[inp.dataset.signpass] || {}).pass || ''; });
     if (focusKey) {
       const f = focusKey.startsWith('code:') ? body.querySelector(`[data-code="${CSS.escape(focusKey.slice(5))}"]`)
         : focusKey.startsWith('pc:') ? body.querySelector(`[data-proxy-custom="${CSS.escape(focusKey.slice(3))}"]`)
-          : body.querySelector(`#${CSS.escape(focusKey)}`);
+          : focusKey.startsWith('sp:') ? body.querySelector(`[data-signpass="${CSS.escape(focusKey.slice(3))}"]`)
+            : body.querySelector(`#${CSS.escape(focusKey)}`);
       // preventScroll: focusing the last-clicked button (Add Gmail, More settings) used to scroll
       // it back into view every 2 seconds.
       if (f) { f.focus({ preventScroll: true }); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) { } }
@@ -550,6 +727,21 @@
       }
       if (!id) return;
       const act = t.dataset.act;
+      if (act === 'node') {
+        // To its line below; one that needs a sign-in gets its password box opened there.
+        const acc = (data.accounts || []).find((a) => a.id === id);
+        if (acc && !acc.proxyDead && (acc.state === 'signed_out' || acc.state === 'error') && !(acc.signIn && acc.signIn.state !== 'failed' && acc.signIn.state !== 'done')) signOpen = id;
+        menuOpen = null;
+        render();
+        const rowEl = el.querySelector(`[data-row="${CSS.escape(id)}"]`);
+        if (rowEl) {
+          rowEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          rowEl.classList.remove('gw-flash'); void rowEl.offsetWidth; rowEl.classList.add('gw-flash');
+          setTimeout(() => rowEl.classList.remove('gw-flash'), 1700);
+        }
+        if (signOpen === id) el.querySelector(`[data-signpass="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+        return;
+      }
       if (act === 'menu') { menuOpen = menuOpen === id ? null : id; render(); return; }
       menuOpen = null;
       if (act === 'code') {
@@ -564,6 +756,12 @@
           const r = await api(`/accounts/${id}/auto-proxy`, { body: {} });
           message(`${r.email || 'Gmail'} now goes through ${r.source === 'own' ? 'your proxy' : 'a free proxy'} ${r.proxy}${r.ip ? ` (IP ${r.ip})` : ''}.`, 'text-emerald-300');
         } finally { busy = false; }
+      } else if (act === 'use-pc') {
+        render();
+        busy = true;
+        message("Switching to this PC's address…", 'text-sky-300');
+        try { await api(`/accounts/${id}/proxy`, { body: { noProxy: true } }); } finally { busy = false; }
+        message("Now on this PC's address. If Google signed it out, tap Sign in again.", 'text-emerald-300');
       } else if (act === 'proxy') { proxyEdit = proxyEdit === id ? null : id; render(); return; }
       else if (act === 'proxy-cancel') { proxyEdit = null; delete proxyDrafts[`select|${id}`]; delete proxyDrafts[`custom|${id}`]; render(); return; }
       else if (act === 'proxy-save') {
@@ -581,14 +779,35 @@
         const acc = (data.accounts || []).find((a) => a.id === id);
         if (!confirm(`Remove ${acc ? acc.email : 'this Gmail'} from the router?`)) return;
         await api(`/accounts/${id}`, { method: 'DELETE' });
-      } else if (act === 'signin') {
-        // Electron has no prompt(): the Add form signs an account in again when its Gmail is typed.
-        const acc = (data.accounts || []).find((a) => a.id === id);
-        el._keep = { email: acc ? acc.email : '', msg: { text: 'Type the password and click Add to sign in again.', cls: 'info' } };
-        addOpen = true;
+      } else if (act === 'signin' || (act === 'retry' && !((signDrafts[id] || {}).pass))) {
+        // Opens the password box right under this Gmail (it used to send you up to the Add form).
+        if (act === 'retry' && t.dataset.addr) signDrafts[id] = { ...(signDrafts[id] || {}), addr: t.dataset.addr };
+        signOpen = (act === 'signin' && signOpen === id) ? null : id;
+        proxyEdit = null;
         render();
-        el.querySelector('#gw-pass')?.focus();
+        const inp = el.querySelector(`[data-signpass="${CSS.escape(id)}"]`);
+        if (inp) { inp.focus({ preventScroll: true }); inp.closest('.gw-extra')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
         return;
+      } else if (act === 'addr') {
+        signDrafts[id] = { ...(signDrafts[id] || {}), addr: t.dataset.addr };
+        render();
+        el.querySelector(`[data-signpass="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+        return;
+      } else if (act === 'signin-close') {
+        signOpen = null;
+        render();
+        return;
+      } else if (act === 'signin-go' || act === 'retry') {
+        const acc = (data.accounts || []).find((a) => a.id === id);
+        const draft = signDrafts[id] = { ...(signDrafts[id] || {}), ...(t.dataset.addr ? { addr: t.dataset.addr } : {}) };
+        if (act === 'signin-go') draft.pass = (el.querySelector(`[data-signpass="${CSS.escape(id)}"]`) || {}).value || draft.pass || '';
+        if (!draft.pass) { message('Type the password.', 'text-amber-300'); el.querySelector(`[data-signpass="${CSS.escape(id)}"]`)?.focus(); return; }
+        const addr = acc ? addrOf(acc) : 'keep';
+        t.disabled = true; t.textContent = addr === 'auto' ? 'Finding a proxy…' : 'Starting…';
+        busy = true;
+        try { await api(`/accounts/${id}/signin`, { body: { password: draft.pass, address: addr } }); } finally { busy = false; }
+        signOpen = null;
+        message(`Signing in ${acc ? acc.email : ''}${addr === 'pc' ? " from this PC's address" : addr === 'auto' ? ' through another proxy' : ''}…`, 'text-sky-300');
       } else if (act === 'test') {
         t.disabled = true; t.textContent = 'Testing…';
         busy = true;
@@ -607,6 +826,7 @@
   function onInput(e) {
     const t = e.target;
     if (t.dataset && t.dataset.code) codeDrafts[t.dataset.code] = t.value;
+    if (t.dataset && t.dataset.signpass) { signDrafts[t.dataset.signpass] = { ...(signDrafts[t.dataset.signpass] || {}), pass: t.value }; return; }
     if (t.dataset && (t.dataset.proxySelect || t.dataset.proxyCustom)) {
       const id = t.dataset.proxySelect || t.dataset.proxyCustom;
       proxyDrafts[`${t.dataset.proxySelect ? 'select' : 'custom'}|${id}`] = t.value;
@@ -657,6 +877,7 @@
       if (e.key === 'Escape') { if (menuOpen) { menuOpen = null; render(); } else close(); }
       if (e.key === 'Enter' && e.target.dataset && e.target.dataset.code) el.querySelector(`[data-act="code"][data-id="${CSS.escape(e.target.dataset.code)}"]`)?.click();
       if (e.key === 'Enter' && (e.target.id === 'gw-pass' || e.target.id === 'gw-email')) el.querySelector('#gw-add')?.click();
+      if (e.key === 'Enter' && e.target.dataset && e.target.dataset.signpass) el.querySelector(`[data-act="signin-go"][data-id="${CSS.escape(e.target.dataset.signpass)}"]`)?.click();
     });
     document.body.appendChild(el);
   }

@@ -41,7 +41,17 @@ const MIN_PY = [3, 11];
 // When the PC has no Python 3.11+, the app's own Python is used (backend/python_env: the embeddable
 // Python 3.11 the installer ships). It has no venv module, so the library goes into LIB_DIR with
 // pip --target, and LIB_DIR is put first on sys.path when the Router's Python runs.
-const BUNDLED_PY = path.join(__dirname, '..', 'python_env', isWin ? 'python.exe' : 'bin/python3').replace('app.asar', 'app.asar.unpacked');
+// A copy run from its source folder (npm start) has no backend/python_env until
+// setup_python_env.bat is run, and Install then failed on a PC with only Python 3.10 (2026-12-10):
+// it uses the installed DR Dubber's Python instead - the same embeddable 3.11 - and the library
+// folder that copy already filled. Only read from there; the library always goes into LIB_DIR.
+const BUNDLED_PY = (() => {
+    const own = path.join(__dirname, '..', 'python_env', isWin ? 'python.exe' : 'bin/python3').replace('app.asar', 'app.asar.unpacked');
+    if (!isWin || fs.existsSync(own)) return own;
+    const bases = [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'), process.env.ProgramFiles].filter(Boolean);
+    const installed = bases.flatMap(b => ['DR Dubber Pro', 'DR Dubber'].map(n => path.join(b, n, 'resources', 'app.asar.unpacked', 'backend', 'python_env', 'python.exe')));
+    return installed.find(f => fs.existsSync(f)) || own;
+})();
 const LIB_DIR = path.join(ENV_DIR, 'lib');
 const LIB_VERSION = '2.1.1';
 const SERVICE_PORT = 8790;
@@ -684,6 +694,17 @@ class GeminiWebRouter {
             }
             if (!this.pyEnv()) {
                 const tries = isWin ? [['py', ['-3.13']], ['py', ['-3.12']], ['py', ['-3.11']], ['python', []]] : [['python3', []], ['python', []]];
+                // Every Python the py launcher knows, newest first (3.14 and later too).
+                if (isWin) {
+                    const listed = await run('py', ['-0p']);
+                    const found = [];
+                    for (const line of String(listed.out || '').split(/\r?\n/)) {
+                        const m = line.match(/-(?:V:)?(\d+)\.(\d+)\S*\s+\*?\s*(\S.*\.exe)\s*$/i);
+                        if (m && (+m[1] > MIN_PY[0] || (+m[1] === MIN_PY[0] && +m[2] >= MIN_PY[1]))) found.push([+m[1] * 100 + +m[2], m[3].trim()]);
+                    }
+                    found.sort((a, b) => b[0] - a[0]);
+                    tries.unshift(...found.map(([, exe]) => [exe, []]));
+                }
                 let made = false;
                 for (const [cmd, pre] of tries) {
                     const v = await run(cmd, [...pre, '-c', newEnough]);
@@ -693,7 +714,10 @@ class GeminiWebRouter {
                     if (r.code === 0) { made = true; break; }
                 }
                 if (!made) {
-                    if (!fs.existsSync(BUNDLED_PY)) throw new Error(`Python ${MIN_PY.join('.')} or newer was not found on this PC. Install it from python.org, then try again.`);
+                    if (!fs.existsSync(BUNDLED_PY)) {
+                        throw new Error(`Python ${MIN_PY.join('.')} or newer was not found on this PC, and this copy of DR Dubber has no Python of its own (backend/python_env). `
+                            + 'Install Python 3.11+ from python.org (tick "Add to PATH"), or install DR Dubber Pro, or run setup_python_env.bat in this folder, then try again.');
+                    }
                     // A half-made venv from a failed try above would be picked before LIB_DIR.
                     fs.rmSync(path.join(ENV_DIR, 'venv'), { recursive: true, force: true });
                     say(`No Python ${MIN_PY.join('.')} or newer on this PC: using the Python that comes with DR Dubber.`);
@@ -1125,6 +1149,8 @@ class GeminiWebRouter {
                 ...a,
                 proxySource: this.proxySourceOf(a),
                 ...(live.get(a.id) || { state: fs.existsSync(path.join(COOKIE_DIR, `${a.id}.json`)) ? 'starting' : 'signed_out' }),
+                // Its proxy does not answer: the page offers "Another proxy" / "Use this PC" on the line.
+                proxyDead: !!a.proxy && this.proxyDead(live.get(a.id)),
                 proxy: maskProxy(a.proxy), // never the password
                 signIn: this.signInInfo(a.id)
             }))
@@ -1270,7 +1296,7 @@ class GeminiWebRouter {
     // ---- Add Gmail: sign in in a hidden Chrome --------------------------------------------
     signInInfo(id) {
         const s = this.signIns.get(id);
-        return s ? { state: s.state, message: s.message, detail: s.detail || null, visible: !!s.visible } : null;
+        return s ? { state: s.state, message: s.message, detail: s.detail || null, visible: !!s.visible, proxyFailed: !!s.proxyFailed } : null;
     }
 
     cancelSignIn(id) {
@@ -1286,6 +1312,24 @@ class GeminiWebRouter {
         try { if (s.session) s.session.close(); } catch (e) { }
         setTimeout(() => { try { if (s.chrome && s.chrome.exitCode === null) s.chrome.kill(); } catch (e) { } }, 3000);
         s.session = null;
+    }
+
+    // "Sign in again" on a Gmail's own line, with where Google should see it from:
+    // keep: its proxy as it is; pc: no proxy (this PC's address); auto: another proxy no other
+    // Gmail uses - one of your own before the sign-in, else from this PC and a proxy right after.
+    // Saves the choice first, so a dead proxy is not tried again by the sign-in.
+    async signInAgain(id, password, address = 'keep') {
+        const acc = this.accounts().find(a => a.id === id);
+        if (!acc) throw new Error('Unknown account.');
+        if (!String(password || '')) throw new Error('Type the password.');
+        if (address === 'pc' || address === 'auto') {
+            this.saveAccounts(this.accounts().map(a => (a.id === id
+                ? { ...a, proxy: null, autoProxy: address === 'auto', proxySource: null }
+                : a)));
+            this.proxyDeadSince.delete(id);
+            if (address === 'auto') await this.prepareAutoProxyForSignIn(id);
+        }
+        return this.startSignIn(id, password);
     }
 
     async startSignIn(id, password) {
@@ -1375,6 +1419,15 @@ class GeminiWebRouter {
         };
         const done = { email: false, password: false, code: null };
         const until = Date.now() + SIGNIN_TIMEOUT_MS;
+        // A proxy that does not answer: Chrome shows its own error page (or never reaches Google).
+        // Say so in about a minute instead of waiting out the 6 minutes.
+        const openedAt = Date.now();
+        let reachedGoogle = false;
+        let proxyErrors = 0;
+        const proxyFail = () => {
+            s.proxyFailed = true;
+            return new Error(`Its proxy (${proxy.host}) is not working, so Google's page did not open. Sign in from this PC's address or another proxy.`);
+        };
         while (Date.now() < until) {
             if (s.cancelled) return;
             await sleep(700);
@@ -1392,9 +1445,24 @@ class GeminiWebRouter {
                         heading: (($q('h1') || {}).innerText || '').trim(),
                         text: (document.body ? document.body.innerText : '').slice(0, 1500)
                     };`);
-            } catch (e) { continue; } // page in the middle of loading
+            } catch (e) {
+                if (proxy && !reachedGoogle && Date.now() - openedAt > 90000) throw proxyFail();
+                continue; // page in the middle of loading
+            }
             if (st.gemini) break;
             const text = st.text || '';
+            if (/(^|\.)google\.com$/.test((String(st.url || '').match(/^https?:\/\/([^/:]+)/) || [])[1] || '')) reachedGoogle = true;
+            if (proxy && !reachedGoogle) {
+                const broken = /^chrome-error:/.test(st.url || '') || /ERR_(PROXY|TUNNEL)_|ERR_TIMED_OUT|ERR_CONNECTION_(RESET|CLOSED|REFUSED|TIMED_OUT)|ERR_EMPTY_RESPONSE|ERR_NO_SUPPORTED_PROXIES/.test(text);
+                if (broken && ++proxyErrors === 1) {
+                    // One more try: a proxy can drop a single connection.
+                    s.message = `The proxy ${proxy.host} did not answer. Trying once more…`;
+                    await page.cdp.send('Page.navigate', { url: `https://accounts.google.com/ServiceLogin?hl=en&continue=${encodeURIComponent('https://gemini.google.com/app')}` }, page.sid).catch(() => {});
+                    await sleep(3000);
+                    continue;
+                }
+                if ((broken && proxyErrors > 1) || Date.now() - openedAt > 90000) throw proxyFail();
+            }
             if (/couldn.t sign you in|browser or app may not be secure|this browser.*not be secure/i.test(text)) {
                 s.state = 'need_window';
                 s.message = 'Google did not allow the hidden sign-in. Click "Show window" and sign in there once.';

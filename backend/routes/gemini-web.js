@@ -67,13 +67,15 @@ module.exports = function createGeminiWebRoutes() {
     // Add a Gmail (optionally with its proxy: { autoProxy }, { proxyId } from DR Router PRO or { proxy } typed)
     // and start its hidden sign-in at once.
     router.post('/accounts', wrap(async (req) => {
-        const { email, password, proxyId, proxy, autoProxy } = req.body || {};
+        const { email, password, proxyId, proxy, autoProxy, noProxy } = req.body || {};
         if (!gw.envReady()) throw new Error('Install the Gemini Web part first.');
         const wantAuto = autoProxy === true || proxy === 'auto' || proxyId === 'auto';
-        // No proxy chosen: a new Gmail gets none, one signing in again keeps its own.
+        // "No proxy" picked (noProxy): none, also for a Gmail signing in again (it used to keep
+        // its old, often dead, proxy). Nothing sent: a new Gmail gets none, an old one keeps its own.
         const proxyUrl = wantAuto
             ? undefined
-            : ((proxyId || (proxy && String(proxy).trim())) ? gw.resolveProxy({ proxyId, proxy }) : undefined);
+            : noProxy === true ? null
+                : ((proxyId || (proxy && String(proxy).trim())) ? gw.resolveProxy({ proxyId, proxy }) : undefined);
         const acc = gw.addAccount(email, proxyUrl, { autoProxy: wantAuto });
         // Auto: one of your own proxies before the sign-in, so Google sees one address from the start.
         if (wantAuto && !acc.proxy) await gw.prepareAutoProxyForSignIn(acc.id);
@@ -93,7 +95,11 @@ module.exports = function createGeminiWebRoutes() {
     router.post('/accounts/:id/auto-proxy', wrap(async (req) => gw.assignAutoProxy(req.params.id)));
     router.post('/auto-proxy-all', wrap(async () => gw.autoAssignAllProxies()));
 
-    router.post('/accounts/:id/signin', wrap(async (req) => ({ signIn: await gw.startSignIn(req.params.id, (req.body || {}).password) })));
+    // { password, address: 'keep' | 'pc' | 'auto' }: sign in again from the Gmail's own line.
+    router.post('/accounts/:id/signin', wrap(async (req) => {
+        const { password, address } = req.body || {};
+        return { signIn: await gw.signInAgain(req.params.id, password, ['pc', 'auto'].includes(address) ? address : 'keep') };
+    }));
     router.post('/accounts/:id/code', wrap(async (req) => ({ signIn: gw.submitCode(req.params.id, (req.body || {}).code) })));
     router.post('/accounts/:id/show', wrap(async (req) => ({ signIn: await gw.showSignInWindow(req.params.id) })));
     router.post('/accounts/:id/cancel', wrap(async (req) => { gw.cancelSignIn(req.params.id); return {}; }));
