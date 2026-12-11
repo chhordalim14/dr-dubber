@@ -16,7 +16,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
-const { EXPORT_BITRATES_K, hwEncoderArgs, HW_ENCODER_KEY, hwEncoderFromTag } = require('./export_video_settings');
+const { EXPORT_BITRATES_K, hwEncoderArgs, HW_ENCODER_KEY, hwEncoderFromTag, sourceKbpsTag } = require('./export_video_settings');
 
 const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.mov', '.m4v', '.avi', '.wmv', '.flv', '.ts', '.m2ts', '.mts', '.webm', '.mpg', '.mpeg', '.3gp', '.3g2', '.vob', '.rmvb', '.rm', '.asf', '.f4v', '.ogv', '.divx', '.mxf', '.dv', '.mpe', '.m2v', '.mjpeg', '.qt']);
 // Audio-only series (audio dramas, radio plays): used when the folder has no video at all.
@@ -210,13 +210,21 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
 
     const lastLine = (t) => String(t || '').split('\n').map(l => l.trim()).filter(Boolean).pop() || '';
 
-    // bitRate: the episodes' average video bitrate (bps). A little over it, not more: until
-    // 2026-11-25 this was 1.3x the highest episode's, so a converted series grew (a 3 h series of
-    // 5.6 Mbps dubbed parts was joined at 7 Mbps: 9 GB).
-    async function videoEncoderArgs(bitRate) {
+    // bitRate: the episodes' average video bitrate (bps). H.264 episodes (dubbed parts): a little
+    // over it, not more: until 2026-11-25 this was 1.3x the highest episode's, so a converted
+    // series grew (a 3 h series of 5.6 Mbps dubbed parts was joined at 7 Mbps: 9 GB).
+    // HEVC and other episodes (downloaded sources) are joined to be exported again: H.264 needs
+    // ~2.5x HEVC's bitrate, and a second generation loses more, so they get 2.5x and an HD
+    // minimum. Until 2026-12-11 1080p HEVC at 0.5 Mbps was joined at 1500k: measured (Quick Sync,
+    // VMAF against the episode) join 92.5 -> 1500k, 96.6 -> 3500k; joined then exported 90.9 at
+    // 1500k, 96.2 at 5000k.
+    async function videoEncoderArgs(bitRate, { codec, width, height } = {}) {
         let enc = {};
         try { enc = await detectAvailableEncoders(); } catch (e) { }
-        const kbps = Math.round(Math.min(12000, Math.max(1500, (bitRate || 5000000) * 1.1 / 1000)));
+        const px = (width || 0) * (height || 0);
+        const h264 = !codec || codec === 'h264';
+        const floor = h264 ? 1500 : px >= 1920 * 1080 * 0.9 ? 5000 : px >= 1280 * 720 * 0.9 ? 3000 : 1500;
+        const kbps = Math.round(Math.min(12000, Math.max(floor, (bitRate || 5000000) * (h264 ? 1.1 : 2.5) / 1000)));
         if (enc.videotoolbox) return ['-c:v', 'h264_videotoolbox', '-b:v', `${kbps}k`, '-allow_sw', '1'];
         if (enc.nvenc) return ['-c:v', 'h264_nvenc', '-preset', 'p5', '-b:v', `${kbps}k`];
         if (enc.qsv) return ['-c:v', 'h264_qsv', '-b:v', `${kbps}k`];
@@ -351,6 +359,7 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
             job.oddConverted = true;
         }
         const copyable = sameVideo && ['h264', 'hevc'].includes(eps[0].video.codec);
+        job.sourceKbps = 0;
         if (!copyable) {
             job.videoMode = 'converted';
             // Encode every episode with identical settings, so the pieces can then be joined
@@ -368,7 +377,13 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
             const fps = fpsCommon && fpsCommon !== '0/0' ? fpsCommon : '30';
             const timed = withVideo.filter(e => e.video.bitRate > 0);
             const secs = timed.reduce((s, e) => s + e.duration, 0);
-            const enc = await videoEncoderArgs(secs > 0 ? timed.reduce((s, e) => s + e.video.bitRate * e.duration, 0) / secs : 0);
+            const codec = mostCommon(e => e.video.codec);
+            const avgBitRate = secs > 0 ? timed.reduce((s, e) => s + e.video.bitRate * e.duration, 0) / secs : 0;
+            const enc = await videoEncoderArgs(avgBitRate, { codec, width: W, height: H });
+            // Converted HEVC (etc.) episodes are joined well over their own bitrate; the export
+            // must size itself on the episodes, not on this copy, or this part is exported at
+            // another bitrate than a part joined as is (and the parts can't be joined after).
+            if (codec !== 'h264' && avgBitRate > 0) job.sourceKbps = Math.round(avgBitRate / 1000);
             // A hardware encoder is held back by feeding it frames, not by its own speed: three
             // episodes at once is ~1.7x faster (measured on Intel QSV). libx264 already uses every
             // core, so running two at once is slower. (GPU decoding was tried: slower than CPU.)
@@ -526,7 +541,8 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                     part.videoMode = job.videoMode;
                     const partial = partialPath(job, part); // each job its own: two jobs on one part never delete each other's
                     const r = await runFFmpeg(job, ['-hide_banner', '-nostdin', '-y', '-i', videoPath, '-i', audioPath, '-map', '0:v:0', '-map', '1:a:0',
-                        '-c', 'copy', '-movflags', '+faststart', '-shortest', partial]);
+                        '-c', 'copy', ...(job.sourceKbps ? ['-metadata', `description=${sourceKbpsTag(job.sourceKbps)}`] : []),
+                        '-movflags', '+faststart', '-shortest', partial]);
                     if (r.code !== 0) throw Object.assign(new Error(`could not combine audio and video: ${lastLine(r.tail)}`), { tail: r.tail });
                     fs.renameSync(partial, part.outPath);
                     fs.writeFileSync(episodesListPath(part), episodesListText(part));

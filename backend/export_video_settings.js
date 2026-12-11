@@ -19,7 +19,9 @@ function exportBitrateK({ outW, outH, srcW, srcH, srcKbps } = {}) {
     if (!(srcKbps > 0) || !srcPx || !outPx) return cap;
     // HD whatever the source, and sharp burned-in subtitles. Measured 2026-11-25 (Quick Sync,
     // 720p drama upscaled to 1080x1920 with Khmer subtitles, VMAF): 2000k 96, 3000k 98, 6500k 99.
-    const floor = outPx >= 1920 * 1080 * 0.9 ? 3500 : outPx >= 1280 * 720 * 0.9 ? 2000 : 1500;
+    // A real 1080p source has more to keep: 2026-12-11 (1920x1080 HEVC at 0.4 Mbps, joined at
+    // 3500k, Quick Sync medium) 3500k 95.1, 4500k 95.6; so 1080p starts at 4500k.
+    const floor = outPx >= 1920 * 1080 * 0.9 ? 4500 : outPx >= 1280 * 720 * 0.9 ? 2000 : 1500;
     // 2.5x: a second generation loses detail, H.264 needs more than the HEVC most sources are,
     // and subtitles / blur boxes add to the picture. An upscaled picture is soft: more pixels,
     // not as many more bits.
@@ -29,12 +31,14 @@ function exportBitrateK({ outW, outH, srcW, srcH, srcKbps } = {}) {
 }
 
 // The hardware encoder's arguments for a bitrate (libx264 is CRF, not here).
+// Quick Sync medium, AMF balanced: until 2026-12-11 veryfast / speed. Same 3500k, VMAF 94.4
+// (veryfast) -> 95.1 (medium) on a 1080p drama.
 function hwEncoderArgs(codec, kbps) {
     const b = `${kbps}k`;
     switch (codec) {
         case 'h264_nvenc': return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq', '-b:v', b];
-        case 'h264_qsv': return ['-c:v', 'h264_qsv', '-preset', 'veryfast', '-b:v', b];
-        case 'h264_amf': return ['-c:v', 'h264_amf', '-usage', 'transcoding', '-quality', 'speed', '-b:v', b];
+        case 'h264_qsv': return ['-c:v', 'h264_qsv', '-preset', 'medium', '-b:v', b];
+        case 'h264_amf': return ['-c:v', 'h264_amf', '-usage', 'transcoding', '-quality', 'balanced', '-b:v', b];
         case 'h264_mf': return ['-c:v', 'h264_mf', '-b:v', b];
         case 'h264_videotoolbox': return ['-c:v', 'h264_videotoolbox', '-b:v', b];
         default: return null;
@@ -60,9 +64,18 @@ function exportFrameRate(videoStream) {
     return STANDARD_RATES.reduce((best, s) => Math.abs(rateValue(s) - avg) < Math.abs(rateValue(best) - avg) ? s : best);
 }
 
-// The source video's own bitrate in kbps (0 = unknown): the stream's, else the file's less audio.
+// A joined part whose HEVC episodes were converted (episode_joiner) is H.264 at several times
+// their bitrate. It carries theirs in its description tag, which a split (stream copy) keeps.
+const SOURCE_KBPS_TAG = /^DR Dubber source video (\d+)k$/;
+const sourceKbpsTag = (kbps) => `DR Dubber source video ${Math.round(kbps)}k`;
+
+// The source video's own bitrate in kbps (0 = unknown): the episodes' (tag above), else the
+// stream's, else the file's less audio.
 function sourceVideoKbps(info) {
     if (!info || !info.videoStream) return 0;
+    const tags = info.formatTags || {};
+    const m = SOURCE_KBPS_TAG.exec(String(tags.description || tags.DESCRIPTION || '').trim());
+    if (m && +m[1] > 0) return +m[1];
     const v = parseInt(info.videoStream.bit_rate, 10);
     if (v > 0) return v / 1000;
     const total = parseInt(info.formatBitRate, 10);
@@ -70,4 +83,4 @@ function sourceVideoKbps(info) {
     return total > audio ? (total - audio) / 1000 : 0;
 }
 
-module.exports = { EXPORT_BITRATES_K, exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, hwEncoderFromTag, exportFrameRate, sourceVideoKbps };
+module.exports = { EXPORT_BITRATES_K, exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, hwEncoderFromTag, exportFrameRate, sourceVideoKbps, sourceKbpsTag };

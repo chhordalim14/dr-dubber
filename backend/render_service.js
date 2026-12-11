@@ -195,6 +195,7 @@ async function probeMediaFile(videoPath) {
             duration,
             dimensions,
             formatBitRate: parseInt(format.bit_rate, 10) || 0,
+            formatTags: format.tags || {}, // sourceVideoKbps: a converted joined part's episode bitrate
             hasAudio: !!audioStream,
             videoStream,
             audioStream

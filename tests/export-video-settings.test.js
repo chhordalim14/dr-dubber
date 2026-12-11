@@ -2,14 +2,15 @@
 // HEVC episodes at ~0.3 Mbps was exported at 6500k and joined into a 9 GB file (2026-11-25).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { EXPORT_BITRATES_K, exportBitrateK, hwEncoderFromTag, exportFrameRate, sourceVideoKbps } = require('../backend/export_video_settings');
+const { EXPORT_BITRATES_K, exportBitrateK, hwEncoderFromTag, exportFrameRate, sourceVideoKbps, sourceKbpsTag } = require('../backend/export_video_settings');
 
 test('a low-bitrate source is no longer exported at 6500k', () => {
     // 720x1280 HEVC at 270-420 kbps, exported at 1080x1920: one step for the whole series.
     for (const src of [270, 330, 420]) {
-        assert.equal(exportBitrateK({ outW: 1080, outH: 1920, srcW: 720, srcH: 1280, srcKbps: src }), 3500);
+        assert.equal(exportBitrateK({ outW: 1080, outH: 1920, srcW: 720, srcH: 1280, srcKbps: src }), 4500);
     }
-    // HD minimums: 3500k at 1080p, 2000k at 720p.
+    // HD minimums: 4500k at 1080p, 2000k at 720p.
+    assert.equal(exportBitrateK({ outW: 1920, outH: 1080, srcW: 1920, srcH: 1080, srcKbps: 505 }), 4500);
     assert.equal(exportBitrateK({ outW: 720, outH: 1280, srcW: 720, srcH: 1280, srcKbps: 300 }), 2000);
 });
 
@@ -48,4 +49,16 @@ test("source bitrate: the stream's, else the file's less its audio", () => {
     assert.equal(sourceVideoKbps({ videoStream: {}, audioStream: { bit_rate: '128000' }, formatBitRate: 1128000 }), 1000);
     assert.equal(sourceVideoKbps({ videoStream: {}, formatBitRate: 0 }), 0);
     assert.equal(sourceVideoKbps(null), 0);
+});
+
+test("a converted joined part is exported on its episodes' bitrate, like a part joined as is", () => {
+    // Part 2 of a 1080p HEVC series (0.5 Mbps) converted to H.264 at 5000k; part 1 copied.
+    const converted = { videoStream: { bit_rate: '5000000' }, formatTags: { description: sourceKbpsTag(505) } };
+    const copied = { videoStream: { bit_rate: '505000' } };
+    assert.equal(sourceVideoKbps(converted), 505);
+    const k = (info) => exportBitrateK({ outW: 1920, outH: 1080, srcW: 1920, srcH: 1080, srcKbps: sourceVideoKbps(info) });
+    assert.equal(k(converted), k(copied));
+    assert.equal(k(converted), 4500);
+    // Any other description is not read as a bitrate.
+    assert.equal(sourceVideoKbps({ videoStream: { bit_rate: '2000000' }, formatTags: { description: 'my video 300k' } }), 2000);
 });
