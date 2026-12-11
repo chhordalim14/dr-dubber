@@ -6256,6 +6256,11 @@
               <input type="checkbox" id="render-cover-enabled" class="w-3.5 h-3.5" style="accent-color: var(--accent-primary)">
               <span>Save the cover with the video</span>
             </label>
+            <label class="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none"
+              title="The cover is shown for the video's first 3 frames (0.1 s), so Telegram, phones and Facebook Reels show it as the video's picture">
+              <input type="checkbox" id="render-cover-first-frame" class="w-3.5 h-3.5" style="accent-color: var(--accent-primary)">
+              <span>Also as the video's first frame (Telegram, Facebook)</span>
+            </label>
             <button type="button" id="render-cover-edit"
               class="self-start h-8 rounded-lg text-[11px] font-semibold border border-[var(--border-light)] text-[var(--text-secondary)] hover:border-pink-400/50 transition-all inline-flex items-center gap-1.5"
               style="padding: 0 10px"><i data-lucide="pencil" class="w-3.5 h-3.5"></i>Edit cover</button>

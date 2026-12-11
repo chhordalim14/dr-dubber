@@ -134,12 +134,17 @@ test('the series asks to split the logo-only full video, never the main full vid
     const src = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'studio-main.js'), 'utf8');
     const a = src.indexOf('      async function splitLogoCopy() {'), b = src.indexOf('      function stopLogoSplit() {');
     assert.ok(a > 0 && b > a, 'splitLogoCopy found in studio-main.js');
-    const run = async (plan) => {
+    // firstFrame: the "Also as the video's first frame" setting; firstFrameFails: that step fails.
+    const run = async (plan, { firstFrame = false, firstFrameFails = false } = {}) => {
         const sent = [];
         const env = {
             plan, sent, handsFree: () => true, titleRenaming: null, API: 'api', sleep: async () => { },
             setLabel: () => { }, render: () => { }, savePlan: () => { }, showToast: () => { },
-            window: { seriesCover: { embedFor: async (folder, video) => { sent.push({ url: 'cover', file: video }); return 1000; } } },
+            localStorage: { getItem: (k) => (k === 'aiDubberCoverFirstFrame' ? (firstFrame ? '1' : '0') : null) },
+            window: { seriesCover: {
+                embedFor: async (folder, video) => { sent.push({ url: 'cover', file: video }); return 1000; },
+                firstFrameFor: async (folder, video) => { sent.push({ url: 'first', file: video }); if (firstFrameFails) throw new Error('other picture settings'); return { ms: 900, attached: true }; },
+            } },
             postJson: async (url, body) => { sent.push({ url, ...body }); return { success: true, jobId: 'j' }; },
             getJson: async () => ({ success: true, status: 'done', unsplit: false, size: 6e9, parts: [{ outPath: '/out/x_part01.mp4', size: 3e9 }, { outPath: '/out/x_part02.mp4', size: 3e9 }] }),
         };
@@ -151,6 +156,13 @@ test('the series asks to split the logo-only full video, never the main full vid
     const sent = await run(plan);
     // Split, then the series cover put inside each piece (as the big file had it).
     assert.deepEqual(sent.map((s) => [s.url, s.file]), [['api/split/under-size', '/out/Show_Dubbed_full_logo.mp4'], ['cover', '/out/x_part01.mp4'], ['cover', '/out/x_part02.mp4']]);
+    // "Also as the video's first frame": each piece opens on the cover, put inside it in the same
+    // copy; a piece whose first frame cannot be changed still gets the cover inside.
+    const pieces = (sent) => sent.slice(1).map((s) => [s.url, s.file]);
+    const fresh = () => ({ fullMerged: plan.fullMerged, fullMergedLogo: plan.fullMergedLogo, coverSaved: plan.coverSaved, folder: plan.folder });
+    assert.deepEqual(pieces(await run(fresh(), { firstFrame: true })), [['first', '/out/x_part01.mp4'], ['first', '/out/x_part02.mp4']]);
+    assert.deepEqual(pieces(await run(fresh(), { firstFrame: true, firstFrameFails: true })),
+        [['first', '/out/x_part01.mp4'], ['cover', '/out/x_part01.mp4'], ['first', '/out/x_part02.mp4'], ['cover', '/out/x_part02.mp4']]);
     // No cover saved for the series: the pieces are split, nothing put inside them.
     assert.deepEqual((await run({ fullMergedLogo: '/out/Show_Dubbed_full_logo.mp4' })).map((s) => s.url), ['api/split/under-size']);
     assert.deepEqual(plan.logoSplit.pieces, ['/out/x_part01.mp4', '/out/x_part02.mp4']);

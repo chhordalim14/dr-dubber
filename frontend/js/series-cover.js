@@ -12,8 +12,11 @@
  * When the full video is joined, the cover can also go inside it as its thumbnail (embedFor:
  * POST /api/embed-cover, no re-encoding).
  *
+ * The pieces of the logo-only full video split under 4 GB get it on their first frames too
+ * (firstFrameFor: POST /api/cover-first-frame, only the start of each piece encoded again).
+ *
  * window.seriesCover: open({ folder, seriesName, story }), state(folder), setEnabled(folder, on),
- * saveFor(folder, target), embedFor(folder, video), onChange(fn), isOpen().
+ * saveFor(folder, target), embedFor(folder, video), firstFrameFor(folder, video), onChange(fn), isOpen().
  */
 (() => {
   "use strict";
@@ -103,6 +106,17 @@
     if (!st || !st.enabled || !st.stashPath || st.embed === false) return null;
     const j = await post(`${API}/embed-cover`, { fromStash: st.id, outputPath: video });
     return j.ms || 0;
+  }
+
+  // Puts a folder's cover on the first frames of a video already made (a piece of the logo-only
+  // full video split under 4 GB): only its start is encoded again (POST /api/cover-first-frame),
+  // and the cover goes inside it as its thumbnail in the same copy unless "inside the video" is
+  // off. Returns { ms, attached }, or null when there is no cover or it is turned off.
+  async function firstFrameFor(folder, video) {
+    const st = state(folder);
+    if (!st || !st.enabled || !st.stashPath) return null;
+    const j = await post(`${API}/cover-first-frame`, { fromStash: st.id, outputPath: video, attach: st.embed !== false });
+    return { ms: j.ms || 0, attached: !!j.attached };
   }
 
   function setEnabled(folder, on) {
@@ -468,5 +482,5 @@
   }
 
   // isOpen(): the window is open - its title may still be being typed.
-  window.seriesCover = { open, close, isOpen: () => !!cur, state, setEnabled, saveFor, embedFor, onChange: (fn) => listeners.add(fn), media };
+  window.seriesCover = { open, close, isOpen: () => !!cur, state, setEnabled, saveFor, embedFor, firstFrameFor, onChange: (fn) => listeners.add(fn), media };
 })();

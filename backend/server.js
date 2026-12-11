@@ -1920,6 +1920,7 @@ app.use('/api', require('./routes/render')({
         ffmpeg: getFFmpegBinary, bannerDir: path.join(SEPARATED_DIR, 'sponsor-banners'),
     }),
     embedCover: (video, cover) => require('./lib/embed-cover').embedCover({ ffmpeg: getFFmpegBinary(), video, cover, trackProcess }),
+    coverHead: (video, cover, attach) => require('./lib/cover-frame').coverHead({ ffmpeg: getFFmpegBinary(), ffprobe: getFFprobeBinary(), video, cover, attach, trackProcess }),
 }));
 // On-screen subtitle detection (the render blurs them while they show).
 const textDetect = require('./text_detect_service').createTextDetectService({

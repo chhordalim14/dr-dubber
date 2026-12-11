@@ -8,6 +8,8 @@ const { getFFmpegBinary, getFFprobeBinary } = require('./ffmpeg_env');
 const { buildTextBlurFilters, probeDisplaySize } = require('./lib/text-blur');
 const { buildColorFilters } = require('./lib/video-color');
 const { exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, exportFrameRate, sourceVideoKbps } = require('./export_video_settings');
+// The cover as an export's first frames (Telegram, phones and Reels show the first frame).
+const { COVER_FRAMES, coverFrameFilters } = require('./lib/cover-frame');
 const sponsorBanner = require('./lib/sponsor-banner');
 const { SEPARATED_DIR } = require('./lib/paths');
 // Keyed sponsor-banner copies (lib/sponsor-banner.js), shared with the page's previews.
@@ -1358,7 +1360,9 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         brandLogo = null,
         // The preset's sponsor banner (lib/sponsor-banner.js cleanBanner, set by the route) plus
         // `at`: where this export starts in a joined video (s). Loops over the whole dubbed video.
-        brandBanner = null
+        brandBanner = null,
+        // { path } of a JPEG drawn over the first frames (coverFrameFilters), or null. Video exports only.
+        coverFrame = null
     } = options;
     // Notes for the page about a finished export (a clip that had to be left out).
     const exportWarnings = [...(options._warnings || [])];
@@ -2119,6 +2123,17 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             totalDuration = mainLen ? mainLen + brandClips.reduce((s, c) => s + c.duration, 0) : null;
             console.log(`[Render] Intro & Outro: ${brandClips.map((c) => `${c.slot === 'at' ? `at ${fmtClipTime(c.at)}` : c.slot} ${path.basename(c.path)} (${c.duration.toFixed(1)} s)`).join(', ')} at ${canvasW}x${canvasH}, ${rate} fps`);
         }
+
+        // The cover as the first frames, over the intro when there is one: what the video opens on.
+        if (coverFrame && typeof coverFrame.path === 'string' && fs.existsSync(coverFrame.path)) {
+            const idx = nextInputIndex++;
+            args.push('-i', coverFrame.path);
+            filterComplex.push(...coverFrameFilters(idx, finalVideoTag, 'final_video_cover', canvasW, canvasH));
+            finalVideoTag = 'final_video_cover';
+            console.log(`[Render] Cover as the first ${COVER_FRAMES} frames at ${canvasW}x${canvasH}`);
+        } else if (coverFrame) {
+            exportWarnings.push('Exported without the cover as its first frame: the cover picture is not there any more.');
+        }
         const progressDuration = totalDuration || videoDuration;
 
         // A long graph (one blur per on-screen subtitle box) goes in a file: Windows cuts a
@@ -2369,6 +2384,7 @@ module.exports = {
     _textMotionSegments: textMotionSegments,
     _buildFreeTextAssFile: buildFreeTextAssFile,
     _logoGeometry: logoGeometry,
+    _coverFrameFilters: coverFrameFilters, // tests/cover-first-frame.test.js
     _pictureScale: pictureScale, // tests/zoom-export.test.js
     _richTextToAss: richTextToAss
 };

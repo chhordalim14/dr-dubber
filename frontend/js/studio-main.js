@@ -17343,9 +17343,22 @@
         if (st.unsplit) return;
         const gb = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
         showToast(`${name(file)} was ${gb(st.size)}: split into ${st.parts.length} pieces under 4 GB at episode starts - ${st.parts.map((p) => `${name(p.outPath)} (${gb(p.size)})`).join(", ")}.`, "success");
-        // The cover inside each piece too, as the big file had it.
+        // Each piece opens on the cover, as the big file did ("Also as the video's first frame":
+        // pieces after the first start at an episode, so their start is encoded again, a few
+        // seconds each), and has it inside as its thumbnail - both in one copy of the piece.
+        // A piece whose first frame cannot be changed still gets the cover inside.
         if (!plan.coverSaved || !window.seriesCover) return;
+        const firstFrame = localStorage.getItem("aiDubberCoverFirstFrame") !== "0";
         for (const piece of plan.logoSplit.pieces) {
+          if (firstFrame) {
+            try {
+              setLabel(`Putting the cover on the first frame of ${name(piece)}…`);
+              const r = await window.seriesCover.firstFrameFor(plan.folder, piece);
+              if (!r || r.attached) continue;
+            } catch (e) {
+              showToast(`${name(piece)} does not open on the cover - ${e.message}. The video is fine.`, "warning");
+            }
+          }
           try {
             setLabel(`Putting the cover inside ${name(piece)}…`);
             await window.seriesCover.embedFor(plan.folder, piece);
@@ -19088,12 +19101,23 @@
       //   logo-only copies - { preset, logoOnly }: the preset's logo, nothing else.
       function setIntroOutroPlaces(i, allItems) {
         const preset = brandPreset() || undefined; // undefined: the one Export Settings uses
-        allItems.filter(isLogoCopy).forEach((it) => { it.config.lineup = { preset, logoOnly: true }; });
+        // The series cover as a joined video's first frames (the export's "Also as the video's
+        // first frame", on unless turned off): only on the tab each joined video opens with, so
+        // no cover flashes between episodes. By its id: a cover imported after this still counts.
+        const sc = window.seriesCover?.state?.(plan.folder);
+        const seriesCoverId = sc && sc.enabled && sc.id && localStorage.getItem("aiDubberCoverFirstFrame") !== "0" ? sc.id : null;
+        // The logo-only full video (whole series only) opens with part 1's first logo-only copy.
+        allItems.filter(isLogoCopy).forEach((it, k) => {
+          it.config.lineup = { preset, logoOnly: true };
+          if (seriesCoverId && i === 0 && k === 0) it.config.coverFrameStash = seriesCoverId;
+          else delete it.config.coverFrameStash;
+        });
         const items = allItems.filter((it) => !isLogoCopy(it));
         if (!mergeWanted()) {
           items.forEach((it) => {
             if (!it.config) return;
             delete it.config.introOutro;
+            delete it.config.coverFrameStash; // no joined video to open with the series cover
             it.config.lineup = { preset };
           });
           return;
@@ -19106,9 +19130,12 @@
         const total = plan.parts.reduce((s, p) => s + (p.duration || 0), 0);
         const sponsorTotal = wholeSeries && total > 0 ? Math.round(total * 1000) / 1000 : undefined;
         const paths = items.map((it) => it.config?.videoFilePath || null);
+        const coverStash = firstPart ? seriesCoverId : null;
         items.forEach((it, k) => {
           if (!it.config) return;
           delete it.config.introOutro;
+          if (coverStash && k === 0) it.config.coverFrameStash = coverStash;
+          else delete it.config.coverFrameStash;
           it.config.lineup = {
             preset,
             joined: true,
@@ -26083,6 +26110,11 @@
       // Khmer titles to pick from: the tab's name and Title AI's ideas for it.
       const coverIdeasOf = (proj) => [khmerTabTitle(proj), ...((proj && proj.titleIdeas && proj.titleIdeas.suggestions) || []).map((s) => s && s.khmerTitle)].filter(Boolean);
 
+      // "Also as the first frame": the cover drawn over the export's first frames (Telegram,
+      // phones and Reels show the first frame as the video's picture; render_service.js
+      // coverFrameFilters). One setting for every tab, on unless turned off.
+      const COVER_FIRST_FRAME_KEY = "aiDubberCoverFirstFrame";
+      const coverFirstFrameOn = () => localStorage.getItem(COVER_FIRST_FRAME_KEY) !== "0";
       const refreshCoverRow = () => {
         const proj = projects[activeProjectIndex];
         const box = document.getElementById("render-cover-enabled");
@@ -26090,6 +26122,12 @@
         if (!box || !summary || !window.coverMaker) return;
         const cover = proj && proj.cover;
         box.checked = !!(cover && cover.enabled);
+        const first = document.getElementById("render-cover-first-frame");
+        if (first) {
+          first.checked = coverFirstFrameOn();
+          first.disabled = !box.checked;
+          first.closest("label")?.classList.toggle("opacity-50", !box.checked);
+        }
         const title = cover ? cover.title.replace(/\s*\n\s*/g, " ").trim() : "";
         summary.textContent = title || (cover ? "No title yet: Edit cover to write one." : "A frame of the video with a Khmer title, saved as …_cover.jpg");
         window.coverMaker.thumb(document.getElementById("render-cover-thumb"), cover || window.coverMaker.fresh(khmerTabTitle(proj)), coverSourceOf(proj)).catch(() => {});
@@ -26115,6 +26153,9 @@
       };
       document.getElementById("render-cover-edit")?.addEventListener("click", openCoverEditor);
       document.getElementById("render-cover-thumb-btn")?.addEventListener("click", openCoverEditor);
+      document.getElementById("render-cover-first-frame")?.addEventListener("change", (e) => {
+        localStorage.setItem(COVER_FIRST_FRAME_KEY, e.target.checked ? "1" : "0");
+      });
       document.getElementById("render-cover-enabled")?.addEventListener("change", (e) => {
         const proj = projects[activeProjectIndex];
         if (!proj || !window.coverMaker) return;
@@ -26130,6 +26171,19 @@
         const jpeg = window.coverMaker.render(proj.cover, coverSourceOf(proj));
         jpeg.catch(() => {}); // reported by saveCoverBeside
         return jpeg;
+      };
+      // The cover's JPEG put in an export's form as "coverFrame". A cover that fails to draw is
+      // left out (saveCoverBeside says why); the export goes on.
+      const addCoverFrame = async (formData, jpegPromise) => {
+        if (!jpegPromise) return;
+        try {
+          const m = /^data:image\/jpeg;base64,(.+)$/.exec(await jpegPromise);
+          if (!m) return;
+          const bin = atob(m[1]);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          formData.set("coverFrame", new Blob([bytes], { type: "image/jpeg" }), "cover.jpg");
+        } catch (_) { }
       };
       // After an export: the cover beside the video. A cover that fails never fails the export.
       const saveCoverBeside = async (jpegPromise, outputPath, label) => {
@@ -26893,6 +26947,7 @@
 
             // The cover is drawn now, while this tab's video is in the player.
             const coverJpeg = coverJpegFor(targetProject, configData.audioOnly);
+            if (coverFirstFrameOn()) await addCoverFrame(formData, coverJpeg);
             try {
               // A request lost to a network change waits for the server's render (sendRender).
               const data = await sendRender(formData, renderToken, targetProject.renderAbortController.signal, { waitIfBusy: false });
@@ -27361,6 +27416,7 @@
               projectLabel: proj.file.name,
               ...snapshot,
               _cover: coverJpegFor(proj, _isAudioQueue), // saved beside the video once it is exported
+              _coverFirstFrame: coverFirstFrameOn(), // and drawn as its first frames
             });
 
             closeRenderConfigModal();
@@ -27448,6 +27504,7 @@
                 projectLabel: proj.file.name,
                 ...snapshot,
                 _cover: coverJpegFor(proj, _isAudioBatch), // saved beside the video once it is exported
+                _coverFirstFrame: coverFirstFrameOn(), // and drawn as its first frames
               });
               addedCount++;
             });
@@ -28159,6 +28216,7 @@
               }
             });
 
+            if (item._coverFirstFrame) await addCoverFrame(formData, item._cover);
             // A request lost to a network change waits for the server's render (sendRender).
             const result = await sendRender(formData, renderToken, abortCtrl.signal);
             if (!result.success) throw new Error(result.error || "Render failed");
@@ -28331,9 +28389,11 @@
             if (!proj) return;
             const audioOnly = /\.mp3$/i.test(item.config?.outputFileName || "");
             const exportDir = item.config.exportPath; // the series' own folder
-            const { introOutro, lineup } = item.config; // its place in a joined video (setIntroOutroPlaces)
+            // Its place in a joined video and the series cover it opens with (setIntroOutroPlaces).
+            const { introOutro, lineup, coverFrameStash } = item.config;
             Object.assign(item, buildConfigSnapshot(proj, item.config.outputFileName, audioOnly, "mp3"));
             if (exportDir) item.config.exportPath = exportDir;
+            if (coverFrameStash) item.config.coverFrameStash = coverFrameStash;
             if (lineup) item.config.lineup = lineup;
             else if (introOutro) item.config.introOutro = introOutro;
             refreshed++;

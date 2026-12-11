@@ -156,7 +156,7 @@ test('Dub Whole Series: a joined video gets the before clips once, the after cli
     assert.match(js, /setIntroOutroPlaces\(i, items\);\s*seriesExports\.set\(part/);
     assert.match(js, /before: firstPart && k === 0,\s*after: lastPart && k === items\.length - 1,\s*offset,\s*prev: paths\.slice\(0, k\)/);
     // A failed tab rendered again keeps its place.
-    assert.match(js, /const \{ introOutro, lineup \} = item\.config;[\s\S]{0,300}if \(lineup\) item\.config\.lineup = lineup;/);
+    assert.match(js, /const \{ introOutro, lineup, coverFrameStash \} = item\.config;[\s\S]{0,400}if \(coverFrameStash\) item\.config\.coverFrameStash = coverFrameStash;\s*if \(lineup\) item\.config\.lineup = lineup;/);
     // The route reads the lineup and asks the saved presets for the clips.
     const route = fs.readFileSync(path.join(repo, 'backend', 'routes', 'render.js'), 'utf8');
     assert.match(route, /branding\.forRender\(\{[\s\S]{0,400}offset: lineup\.offset,[\s\S]{0,200}prev:/);
