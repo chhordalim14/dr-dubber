@@ -411,6 +411,11 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
             }));
         } else {
             job.videoMode = 'copied';
+            // Its episodes' average too: each piece split from it is exported at the bitrate of
+            // the whole part, not of its own stretch: a busier piece could get another step, and
+            // the series' pieces could then not be joined without re-encoding it.
+            const secs = eps.reduce((s, e) => s + (e.video.bitRate > 0 ? e.duration : 0), 0);
+            if (secs > 0) job.sourceKbps = Math.round(eps.reduce((s, e) => s + (e.video.bitRate > 0 ? e.video.bitRate * e.duration : 0), 0) / secs / 1000);
         }
         // Each episode occupies exactly its own duration on the timeline (matches the audio).
         const listFile = path.join(workDir, 'concat.txt');

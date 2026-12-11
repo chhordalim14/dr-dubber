@@ -178,6 +178,9 @@ describe('episode joiner', { skip }, () => {
         assert.equal(st.parts[0].status, 'done', st.parts[0].error);
         assert.equal(st.parts[0].videoMode, 'copied');
         assert.ok(Math.abs(duration(st.parts[0].outPath) - 4) < 0.25);
+        // A copied part carries its episodes' bitrate too, so all its pieces export alike.
+        const tag = execFileSync(FP, ['-v', 'error', '-show_entries', 'format_tags=description', '-of', 'csv=p=0', st.parts[0].outPath], { encoding: 'utf8' }).trim();
+        assert.match(tag, /^DR Dubber source video \d+k$/);
     });
 
     test('an audio-only episode in a video part gets black frames', async () => {
