@@ -1083,6 +1083,174 @@
       },
     };
 
+    // Cambodian festival themes (Settings › Theme › Khmer festivals): colours like the
+    // ready-made themes, plus the festival's ornaments from css/festival.css, which show
+    // while the saved colours are one of these (syncFestival sets <html data-festival>).
+    const festivalThemes = {
+      "Khmer New Year": {
+        // Crimson and gold of Choul Chnam Thmey, mid-April
+        id: "newyear",
+        km: "ចូលឆ្នាំខ្មែរ",
+        when: "Khmer New Year · April",
+        dark: {
+          bgBase: "#160709",
+          bgPanel: "#210b0e",
+          bgHover: "#301216",
+          borderColor: "#3a161b",
+          borderLight: "#552129",
+          textBright: "#fff6ea",
+          textPrimary: "#f3dcc4",
+          textSecondary: "#c9a58a",
+          textMuted: "#8f6f5c",
+          accentPrimary: "#f2b705",
+          accentText: "#ffd34d",
+        },
+        light: {
+          bgBase: "#fbf3e8",
+          bgPanel: "#fffbf5",
+          bgHover: "#f5e6d3",
+          borderColor: "#ecd6bb",
+          borderLight: "#ddbf9b",
+          textBright: "#3b0d10",
+          textPrimary: "#5e1b1f",
+          textSecondary: "#8a4a3c",
+          textMuted: "#a8806a",
+          accentPrimary: "#c8102e",
+          accentText: "#9b0d24",
+        },
+      },
+      "Water Festival": {
+        // Bon Om Touk, November: the river at night, lit boats, fireworks
+        id: "water",
+        km: "បុណ្យអុំទូក",
+        when: "Water Festival · November",
+        dark: {
+          bgBase: "#050d1a",
+          bgPanel: "#0a1628",
+          bgHover: "#112138",
+          borderColor: "#152a45",
+          borderLight: "#1f3b5f",
+          textBright: "#eef6ff",
+          textPrimary: "#cfe0f5",
+          textSecondary: "#8fa8c7",
+          textMuted: "#5c7393",
+          accentPrimary: "#fbbf24",
+          accentText: "#fcd34d",
+        },
+        light: {
+          bgBase: "#eef4fb",
+          bgPanel: "#f9fbfe",
+          bgHover: "#e2ecf7",
+          borderColor: "#d2e0f0",
+          borderLight: "#b8cce4",
+          textBright: "#0b1d36",
+          textPrimary: "#1f3a5f",
+          textSecondary: "#46617f",
+          textMuted: "#7489a3",
+          accentPrimary: "#0e5aa7",
+          accentText: "#0b4a8b",
+        },
+      },
+      "Pchum Ben": {
+        // September–October: saffron robes and candle light
+        id: "pchumben",
+        km: "បុណ្យភ្ជុំបិណ្ឌ",
+        when: "Pchum Ben · September–October",
+        dark: {
+          bgBase: "#120c06",
+          bgPanel: "#1c130a",
+          bgHover: "#2a1c0f",
+          borderColor: "#332312",
+          borderLight: "#4a331b",
+          textBright: "#fff5e8",
+          textPrimary: "#f0dcc2",
+          textSecondary: "#c3a27f",
+          textMuted: "#8c7158",
+          accentPrimary: "#f07c12",
+          accentText: "#ffad5c",
+        },
+        light: {
+          bgBase: "#fbf5ec",
+          bgPanel: "#fffcf7",
+          bgHover: "#f4e9d8",
+          borderColor: "#eadbc4",
+          borderLight: "#dbc3a0",
+          textBright: "#2e1a08",
+          textPrimary: "#4f3216",
+          textSecondary: "#7a5a3a",
+          textMuted: "#a38a6e",
+          accentPrimary: "#c75a06",
+          accentText: "#a84d06",
+        },
+      },
+      "Visak Bochea": {
+        // May: a full moon over indigo, lotus and candle processions
+        id: "visak",
+        km: "បុណ្យវិសាខបូជា",
+        when: "Visak Bochea · May",
+        dark: {
+          bgBase: "#0b0a1a",
+          bgPanel: "#131228",
+          bgHover: "#1d1b38",
+          borderColor: "#242145",
+          borderLight: "#34305f",
+          textBright: "#f6f3ff",
+          textPrimary: "#dcd6f3",
+          textSecondary: "#a39cc6",
+          textMuted: "#6f6893",
+          accentPrimary: "#e9c46a",
+          accentText: "#f5dc9a",
+        },
+        light: {
+          bgBase: "#f5f3fb",
+          bgPanel: "#fdfcff",
+          bgHover: "#ebe7f7",
+          borderColor: "#dfd9f0",
+          borderLight: "#c9c0e4",
+          textBright: "#1a1538",
+          textPrimary: "#352d5e",
+          textSecondary: "#5f5786",
+          textMuted: "#8a83aa",
+          accentPrimary: "#9a6f0e",
+          accentText: "#7d5a0b",
+        },
+      },
+      "Independence Day": {
+        // 9 November: the blue and red of the national flag
+        id: "independence",
+        km: "បុណ្យឯករាជ្យជាតិ",
+        when: "Independence Day · 9 November",
+        dark: {
+          bgBase: "#050a1f",
+          bgPanel: "#0a1230",
+          bgHover: "#111c44",
+          borderColor: "#15224f",
+          borderLight: "#213270",
+          textBright: "#f5f7ff",
+          textPrimary: "#d6dcf5",
+          textSecondary: "#97a3cf",
+          textMuted: "#5f6a99",
+          accentPrimary: "#e0102f",
+          accentText: "#ff6b81",
+        },
+        light: {
+          bgBase: "#f2f4fb",
+          bgPanel: "#fcfdff",
+          bgHover: "#e6eaf7",
+          borderColor: "#d6dcf0",
+          borderLight: "#bcc5e6",
+          textBright: "#06123d",
+          textPrimary: "#1a2a66",
+          textSecondary: "#46548a",
+          textMuted: "#7a85ad",
+          accentPrimary: "#c8102e",
+          accentText: "#032ea1",
+        },
+      },
+    };
+    // Every theme a card can apply: the ready-made ones and the festivals.
+    const allThemes = { ...presetThemes, ...festivalThemes };
+
     // DOM Elements
     const btnDeleteSelected = document.getElementById("btn-delete-selected");
     const videoUploadInput = document.getElementById("video-upload");
@@ -11054,6 +11222,15 @@
         document.documentElement.style.setProperty(toCssVar(key), activeTheme[key]);
       });
       syncAccentInk(activeTheme.accentPrimary);
+      syncFestival();
+    };
+
+    // <html data-festival="…"> while the saved colours are a festival theme's, so
+    // css/festival.css draws its ornaments; gone with any other theme or a hand-picked colour.
+    const syncFestival = () => {
+      const fest = festivalThemes[presetInUse(getActiveMode())];
+      if (fest) document.documentElement.dataset.festival = fest.id;
+      else delete document.documentElement.dataset.festival;
     };
 
     // Plain names for the theme's colours (Settings › Theme › Colors).
@@ -11092,8 +11269,8 @@
     const sameColor = (x, y) => String(x || "").toLowerCase() === String(y || "").toLowerCase();
     const presetInUse = (mode) => {
       const t = themeFor(mode);
-      return Object.keys(presetThemes).find((name) => {
-        const p = presetThemes[name][mode];
+      return Object.keys(allThemes).find((name) => {
+        const p = allThemes[name][mode];
         return p && Object.keys(p).every((k) => sameColor(p[k], t[k]));
       }) || null;
     };
@@ -11151,7 +11328,10 @@
           localStorage.setItem("aiDubberThemes", JSON.stringify(themes));
         });
         // Done picking: the cards above show whether this is still a ready-made theme
-        input.addEventListener("change", () => renderPresetThemes());
+        input.addEventListener("change", () => {
+          syncFestival();
+          renderPresetThemes();
+        });
       });
     };
 
@@ -11162,19 +11342,32 @@
       const mode = getActiveMode();
       const inUse = presetInUse(mode);
 
-      grid.innerHTML = Object.entries(presetThemes)
-        .filter(([, variants]) => variants[mode])
-        .map(([name, variants]) => {
-          const on = name === inUse;
-          return `
-            <button type="button" data-preset="${escHtml(name)}" class="theme-card${on ? " is-active" : ""}" aria-pressed="${on}">
-              <span class="theme-mini">${themeMini(variants[mode])}</span>
-              <span class="theme-card__name">${escHtml(name)}</span>
+      const card = (name, variants) => {
+        const on = name === inUse;
+        const fest = festivalThemes[name];
+        const label = fest
+          ? `<span class="theme-card__name"><b class="font-khmer" data-i18n-skip>${escHtml(fest.km)}</b><small>${escHtml(fest.when)}</small></span>`
+          : `<span class="theme-card__name">${escHtml(name)}</span>`;
+        return `
+            <button type="button" data-preset="${escHtml(name)}" class="theme-card${fest ? " theme-card--fest" : ""}${on ? " is-active" : ""}" aria-pressed="${on}"${fest ? ` title="${escHtml(name)}" data-fest="${escHtml(fest.id)}"` : ""}>
+              <span class="theme-mini">${themeMini(variants[mode])}${fest ? '<span class="fest-card__emblem"></span>' : ""}</span>
+              ${fest ? `<span class="fest-strip" data-fest="${escHtml(fest.id)}"></span>` : ""}
+              ${label}
               ${on ? '<span class="theme-card__check"><i data-lucide="check"></i></span>' : ""}
             </button>`;
-        })
-        .join("");
+      };
+      const cards = (themes) =>
+        Object.entries(themes)
+          .filter(([, variants]) => variants[mode])
+          .map(([name, variants]) => card(name, variants))
+          .join("");
+      grid.innerHTML = cards(presetThemes);
       _lucideCreateIcons({ root: grid });
+      const festGrid = document.getElementById("festival-theme-grid");
+      if (festGrid) {
+        festGrid.innerHTML = cards(festivalThemes);
+        _lucideCreateIcons({ root: festGrid });
+      }
 
       // Light / dark tiles: each drawn in the theme that mode uses
       document.querySelectorAll("#settings-theme [data-mini]").forEach((el) => {
@@ -11197,11 +11390,11 @@
         btn.setAttribute("aria-pressed", on ? "true" : "false");
       });
 
-      grid.querySelectorAll(".theme-card").forEach((btn) => {
+      document.querySelectorAll("#preset-theme-grid .theme-card, #festival-theme-grid .theme-card").forEach((btn) => {
         btn.addEventListener("click", () => {
           const name = btn.getAttribute("data-preset");
           const mode = getActiveMode();
-          const preset = presetThemes[name][mode];
+          const preset = allThemes[name][mode];
 
           Object.entries(preset).forEach(([key, val]) => {
             document.documentElement.style.setProperty(toCssVar(key), val);
@@ -11211,6 +11404,8 @@
           let themes = JSON.parse(localStorage.getItem("aiDubberThemes") || '{"dark":{}, "light":{}}');
           themes[mode] = { ...preset };
           localStorage.setItem("aiDubberThemes", JSON.stringify(themes));
+          syncFestival();
+          if (festivalThemes[name]) window.FestivalFx?.celebrate(btn, festivalThemes[name].id);
 
           renderThemePickers();
           renderPresetThemes();
