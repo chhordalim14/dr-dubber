@@ -83,4 +83,24 @@ function sourceVideoKbps(info) {
     return total > audio ? (total - audio) / 1000 : 0;
 }
 
-module.exports = { EXPORT_BITRATES_K, exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, hwEncoderFromTag, exportFrameRate, sourceVideoKbps, sourceKbpsTag };
+// The picture as it plays: a phone video stored 1920x1080 with a 90 degree rotation is 1080x1920
+// (FFmpeg turns it on decoding).
+function displaySize(videoStream) {
+    const w = videoStream && +videoStream.width, h = videoStream && +videoStream.height;
+    if (!(w > 0) || !(h > 0)) return null;
+    const side = (videoStream.side_data_list || []).find(d => d && d.rotation !== undefined);
+    const rot = Math.abs(Math.round(+(side ? side.rotation : (videoStream.tags || {}).rotate) || 0)) % 180;
+    return rot === 90 ? { width: h, height: w } : { width: w, height: h };
+}
+
+// The exported size when no aspect ratio was picked: the picture's own shape at 1080p, for
+// Facebook and Telegram. 720x1280 -> 1080x1920, 3840x2160 -> 1920x1080, 1280x544 -> 1920x816.
+// Until 2026-12-11 the export kept the source's size, so a 720p drama went out at 720p.
+function hd1080Size(w, h) {
+    if (!(w > 0) || !(h > 0)) return null;
+    const s = Math.min(1920 / Math.max(w, h), 1080 / Math.min(w, h));
+    const even = (x) => Math.max(2, Math.round(x / 2) * 2);
+    return { w: even(w * s), h: even(h * s) };
+}
+
+module.exports = { EXPORT_BITRATES_K, exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, hwEncoderFromTag, exportFrameRate, sourceVideoKbps, sourceKbpsTag, displaySize, hd1080Size };

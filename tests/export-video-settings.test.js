@@ -62,3 +62,23 @@ test("a converted joined part is exported on its episodes' bitrate, like a part 
     // Any other description is not read as a bitrate.
     assert.equal(sourceVideoKbps({ videoStream: { bit_rate: '2000000' }, formatTags: { description: 'my video 300k' } }), 2000);
 });
+
+test('with no aspect ratio picked, the export is 1080p in the picture\'s own shape', () => {
+    const { hd1080Size } = require('../backend/export_video_settings');
+    assert.deepEqual(hd1080Size(720, 1280), { w: 1080, h: 1920 });   // 720p drama, up
+    assert.deepEqual(hd1080Size(1280, 720), { w: 1920, h: 1080 });
+    assert.deepEqual(hd1080Size(1920, 1080), { w: 1920, h: 1080 });  // already 1080p
+    assert.deepEqual(hd1080Size(3840, 2160), { w: 1920, h: 1080 });  // 4K, down
+    assert.deepEqual(hd1080Size(1280, 544), { w: 1920, h: 816 });    // wide film: 1920 wide
+    assert.deepEqual(hd1080Size(480, 854), { w: 1080, h: 1920 });
+    assert.equal(hd1080Size(0, 720), null);
+});
+
+test('a rotated phone video is sized as it plays', () => {
+    const { displaySize } = require('../backend/export_video_settings');
+    assert.deepEqual(displaySize({ width: 1920, height: 1080, side_data_list: [{ rotation: -90 }] }), { width: 1080, height: 1920 });
+    assert.deepEqual(displaySize({ width: 1920, height: 1080, tags: { rotate: '270' } }), { width: 1080, height: 1920 });
+    assert.deepEqual(displaySize({ width: 1920, height: 1080, side_data_list: [{ rotation: 180 }] }), { width: 1920, height: 1080 });
+    assert.deepEqual(displaySize({ width: 720, height: 1280 }), { width: 720, height: 1280 });
+    assert.equal(displaySize(null), null);
+});

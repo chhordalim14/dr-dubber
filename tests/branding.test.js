@@ -188,7 +188,7 @@ function info(f) {
 function exportWith(dir, name, extra) {
     const { renderVideo } = require('../backend/render_service');
     return new Promise((resolve, reject) => renderVideo({
-        videoPath: path.join(dir, 'main.mp4'), outputPath: path.join(dir, name), duration: 6, muteOriginal: false, encoder: 'libx264', ...extra,
+        videoPath: path.join(dir, 'main.mp4'), outputPath: path.join(dir, name), duration: 6, muteOriginal: false, encoder: 'libx264', resolution: '720x1280', ...extra, // its own size, not 1080p
     }, () => { }, (out, i) => resolve({ out, warnings: (i && i.warnings) || [] }), reject));
 }
 

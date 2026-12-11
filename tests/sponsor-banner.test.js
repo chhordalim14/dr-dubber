@@ -141,7 +141,7 @@ test('an export lays the banner over the whole video: green gone, where it was p
         const { renderVideo } = require('../backend/render_service');
         const out = await new Promise((resolve, reject) => renderVideo({
             videoPath: src, outputPath: path.join(dir, 'out.mp4'), duration: 5, muteOriginal: false, encoder: 'libx264',
-            videoWidth: 360, videoHeight: 640,
+            resolution: '360x640', videoWidth: 360, videoHeight: 640, // its own size, not 1080p
             // 80 % wide (288x72) at 36,400: the red box lands at 144..252 x 418..454.
             brandBanner: { path: banner, x: 0.1, y: 0.625, w: 0.8, opacity: 100, key: { on: true, color: '00b140', tolerance: 80 }, at: 0 },
         }, () => { }, (o) => resolve(o), reject));
@@ -179,7 +179,7 @@ async function exportWith(dir, bannerPath, key) {
     const { renderVideo } = require('../backend/render_service');
     const out = await new Promise((resolve, reject) => renderVideo({
         videoPath: src, outputPath: path.join(dir, `out_${Date.now()}.mp4`), duration: 3, muteOriginal: false, encoder: 'libx264',
-        videoWidth: 360, videoHeight: 640,
+        resolution: '360x640', videoWidth: 360, videoHeight: 640, // its own size, not 1080p
         brandBanner: { path: bannerPath, x: 0.1, y: 0.625, w: 0.8, opacity: 100, key, at: 0 },
     }, () => { }, (o) => resolve(o), reject));
     const px = spawnSync(FF, ['-v', 'error', '-ss', '1.5', '-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout;
@@ -301,7 +301,7 @@ test('a sponsor clip inside the movie or after it gets no banner and no logo; th
         ff(['-f', 'lavfi', '-i', 'color=c=0x2040a0:s=360x640:r=25:d=4', '-f', 'lavfi', '-i', 'sine=f=440:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', src]);
         const { renderVideo } = require('../backend/render_service');
         const out = await new Promise((resolve, reject) => renderVideo({
-            videoPath: src, outputPath: path.join(dir, 'out.mp4'), duration: 4, muteOriginal: false, encoder: 'libx264', videoWidth: 360, videoHeight: 640,
+            videoPath: src, outputPath: path.join(dir, 'out.mp4'), duration: 4, muteOriginal: false, encoder: 'libx264', resolution: '360x640', videoWidth: 360, videoHeight: 640, // its own size, not 1080p
             brandLineup: { before: [], inserts: [{ at: 2, path: ad }], after: [ad] }, // as the full movie's sponsors 1 and 3
             brandLogo: { path: logo, corner: 'tr', size: 20, opacity: 100, margin: 0 },
             brandBanner: { path: banner, x: 0.1, y: 0.625, w: 0.8, opacity: 100, key: { on: true, color: '00b140' }, at: 0 },

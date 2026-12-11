@@ -52,6 +52,7 @@ test('the slider at 120% exports a 360 px wide box 432 px wide (it was 518)', { 
         const { renderVideo } = require('../backend/render_service');
         const out = await new Promise((resolve, reject) => renderVideo({
             videoPath: src, outputPath: path.join(dir, 'out.mp4'), duration: 2, muteOriginal: false, encoder: 'libx264',
+            resolution: '720x1280', // its own size (no aspect picked would be 1080p)
             videoWidth: 720, videoHeight: 1280, videoZoom: 1.2, videoScaleX: 1.2, videoScaleY: 1.2, // what the slider at 120% sends
         }, () => { }, (o) => resolve(o), reject));
         // The middle rows of a frame (two: 4:2:0 video crops by even heights): count the white pixels.

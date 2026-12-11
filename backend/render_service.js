@@ -7,7 +7,7 @@ const os = require('os');
 const { getFFmpegBinary, getFFprobeBinary } = require('./ffmpeg_env');
 const { buildTextBlurFilters, probeDisplaySize } = require('./lib/text-blur');
 const { buildColorFilters } = require('./lib/video-color');
-const { exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, exportFrameRate, sourceVideoKbps } = require('./export_video_settings');
+const { exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, exportFrameRate, sourceVideoKbps, displaySize, hd1080Size } = require('./export_video_settings');
 // The cover as an export's first frames (Telegram, phones and Reels show the first frame).
 const { COVER_FRAMES, coverFrameFilters } = require('./lib/cover-frame');
 const sponsorBanner = require('./lib/sponsor-banner');
@@ -1815,12 +1815,15 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         }
 
         // User Crop Box (cropConfig)
+        const cropKept = { w: 1, h: 1 }; // the share of the picture the crop keeps, for the 1080p size below
         if (cropConfig && (cropConfig.active || (cropConfig.w !== undefined && (cropConfig.w < 100 || cropConfig.h < 100)))) {
             const cx = Math.max(0, parseFloat(cropConfig.x) || 0);
             const cy = Math.max(0, parseFloat(cropConfig.y) || 0);
             const cw = Math.max(1, Math.min(100 - cx, parseFloat(cropConfig.w) || 100));
             const ch = Math.max(1, Math.min(100 - cy, parseFloat(cropConfig.h) || 100));
             if (cw < 100 || ch < 100 || cx > 0 || cy > 0) {
+                cropKept.w = cw / 100;
+                cropKept.h = ch / 100;
                 vFilters.push(`crop=w=trunc(iw*${(cw / 100).toFixed(4)}/2)*2:h=trunc(ih*${(ch / 100).toFixed(4)}/2)*2:x=trunc(iw*${(cx / 100).toFixed(4)}/2)*2:y=trunc(ih*${(cy / 100).toFixed(4)}/2)*2`);
             }
         }
@@ -1832,13 +1835,25 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         }
 
         // Aspect ratio / Resolution scaling
-        const { targetW, targetH, fit, useBgBlur, bgBlurRadius } = resolveTargetDimensions({
+        let { targetW, targetH, fit, useBgBlur, bgBlurRadius } = resolveTargetDimensions({
             customAspectRatio,
             aspectRatio,
             resolution,
             bgBlur,
             blurStrength
         });
+        // No aspect ratio picked: the picture's own shape, always at 1080p (Facebook, Telegram).
+        if (!targetW || !targetH) {
+            const probed = await probeMediaFile(videoPath);
+            const shown = displaySize(probed && probed.videoStream);
+            const hd = shown && hd1080Size(shown.width * cropKept.w, shown.height * cropKept.h);
+            if (hd) {
+                targetW = hd.w;
+                targetH = hd.h;
+                fit = 'stretch'; // the same shape: no crop, no bars
+                console.log(`[Render] Exporting at 1080p: ${shown.width}x${shown.height} -> ${targetW}x${targetH}`);
+            }
+        }
 
         let canvasW = targetW;
         let canvasH = targetH;
@@ -2172,6 +2187,8 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         if (totalDuration) {
             args.push('-t', totalDuration.toFixed(3));
         }
+        // Index at the front: Telegram and Facebook start playing before the whole file is in.
+        if (/\.(mp4|m4v|mov)$/i.test(outputPath)) args.push('-movflags', '+faststart');
         args.push(outputPath);
 
         console.log(`[Render] Spawning FFmpeg to render (${chosenEncoder}${hwDecode ? `, ${hwDecoderLabel} decoding` : ''}): ${outputPath}`);
