@@ -1088,35 +1088,35 @@
     // while the saved colours are one of these (syncFestival sets <html data-festival>).
     const festivalThemes = {
       "Khmer New Year": {
-        // Crimson and gold of Choul Chnam Thmey, mid-April
+        // Royal Angkor twilight indigo & golden sunset of Choul Chnam Thmey, mid-April
         id: "newyear",
         km: "ចូលឆ្នាំខ្មែរ",
         when: "Khmer New Year · April",
         dark: {
-          bgBase: "#160709",
-          bgPanel: "#210b0e",
-          bgHover: "#301216",
-          borderColor: "#3a161b",
-          borderLight: "#552129",
-          textBright: "#fff6ea",
-          textPrimary: "#f3dcc4",
-          textSecondary: "#c9a58a",
-          textMuted: "#8f6f5c",
-          accentPrimary: "#f2b705",
-          accentText: "#ffd34d",
+          bgBase: "#0c0d24",
+          bgPanel: "#141638",
+          bgHover: "#1e2152",
+          borderColor: "#282c64",
+          borderLight: "#3b418c",
+          textBright: "#fff9ef",
+          textPrimary: "#e8e6f8",
+          textSecondary: "#a7acd6",
+          textMuted: "#6f74a3",
+          accentPrimary: "#f5b82e",
+          accentText: "#ffd666",
         },
         light: {
-          bgBase: "#fbf3e8",
-          bgPanel: "#fffbf5",
-          bgHover: "#f5e6d3",
-          borderColor: "#ecd6bb",
-          borderLight: "#ddbf9b",
-          textBright: "#3b0d10",
-          textPrimary: "#5e1b1f",
-          textSecondary: "#8a4a3c",
-          textMuted: "#a8806a",
-          accentPrimary: "#c8102e",
-          accentText: "#9b0d24",
+          bgBase: "#f5f1fc",
+          bgPanel: "#fffdf9",
+          bgHover: "#ede6fa",
+          borderColor: "#ddd2f2",
+          borderLight: "#c4b2e8",
+          textBright: "#22184a",
+          textPrimary: "#372a6e",
+          textSecondary: "#635598",
+          textMuted: "#8d82b8",
+          accentPrimary: "#d97706",
+          accentText: "#b45309",
         },
       },
       "Water Festival": {
@@ -11227,10 +11227,72 @@
 
     // <html data-festival="…"> while the saved colours are a festival theme's, so
     // css/festival.css draws its ornaments; gone with any other theme or a hand-picked colour.
+    const renderHeaderFestivalMenu = (activeFestName) => {
+      const list = document.getElementById("hdr-festival-list");
+      const btn = document.getElementById("hdr-festival");
+      const label = document.getElementById("hdr-festival-label");
+      if (btn) {
+        const fest = activeFestName ? festivalThemes[activeFestName] : null;
+        btn.classList.toggle("is-fest-on", Boolean(fest));
+        if (fest) btn.dataset.fest = fest.id;
+        else delete btn.dataset.fest;
+        if (label) label.textContent = fest ? fest.km : "ពិធីបុណ្យ";
+      }
+      if (!list) return;
+      list.innerHTML =
+        Object.entries(festivalThemes)
+          .map(([name, f]) => {
+            const on = name === activeFestName;
+            return `<button type="button" class="hdr-menu__item hdr-fest-item${on ? " is-active" : ""}" data-hdr-fest="${escHtml(name)}" data-fest="${escHtml(f.id)}">
+              <span class="hdr-fest-dot"></span>
+              <span class="hdr-fest-meta"><b class="font-khmer" data-i18n-skip>${escHtml(f.km)}</b><small>${escHtml(f.when)}</small></span>
+              ${on ? '<i data-lucide="check" class="hdr-fest-check"></i>' : ""}
+            </button>`;
+          })
+          .join("") +
+        `<div class="hdr-menu__sep"></div>
+         <button type="button" class="hdr-menu__item hdr-fest-item${!activeFestName ? " is-active" : ""}" data-hdr-fest="__off__">
+           <i data-lucide="sparkles"></i>
+           <span>Classic Studio</span>
+           ${!activeFestName ? '<i data-lucide="check" class="hdr-fest-check"></i>' : ""}
+         </button>`;
+      _lucideCreateIcons({ root: list });
+      list.querySelectorAll("[data-hdr-fest]").forEach((item) => {
+        item.addEventListener("click", () => {
+          const pick = item.getAttribute("data-hdr-fest");
+          const mode = getActiveMode();
+          if (pick === "__off__") {
+            localStorage.removeItem("aiDubberThemes");
+            applyStoredTheme();
+            renderThemePickers();
+            renderPresetThemes();
+            showToast("Switched to Classic Studio theme", "success");
+            return;
+          }
+          const variant = festivalThemes[pick];
+          if (!variant) return;
+          const preset = variant[mode];
+          Object.entries(preset).forEach(([k, v]) => document.documentElement.style.setProperty(toCssVar(k), v));
+          syncAccentInk(preset.accentPrimary);
+          const themes = JSON.parse(localStorage.getItem("aiDubberThemes") || '{"dark":{}, "light":{}}');
+          themes.dark = { ...variant.dark };
+          themes.light = { ...variant.light };
+          localStorage.setItem("aiDubberThemes", JSON.stringify(themes));
+          syncFestival();
+          window.FestivalFx?.celebrate(btn || item, variant.id);
+          renderThemePickers();
+          renderPresetThemes();
+          showToast(`Applied "${pick}" theme`, "success");
+        });
+      });
+    };
+
     const syncFestival = () => {
-      const fest = festivalThemes[presetInUse(getActiveMode())];
+      const name = presetInUse(getActiveMode());
+      const fest = festivalThemes[name];
       if (fest) document.documentElement.dataset.festival = fest.id;
       else delete document.documentElement.dataset.festival;
+      renderHeaderFestivalMenu(fest ? name : null);
     };
 
     // Plain names for the theme's colours (Settings › Theme › Colors).
@@ -26085,6 +26147,21 @@
           renderPresetThemes();
         }
       };
+
+      try {
+        if (!localStorage.getItem("aiDubberFestivalSeeded")) {
+          localStorage.setItem("aiDubberFestivalSeeded", "1");
+          if (!localStorage.getItem("aiDubberThemes")) {
+            localStorage.setItem(
+              "aiDubberThemes",
+              JSON.stringify({
+                dark: { ...festivalThemes["Khmer New Year"].dark },
+                light: { ...festivalThemes["Khmer New Year"].light },
+              }),
+            );
+          }
+        }
+      } catch (_) {}
 
       applyTheme();
 

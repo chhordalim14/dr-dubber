@@ -1,0 +1,1017 @@
+/* ═════════════════════════════════════════════════════════════════════════
+   Festival scenes (js/festival-scenes.js):
+     • #fest-sky     full-width panoramic Cambodian twilight sky behind the header,
+     • .fs-corner-*  swaying Frangipani floral corners (top-left & bottom-right),
+     • .fs-hero      bottom-left Khmer festival hostess sanctuary with warm glow & sparkles,
+     • .fest-stage   animated Cambodian temple/river panorama & sky lanterns around the video,
+     • .fs-medallion & .fest-greet  brand medallion & ornate Khmer golden parchment scroll
+                     inside the empty video dropzone (hidden as soon as a video loads).
+   Everything here has pointer-events: none, and motion runs on transform and opacity only.
+   ═════════════════════════════════════════════════════════════════════════ */
+
+/* ── Each festival: sky, silhouettes, water, sun (dark, then light) ────── */
+:root[data-festival="newyear"] {
+  --fs-sky-1: #121036;
+  --fs-sky-2: #4b256d;
+  --fs-sky-3: #e98a47;
+  --fs-sun: #ffd27a;
+  --fs-ink-far: #4e2860;
+  --fs-ink: #2c1742;
+  --fs-ink-near: #140b24;
+  --fs-water-1: #4d336b;
+  --fs-water-2: #191238;
+}
+
+:root.light-theme[data-festival="newyear"] {
+  --fs-sky-1: #e4dcff;
+  --fs-sky-2: #ffd4bd;
+  --fs-sky-3: #ffb27e;
+  --fs-sun: #fff3c4;
+  --fs-ink-far: #c695a8;
+  --fs-ink: #966384;
+  --fs-ink-near: #694266;
+  --fs-water-1: #e4b5be;
+  --fs-water-2: #c596b4;
+}
+
+:root[data-festival="water"] {
+  --fs-sky-1: #030a1d;
+  --fs-sky-2: #0b2350;
+  --fs-sky-3: #1f4f8f;
+  --fs-sun: #f5b942;
+  --fs-ink-far: #102852;
+  --fs-ink: #0a1a38;
+  --fs-ink-near: #040b1b;
+  --fs-water-1: #123a72;
+  --fs-water-2: #061733;
+}
+
+:root.light-theme[data-festival="water"] {
+  --fs-sky-1: #cfe4ff;
+  --fs-sky-2: #a9cdf6;
+  --fs-sky-3: #f6d9ae;
+  --fs-ink-far: #87a6cc;
+  --fs-ink: #5b7aa3;
+  --fs-ink-near: #3d5a82;
+  --fs-water-1: #8fb8e6;
+  --fs-water-2: #5f8fc7;
+}
+
+:root[data-festival="pchumben"] {
+  --fs-sky-1: #170b04;
+  --fs-sky-2: #4a2510;
+  --fs-sky-3: #c9661c;
+  --fs-sun: #ffcf7a;
+  --fs-ink-far: #4a2812;
+  --fs-ink: #2c160a;
+  --fs-ink-near: #150a04;
+  --fs-water-1: #5c3318;
+  --fs-water-2: #221107;
+}
+
+:root.light-theme[data-festival="pchumben"] {
+  --fs-sky-1: #fff1dc;
+  --fs-sky-2: #ffdcab;
+  --fs-sky-3: #ffb870;
+  --fs-ink-far: #d1a378;
+  --fs-ink: #a9744a;
+  --fs-ink-near: #7f5230;
+  --fs-water-1: #f0c999;
+  --fs-water-2: #d8a673;
+}
+
+:root[data-festival="visak"] {
+  --fs-sky-1: #06051a;
+  --fs-sky-2: #1a1646;
+  --fs-sky-3: #3c3172;
+  --fs-sun: #b9a7ff;
+  --fs-ink-far: #221d4c;
+  --fs-ink: #141038;
+  --fs-ink-near: #0a0822;
+  --fs-water-1: #2b2563;
+  --fs-water-2: #0f0c2c;
+}
+
+:root.light-theme[data-festival="visak"] {
+  --fs-sky-1: #e8e5ff;
+  --fs-sky-2: #d6cff6;
+  --fs-sky-3: #f4d3e6;
+  --fs-ink-far: #b0a8d8;
+  --fs-ink: #847bb6;
+  --fs-ink-near: #5f578f;
+  --fs-water-1: #c6bfee;
+  --fs-water-2: #a49bd6;
+}
+
+:root[data-festival="independence"] {
+  --fs-sky-1: #040a24;
+  --fs-sky-2: #102366;
+  --fs-sky-3: #9a3352;
+  --fs-sun: #ff6b8a;
+  --fs-ink-far: #182a62;
+  --fs-ink: #0c1740;
+  --fs-ink-near: #050b24;
+  --fs-water-1: #162b6e;
+  --fs-water-2: #071033;
+}
+
+:root.light-theme[data-festival="independence"] {
+  --fs-sky-1: #dbe6ff;
+  --fs-sky-2: #bccdf6;
+  --fs-sky-3: #ffcfd6;
+  --fs-ink-far: #93a3d2;
+  --fs-ink: #6273ad;
+  --fs-ink-near: #43538a;
+  --fs-water-1: #abc0ef;
+  --fs-water-2: #849dd8;
+}
+
+:root[data-festival] {
+  --fs-ink-lit: color-mix(in srgb, var(--fs-ink) 64%, var(--fs-sun));
+  --fs-haze: color-mix(in srgb, var(--fs-ink-far) 50%, var(--fs-sky-3));
+  --fs-rim: color-mix(in srgb, var(--fs-sun) 70%, #fff);
+  --fs-cloud: color-mix(in srgb, var(--fs-sky-3) 55%, #fff);
+  --fs-window: #ffd47e;
+}
+
+:root.light-theme[data-festival] {
+  --fs-ink-lit: color-mix(in srgb, var(--fs-ink) 72%, #fff);
+  --fs-cloud: #fff;
+}
+
+#fest-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fs-rim {
+  stroke: var(--fs-rim);
+  stroke-width: 1px;
+  stroke-opacity: 0.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.fs-rim--soft {
+  stroke-opacity: 0.22;
+}
+
+.fs-window {
+  fill: var(--fs-window);
+  opacity: 0.9;
+}
+
+.fs-bulbs {
+  fill: none;
+  stroke: #ffe39a;
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 4;
+  vector-effect: non-scaling-stroke;
+}
+
+:root.light-theme .fs-window {
+  fill: var(--fs-ink-near);
+  opacity: 0.55;
+}
+
+:root.light-theme .fs-bulbs,
+:root.light-theme .fs-bokeh {
+  display: none;
+}
+
+#fest-sky svg,
+.fest-stage svg,
+.fs-hero svg,
+.fs-corner-tl svg,
+.fs-corner-br svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+#fest-sky > div,
+.fest-stage > div,
+.fs-hero > div {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* ── Full-width panoramic header window ─────────────────────────────── */
+:root[data-festival] header.app-header {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--bg-panel) 84%, transparent) 0%,
+    color-mix(in srgb, var(--bg-panel) 48%, transparent) 24%,
+    color-mix(in srgb, var(--bg-panel) 10%, transparent) 46%,
+    color-mix(in srgb, var(--bg-panel) 12%, transparent) 68%,
+    color-mix(in srgb, var(--bg-panel) 72%, transparent) 100%
+  );
+}
+
+#fest-sky {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: -1;
+  height: 62px;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  background: linear-gradient(180deg, var(--fs-sky-1) 0%, var(--fs-sky-2) 50%, var(--fs-sky-3) 100%);
+}
+
+:root.glass-ui #fest-sky {
+  top: var(--shell-gap);
+  left: var(--shell-gap);
+  right: var(--shell-gap);
+  height: 60px;
+  border-radius: var(--g-radius, 20px);
+}
+
+#fest-sky .fs-far {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14px;
+}
+
+#fest-sky .fs-landmark {
+  bottom: 0;
+  width: 112px;
+  height: 52px;
+  margin-left: -56px;
+}
+
+#fest-sky .fs-bunting--hdr {
+  top: -2px;
+  right: 13%;
+  width: min(36vw, 440px);
+  height: 30px;
+  opacity: 0.92;
+}
+
+#fest-sky .fs-hdr-ember {
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fde68a;
+  box-shadow: 0 0 8px 2px rgb(251 191 36 / 0.75);
+  opacity: 0;
+  animation: fs-hdr-rise 7s ease-in-out infinite;
+}
+
+/* ── Top-left & Subtitle-panel bottom-right swaying Frangipani corners ── */
+.fs-corner-tl {
+  position: fixed;
+  top: -8px;
+  left: -8px;
+  z-index: 85;
+  width: 96px;
+  height: 96px;
+  pointer-events: none;
+  opacity: 0.94;
+  transform-origin: 50% 50%;
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.45));
+  animation: fs-corner-tl-sway 6.4s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.fs-subs-flowers {
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+  z-index: 4;
+  width: 118px;
+  height: 118px;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  filter: drop-shadow(0 6px 16px rgb(0 0 0 / 0.48));
+  animation: fs-flowers-right-sway 6.8s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+/* ── Bottom-left Cambodian festival hostess sanctuary ───────────────── */
+.fs-hero {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 126px;
+  height: min(350px, 47vh);
+  pointer-events: none;
+}
+
+.fs-hero-glow {
+  inset: auto -18px -16px -14px;
+  height: 88%;
+  border-radius: 0 90% 0 0;
+  background:
+    radial-gradient(ellipse at 36% 78%, rgb(251 191 36 / 0.42) 0%, rgb(234 88 12 / 0.2) 44%, transparent 74%),
+    radial-gradient(circle at 46% 48%, rgb(244 114 182 / 0.18), transparent 68%);
+  animation: fs-glow 4.6s ease-in-out infinite alternate;
+}
+
+.fs-hero-bloom {
+  left: -10px;
+  bottom: -10px;
+  width: 96px;
+  height: 96px;
+  opacity: 0.9;
+  transform-origin: 0% 100%;
+  animation: fs-sway-sm 5.8s ease-in-out infinite alternate;
+}
+
+.fs-hero-char {
+  left: -4px;
+  bottom: 0;
+  width: 132px;
+  height: 95%;
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 12px 24px rgb(0 0 0 / 0.55)) drop-shadow(0 0 18px rgb(251 191 36 / 0.22));
+  animation: fs-hero-float 3.8s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.fs-hero-spark {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbeb 15%, #fbbf24 70%, transparent 100%);
+  box-shadow: 0 0 10px 2px rgb(251 191 36 / 0.8);
+  opacity: 0;
+  animation: fs-bowl-spark 4.5s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+@media (max-width: 960px) {
+  .fs-hero,
+  .fs-corner-tl,
+  .fs-subs-flowers {
+    display: none;
+  }
+}
+
+/* ── Around the video frame (#preview-stage > .fest-stage) ──────────── */
+.fest-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--fs-sky-1) 0%, var(--fs-sky-2) 45%, var(--fs-sky-3) 82%);
+}
+
+.fest-stage .fs-far--stage {
+  left: 0;
+  right: 0;
+  bottom: 18cqh;
+  height: 13cqh;
+}
+
+.fest-stage .fs-landmark--right {
+  right: 12cqh;
+  bottom: 17cqh;
+  width: 80cqh;
+  height: 40cqh;
+}
+
+.fest-stage .fs-landmark--left {
+  left: 16cqh;
+  bottom: 18cqh;
+  width: 54cqh;
+  height: 27cqh;
+}
+
+.fest-stage .fs-reflect {
+  right: 12cqh;
+  bottom: -23cqh;
+  width: 80cqh;
+  height: 40cqh;
+  opacity: 0.42;
+  transform: scaleY(-1);
+  -webkit-mask: linear-gradient(0deg, #000, transparent 55%);
+  mask: linear-gradient(0deg, #000, transparent 55%);
+}
+
+.fest-stage .fs-reflect .fs-rim {
+  stroke: none;
+}
+
+.fest-stage .fs-reflect .fs-window,
+.fest-stage .fs-reflect .fs-bulbs {
+  opacity: 0.6;
+}
+
+.fest-stage .fs-palm--stage {
+  bottom: 15cqh;
+  aspect-ratio: 40 / 80;
+}
+
+.fest-stage .fs-water {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22cqh;
+  background: linear-gradient(180deg, var(--fs-water-1), var(--fs-water-2));
+}
+
+.fest-stage .fs-water--shine {
+  left: -60px;
+  right: -60px;
+  height: 24cqh;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 24px,
+    rgb(255 232 168 / 0.15) 24px 31px,
+    transparent 31px 58px
+  );
+  -webkit-mask: linear-gradient(180deg, transparent, #000 35%, transparent 95%);
+  mask: linear-gradient(180deg, transparent, #000 35%, transparent 95%);
+  animation: fs-flow 6.5s linear infinite;
+}
+
+.fest-stage .fs-ground--left {
+  left: 0;
+  bottom: 0;
+  width: 82cqh;
+  height: 22cqh;
+}
+
+.fest-stage .fs-ground--right {
+  right: 0;
+  bottom: 0;
+  width: 92cqh;
+  height: 20cqh;
+}
+
+.fest-stage--water .fs-ground--right {
+  width: 44cqh;
+  height: 9cqh;
+}
+
+.fest-stage .fs-boat {
+  bottom: 14cqh;
+  width: 34cqh;
+  aspect-ratio: 4 / 1;
+  animation: fs-bob 4s ease-in-out infinite alternate;
+}
+
+.fest-stage .fs-bunting--stage {
+  top: 0;
+  width: 58cqh;
+  height: 7.5cqh;
+  opacity: 0.88;
+}
+
+.fest-stage .fs-tung--stage {
+  bottom: 14cqh;
+  height: 52cqh;
+  aspect-ratio: 34 / 130;
+}
+
+.fest-stage .fs-flagpole--stage {
+  bottom: 14cqh;
+  height: 48cqh;
+  aspect-ratio: 70 / 120;
+}
+
+.fest-stage .fs-flowers--left {
+  left: -3cqh;
+  bottom: -3cqh;
+  width: 36cqh;
+  aspect-ratio: 1;
+  transform-origin: 0% 100%;
+  filter: drop-shadow(0 8px 18px rgb(0 0 0 / 0.55));
+  animation: fs-sway-sm 5.6s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.fest-stage .fs-flowers--right {
+  right: -3cqh;
+  bottom: -3cqh;
+  width: 34cqh;
+  aspect-ratio: 1;
+  transform-origin: 50% 50%;
+  filter: drop-shadow(0 8px 18px rgb(0 0 0 / 0.55));
+  animation: fs-flowers-right-sway 6.2s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.fest-stage .fs-char {
+  left: 6cqh;
+  bottom: 0;
+  height: 58cqh;
+  aspect-ratio: 120 / 196;
+  animation: fs-breathe 3.4s ease-in-out infinite alternate;
+}
+
+/* On desktop, the hostess stands in her dedicated bottom-left sanctuary (.fs-hero),
+   leaving the stage clear for twin Angkor temples, lanterns, and corner flowers. */
+@media (min-width: 961px) {
+  .fest-stage .fs-char {
+    display: none;
+  }
+}
+
+/* ── Moving atmosphere elements ──────────────────────────────────────── */
+.fs-stars {
+  top: 0;
+  left: 0;
+  width: 1.5px;
+  height: 1.5px;
+  border-radius: 50%;
+  animation: fs-twinkle 3.2s ease-in-out infinite alternate;
+}
+
+.fs-stars--2 {
+  animation-delay: -1.6s;
+}
+
+:root.light-theme .fs-stars {
+  display: none;
+}
+
+.fs-sun {
+  bottom: -10px;
+  width: 240px;
+  height: 74px;
+  margin-left: -120px;
+  background: radial-gradient(
+    ellipse at 50% 100%,
+    var(--fs-sun) 0%,
+    color-mix(in srgb, var(--fs-sun) 42%, transparent) 32%,
+    transparent 72%
+  );
+  animation: fs-glow 5s ease-in-out infinite alternate;
+}
+
+.fest-stage .fs-sun--stage {
+  bottom: 14cqh;
+  width: 110cqh;
+  height: 60cqh;
+  margin: 0;
+}
+
+.fs-sundisk {
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, #fffdf0 0%, color-mix(in srgb, var(--fs-sun) 60%, #fff) 45%, var(--fs-sun) 100%);
+  box-shadow: 0 0 18px 6px color-mix(in srgb, var(--fs-sun) 55%, transparent), 0 0 60px 24px color-mix(in srgb, var(--fs-sun) 22%, transparent);
+  animation: fs-glow 5s ease-in-out infinite alternate;
+}
+
+.fs-rays {
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--fs-sun) 16%, transparent) 0deg 4deg, transparent 4deg 15deg);
+  -webkit-mask: radial-gradient(closest-side, #000 8%, transparent 85%);
+  mask: radial-gradient(closest-side, #000 8%, transparent 85%);
+  animation: fs-spin 140s linear infinite;
+}
+
+.fs-cloud {
+  opacity: 0.5;
+  animation: fs-drift 34s ease-in-out infinite alternate;
+}
+
+:root.light-theme .fs-cloud {
+  opacity: 0.85;
+}
+
+.fest-stage .fs-bokeh {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 224 146 / 0.48), rgb(255 190 105 / 0.16) 55%, transparent 72%);
+  animation: fs-bokeh 12s ease-in-out infinite alternate;
+}
+
+.fs-moon {
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 38%, #fffdf2 0%, #fdebb0 58%, #e8c66a 100%);
+  box-shadow: 0 0 22px 8px rgb(253 230 138 / 0.4), 0 0 60px 20px rgb(253 230 138 / 0.15);
+  animation: fs-glow 6s ease-in-out infinite alternate;
+}
+
+.fs-bunting {
+  transform-origin: 50% 0;
+  animation: fs-sway 4.8s ease-in-out infinite alternate;
+}
+
+.fs-bunting--2 {
+  animation-duration: 6.2s;
+  animation-direction: alternate-reverse;
+}
+
+.fs-tung {
+  transform-origin: 6% 100%;
+  animation: fs-sway 4.5s ease-in-out infinite alternate;
+}
+
+.fs-wave {
+  transform-box: fill-box;
+  transform-origin: 0 50%;
+  animation: fs-wave 1.6s ease-in-out infinite alternate;
+}
+
+/* Glowing Khom Loy sky lanterns with warm inner candle flicker */
+.fs-lantern {
+  width: 10px;
+  height: 13px;
+  border-radius: 32% 32% 44% 44%;
+  background: radial-gradient(circle at 50% 62%, #ffffff 0%, #fff3c4 28%, #fbbf24 58%, #ea580c 92%);
+  box-shadow:
+    0 0 14px 4px rgb(251 191 36 / 0.55),
+    0 0 28px 8px rgb(234 88 12 / 0.25);
+}
+
+.fs-lantern::after {
+  content: "";
+  position: absolute;
+  left: 28%;
+  right: 28%;
+  bottom: -10%;
+  height: 22%;
+  border-radius: 50%;
+  background: #fffbeb;
+  box-shadow: 0 0 8px 2px #fde047;
+  animation: fs-flicker 0.45s ease-in-out infinite alternate;
+}
+
+.fest-stage .fs-lantern--rise {
+  bottom: 14cqh;
+  opacity: 0;
+  animation: fs-rise 26s linear infinite;
+  will-change: transform, opacity;
+}
+
+.fs-fw {
+  width: calc(var(--fw-r) * 2);
+  height: calc(var(--fw-r) * 2);
+  margin-left: calc(var(--fw-r) * -1);
+  margin-top: calc(var(--fw-r) * -1);
+  border-radius: 50%;
+  opacity: 0;
+  -webkit-mask: radial-gradient(closest-side, transparent 28%, #000 58%, #000 84%, transparent 100%);
+  mask: radial-gradient(closest-side, transparent 28%, #000 58%, #000 84%, transparent 100%);
+  animation: fs-burst 5s ease-out infinite;
+}
+
+.fs-firefly {
+  width: 0.95cqh;
+  height: 0.95cqh;
+  border-radius: 50%;
+  background: #fef9c3;
+  box-shadow: 0 0 1.6cqh 0.45cqh rgb(253 224 71 / 0.78);
+  animation: fs-wander 8.5s ease-in-out infinite alternate;
+}
+
+.fest-stage .fs-candle {
+  width: 1.7cqh;
+  height: 5cqh;
+  border-radius: 0.4cqh;
+  background: linear-gradient(90deg, #f1dfb8, #fff8e7 45%, #e9d3a3);
+}
+
+.fest-stage .fs-candle::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  width: 9cqh;
+  height: 9cqh;
+  margin: 0 0 -3cqh -4.5cqh;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(253 224 71 / 0.4), transparent 65%);
+}
+
+.fest-stage .fs-candle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  width: 1.4cqh;
+  height: 2.6cqh;
+  margin-left: -0.7cqh;
+  border-radius: 50% 50% 45% 45% / 62% 62% 38% 38%;
+  background: radial-gradient(ellipse at 50% 70%, #fff 0%, #fde68a 35%, #f59e0b 70%, transparent 72%);
+  transform-origin: 50% 100%;
+  animation: fs-flicker 0.32s ease-in-out infinite alternate;
+  animation-delay: inherit;
+}
+
+.fest-stage .fs-smoke {
+  bottom: 16cqh;
+  width: 5cqh;
+  height: 5cqh;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 250 240 / 0.22), transparent 68%);
+  opacity: 0;
+  animation: fs-smoke 6.4s ease-out infinite;
+}
+
+.fs-eyes {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: fs-blink 4.6s infinite;
+}
+
+.fs-flame {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: fs-flicker 0.3s ease-in-out infinite alternate;
+}
+
+@keyframes fs-sway { from { transform: rotate(-1.4deg); } to { transform: rotate(1.4deg); } }
+@keyframes fs-sway-sm { from { transform: rotate(-2deg) scale(1); } to { transform: rotate(1.6deg) scale(1.02); } }
+@keyframes fs-flowers-right-sway { from { transform: scaleX(-1) rotate(-1.6deg); } to { transform: scaleX(-1) rotate(1.6deg) scale(1.02); } }
+@keyframes fs-corner-tl-sway { from { transform: scaleY(-1) rotate(-1.8deg); } to { transform: scaleY(-1) rotate(1.8deg) scale(1.025); } }
+@keyframes fs-bob { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, -4px, 0); } }
+@keyframes fs-breathe { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(0, -0.8cqh, 0) scale(1.014); } }
+@keyframes fs-hero-float { from { transform: translate3d(0, 2px, 0) rotate(-0.6deg) scale(1); } to { transform: translate3d(0, -4px, 0) rotate(0.7deg) scale(1.018); } }
+@keyframes fs-wave { from { transform: skewY(0deg) scaleX(1); } to { transform: skewY(-7deg) scaleX(0.94); } }
+@keyframes fs-twinkle { from { opacity: 0.25; } to { opacity: 1; } }
+@keyframes fs-glow { from { opacity: 0.72; } to { opacity: 1; } }
+@keyframes fs-flicker { from { transform: scale(1, 1); opacity: 0.85; } to { transform: scale(0.88, 1.14); opacity: 1; } }
+@keyframes fs-flow { to { transform: translate3d(58px, 0, 0); } }
+@keyframes fs-spin { to { transform: rotate(1turn); } }
+@keyframes fs-drift { from { transform: translate3d(-3%, 0, 0); } to { transform: translate3d(12%, 0, 0); } }
+@keyframes fs-bokeh { from { transform: translate3d(0, 0, 0); opacity: 0.22; } to { transform: translate3d(1.5cqh, -3cqh, 0); opacity: 0.78; } }
+@keyframes fs-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+
+@keyframes fs-hdr-rise {
+  0% { transform: translate3d(0, 0, 0) scale(0.7); opacity: 0; }
+  25% { opacity: 0.9; }
+  100% { transform: translate3d(10px, -46px, 0) scale(1.1); opacity: 0; }
+}
+
+@keyframes fs-bowl-spark {
+  0% { transform: translate3d(0, 0, 0) scale(0.5); opacity: 0; }
+  22% { opacity: 0.95; }
+  70% { opacity: 0.65; }
+  100% { transform: translate3d(8px, -64px, 0) scale(1.15); opacity: 0; }
+}
+
+@keyframes fs-rise {
+  0% { transform: translate3d(0, 0, 0) scale(0.85); opacity: 0; }
+  10% { opacity: 0.95; }
+  52% { transform: translate3d(3.2cqh, -46cqh, 0) scale(1); }
+  85% { opacity: 0.82; }
+  100% { transform: translate3d(-2.2cqh, -94cqh, 0) scale(0.72); opacity: 0; }
+}
+
+@keyframes fs-burst {
+  0% { transform: scale(0.12); opacity: 0; }
+  5% { transform: scale(0.6); opacity: 1; }
+  30% { transform: scale(1); opacity: 0.9; }
+  44% { transform: translate3d(0, 8px, 0) scale(1.05); opacity: 0; }
+  100% { transform: scale(1.05); opacity: 0; }
+}
+
+@keyframes fs-wander {
+  0% { transform: translate3d(0, 0, 0); opacity: 0.2; }
+  30% { transform: translate3d(3cqh, -4cqh, 0); opacity: 1; }
+  60% { transform: translate3d(-2cqh, -7cqh, 0); opacity: 0.4; }
+  100% { transform: translate3d(4cqh, -2cqh, 0); opacity: 0.95; }
+}
+
+@keyframes fs-smoke {
+  0% { transform: translate3d(0, 0, 0) scale(0.6); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translate3d(3cqh, -34cqh, 0) scale(3); opacity: 0; }
+}
+
+/* ── Painted high-res illustrations in place of flat silhouette paths ──
+   Painted landscapes take the backdrop while animated lanterns, water shimmer,
+   bunting, fireworks, candles, fireflies, and floral bouquets stay alive on top! */
+#fest-sky.fs-has-art {
+  background: var(--fs-art) center 44% / cover no-repeat;
+}
+
+.fest-stage.fs-has-art {
+  background: var(--fs-art) center 54% / cover no-repeat;
+}
+
+.fs-has-art > :is(.fs-sun, .fs-sundisk, .fs-rays, .fs-moon, .fs-cloud, .fs-far, .fs-landmark,
+  .fs-reflect, .fs-palm, .fs-water:not(.fs-water--shine), .fs-ground, .fs-tung, .fs-flagpole, .fs-boat) {
+  display: none;
+}
+
+.fs-char--art img,
+.fs-flowers--art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.fs-char--art img {
+  object-position: 50% 100%;
+}
+
+.fs-flowers--art img {
+  object-position: 0% 100%;
+}
+
+/* ── Empty video dropzone: brand medallion + Khmer golden parchment scroll ── */
+.fs-medallion {
+  position: absolute;
+  top: 6%;
+  left: 6%;
+  z-index: 0;
+  width: clamp(38px, 17cqw, 68px);
+  height: clamp(38px, 17cqw, 68px);
+  border-radius: 50%;
+  padding: 3px;
+  pointer-events: none;
+  background: linear-gradient(135deg, #fde68a, #f59e0b 55%, #db2777);
+  box-shadow: 0 10px 26px -6px rgb(0 0 0 / 0.65), 0 0 22px -4px rgb(251 191 36 / 0.55);
+  animation: fs-bob 3.6s ease-in-out infinite alternate;
+}
+
+.fs-medallion img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.fs-medallion-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px dashed rgb(253 230 138 / 0.55);
+  animation: fs-spin 28s linear infinite;
+}
+
+#video-placeholder.hidden ~ .fs-medallion {
+  display: none;
+}
+
+.fest-greet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 5.5%;
+  z-index: 0;
+  display: flex;
+  justify-content: center;
+  padding: 0 4%;
+  pointer-events: none;
+  container-type: inline-size;
+}
+
+#video-placeholder.hidden ~ .fest-greet {
+  display: none;
+}
+
+/* Ornate Khmer Golden Parchment Scroll */
+.fest-greet__ribbon.fs-scroll {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  max-width: 96%;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: 0 14px 32px -10px rgb(0 0 0 / 0.72), 0 0 24px -6px rgb(251 191 36 / 0.42);
+  animation: fs-bob 3.4s ease-in-out infinite alternate;
+}
+
+.fs-scroll-rod {
+  position: relative;
+  z-index: 2;
+  width: clamp(8px, 3.2cqw, 14px);
+  flex: none;
+  margin-block: -4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #78350f 0%, #f59e0b 32%, #fef3c7 52%, #d97706 78%, #78350f 100%);
+  border: 1px solid rgb(120 53 15 / 0.65);
+  box-shadow: 0 4px 10px rgb(0 0 0 / 0.45);
+}
+
+.fs-scroll-rod::before,
+.fs-scroll-rod::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #92400e, #fde68a 50%, #92400e);
+}
+
+.fs-scroll-rod::before {
+  top: -3px;
+}
+
+.fs-scroll-rod::after {
+  bottom: -3px;
+}
+
+.fs-scroll-body {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: clamp(5px, 2.5cqw, 9px) clamp(12px, 5.8cqw, 24px);
+  color: #3b1906;
+  background:
+    linear-gradient(180deg, #fff9e6 0%, #fae1a4 46%, #eab962 85%, #d6983a 100%);
+  border-block: 1.5px solid #fef3c7;
+  box-shadow:
+    inset 0 0 0 2px rgb(180 83 9 / 0.25),
+    inset 0 2px 6px rgb(255 255 255 / 0.65);
+}
+
+.fs-scroll-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 25%,
+    rgb(255 255 255 / 0.65) 48%,
+    transparent 70%
+  );
+  transform: translate3d(-120%, 0, 0);
+  animation: fs-scroll-shine 5.2s ease-in-out infinite;
+}
+
+@keyframes fs-scroll-shine {
+  0% { transform: translate3d(-120%, 0, 0); }
+  55%, 100% { transform: translate3d(130%, 0, 0); }
+}
+
+.fs-scroll-fl {
+  position: absolute;
+  bottom: -5px;
+  z-index: 3;
+  width: clamp(18px, 8.8cqw, 30px);
+  height: clamp(18px, 8.8cqw, 30px);
+  pointer-events: none;
+  filter: drop-shadow(0 3px 6px rgb(0 0 0 / 0.35));
+}
+
+.fs-scroll-fl--l {
+  left: 3px;
+}
+
+.fs-scroll-fl--r {
+  right: 3px;
+}
+
+.fs-scroll-fl svg {
+  width: 100%;
+  height: 100%;
+  animation: fest-turn 22s linear infinite;
+}
+
+.fest-greet__text {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  line-height: 1.35;
+}
+
+.fest-greet__text b,
+.fest-greet__text small {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fest-greet__text b {
+  font-size: clamp(10.5px, 6.4cqw, 15.5px);
+  font-weight: 800;
+  color: #1f244d;
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.65);
+}
+
+.fest-greet__text small {
+  font-size: clamp(8.5px, 4.4cqw, 11.5px);
+  font-weight: 700;
+  color: #5c2808;
+  opacity: 0.92;
+}
+
+@container (max-width: 180px) {
+  .fs-scroll-fl,
+  .fest-greet__text small {
+    display: none;
+  }
+}

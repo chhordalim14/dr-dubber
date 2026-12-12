@@ -509,6 +509,8 @@ window.I18N_KM = {
   "Solid": "ពណ៌ដិត",
   "Ready-made themes": "រចនាប័ទ្មស្រាប់",
   "Khmer festivals": "រចនាប័ទ្មពិធីបុណ្យខ្មែរ",
+  "Classic Studio": "រចនាប័ទ្មដើម (បិទពិធីបុណ្យ)",
+  "Switched to Classic Studio theme": "បានប្ដូរទៅរចនាប័ទ្មដើមវិញ",
   "Festival colors, with Khmer ornaments on the header and page.": "ពណ៌តាមពិធីបុណ្យ ព្រមទាំងក្បាច់ខ្មែរនៅលើរបារខាងលើ និងលើផ្ទៃកម្មវិធី។",
   "Khmer New Year · April": "ខែមេសា",
   "Water Festival · November": "ខែវិច្ឆិកា",
