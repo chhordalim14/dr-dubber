@@ -11,16 +11,15 @@
 :root.light-theme {
   --shell-gap: 10px;
   --shell-radius: 14px;
-  --rail-width: 124px;
-  --accent-glow: color-mix(in srgb, var(--accent-primary) 45%, transparent);
-  --accent-soft: color-mix(in srgb, var(--accent-primary) 14%, transparent);
-  /* Main actions (Render, Generate All Tabs, the open nav item) run from blue
-     into violet; panels stay calm. */
-  --accent-grad: linear-gradient(90deg, color-mix(in srgb, var(--accent-primary) 55%, #2f6dff), color-mix(in srgb, var(--accent-primary) 45%, #a23cff));
-  --panel-grad: linear-gradient(180deg, color-mix(in srgb, var(--accent-primary) 4%, var(--bg-panel)), var(--bg-panel) 220px);
-  --edge: color-mix(in srgb, var(--accent-primary) 18%, var(--border-color));
-  --shell-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03);
-  --float-shadow: 0 12px 32px -10px rgb(0 0 0 / 0.65);
+  --rail-width: 78px;
+  --accent-glow: color-mix(in srgb, var(--accent-primary) 24%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+  /* Calm solid surfaces and restrained accent tones to avoid eye fatigue. */
+  --accent-grad: var(--accent-primary);
+  --panel-grad: var(--bg-panel);
+  --edge: var(--border-color);
+  --shell-shadow: none;
+  --float-shadow: 0 12px 28px -10px rgb(0 0 0 / 0.48);
 
   /* Tile colours. One accent: tools sit on neutral icons, and the accent marks
      the main actions and whatever is selected. Each tool still names its own
@@ -42,12 +41,9 @@
   --tile-neutral: var(--text-secondary);
 }
 
-/* A soft accent glow behind the panels (bottom-left, like the side nav art). */
+/* Calm flat studio background — no radial glare behind panels. */
 body {
-  background:
-    radial-gradient(900px 520px at -8% 108%, color-mix(in srgb, var(--accent-primary) 16%, transparent), transparent 62%),
-    radial-gradient(760px 420px at 108% -12%, color-mix(in srgb, var(--accent-primary) 9%, transparent), transparent 60%),
-    var(--bg-base);
+  background: var(--bg-base);
 }
 
 /* ── Comfortable type scale inside the studio ───────────────────────────
@@ -87,7 +83,7 @@ body {
   gap: 16px;
   padding: 0 calc(var(--shell-gap) + 10px);
   border-bottom: 1px solid var(--border-color);
-  background: color-mix(in srgb, var(--bg-panel) 55%, transparent);
+  background: var(--bg-panel);
 }
 
 .app-brand {
@@ -127,12 +123,13 @@ body {
   display: inline-flex;
   align-items: center;
   height: 20px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  color: #fff;
-  background: color-mix(in srgb, var(--accent-primary) 35%, #2f6dff);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 30%, transparent);
 }
 
 /* ── Project pill + its menu of open projects ── */
@@ -173,8 +170,8 @@ body {
   width: 20px;
   height: 20px;
   flex-shrink: 0;
-  color: color-mix(in srgb, var(--accent-primary) 35%, #3b82f6);
-  fill: color-mix(in srgb, var(--accent-primary) 35%, #3b82f6);
+  color: var(--accent-primary);
+  fill: color-mix(in srgb, var(--accent-primary) 24%, transparent);
 }
 
 .hdr-project__name {
@@ -275,8 +272,21 @@ body {
   cursor: not-allowed;
 }
 
-.hdr-menu__item svg.hdr-menu__magic {
-  color: #ff8a65;
+.hdr-menu__item--danger {
+  color: #fb7185;
+}
+
+.hdr-menu__item--danger svg {
+  color: #fb7185;
+}
+
+.hdr-menu__item--danger:hover:not(:disabled) {
+  color: #fecdd3;
+  background: rgb(244 63 94 / 0.14);
+}
+
+.hdr-menu__item--danger:hover:not(:disabled) svg {
+  color: #fda4af;
 }
 
 /* Project tabs: one row per open project. studio-main.js builds them with
@@ -449,22 +459,22 @@ body {
   border-color: color-mix(in srgb, var(--accent-primary) 70%, transparent);
 }
 
-/* Export: one violet button split in two (render · more options). */
+/* Export: calm primary button split in two (render · more options). */
 .hdr-split {
-  --export-bg: color-mix(in srgb, var(--accent-primary) 45%, #7c3aed);
+  --export-bg: var(--accent-primary);
 }
 
 #btn-render.hdr-btn--primary {
   padding: 0 18px 0 22px;
-  color: #fff;
+  color: var(--accent-ink, #fff);
   background: var(--export-bg);
   border: 1px solid transparent;
   border-radius: 10px 0 0 10px;
-  box-shadow: 0 10px 26px -12px var(--accent-glow);
+  box-shadow: none;
 }
 
 #btn-render.hdr-btn--primary:hover {
-  filter: brightness(1.1);
+  filter: brightness(1.07);
 }
 
 .hdr-split__more {
@@ -473,9 +483,9 @@ body {
   justify-content: center;
   width: 38px;
   height: var(--hdr-h);
-  color: #fff;
+  color: var(--accent-ink, #fff);
   background: var(--export-bg);
-  border-left: 1px solid rgb(255 255 255 / 0.22);
+  border-left: 1px solid color-mix(in srgb, var(--accent-ink, #fff) 22%, transparent);
   border-radius: 0 10px 10px 0;
   transition: filter var(--duration-fast) ease;
 }
@@ -494,6 +504,7 @@ body {
 /* Rendering state (studio-main.js toggles these classes) */
 #btn-render.bg-red-600,
 .hdr-split:has(#btn-render.bg-red-600) .hdr-split__more {
+  color: #fff;
   background: #dc2626;
   box-shadow: none;
 }
@@ -727,12 +738,14 @@ body {
 
 .rail-btn {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 11px;
-  height: 48px;
-  padding: 0 12px;
+  justify-content: center;
+  gap: 5px;
+  height: auto;
+  padding: 10px 4px 8px;
   border-radius: 12px;
-  font-size: 14px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1.1;
   white-space: nowrap;
@@ -741,8 +754,8 @@ body {
 }
 
 .rail-btn svg {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
   color: var(--text-secondary);
   transition: color var(--duration-fast) ease;
@@ -759,14 +772,14 @@ body {
 
 .rail-btn.is-active,
 .rail-btn.is-active:hover {
-  color: #fff;
+  color: var(--accent-ink, #fff);
   font-weight: 600;
   background: var(--accent-grad);
   box-shadow: 0 10px 24px -12px var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / 0.16);
 }
 
 .rail-btn.is-active svg {
-  color: #fff;
+  color: var(--accent-ink, #fff);
 }
 
 /* Waves and a tagline at the bottom of the nav; shrinks away when short. */
@@ -788,31 +801,22 @@ body {
 }
 
 .rail-art__fill {
-  fill: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  fill: color-mix(in srgb, var(--accent-primary) 6%, transparent);
 }
 
 .rail-art__line {
   fill: none;
-  stroke: color-mix(in srgb, var(--accent-text) 70%, transparent);
-  stroke-width: 1.4;
+  stroke: color-mix(in srgb, var(--border-light) 65%, transparent);
+  stroke-width: 1.2;
 }
 
 .rail-art__line--2 {
-  stroke: color-mix(in srgb, var(--accent-primary) 55%, transparent);
+  stroke: color-mix(in srgb, var(--border-color) 65%, transparent);
   stroke-width: 1;
 }
 
 .rail-art p {
-  position: absolute;
-  left: 12px;
-  bottom: 30px;
-  transform: rotate(-16deg);
-  transform-origin: left bottom;
-  font-size: 12px;
-  font-weight: 600;
-  font-style: italic;
-  line-height: 1.25;
-  color: var(--text-secondary);
+  display: none;
 }
 
 @container (max-height: 120px) {
@@ -827,22 +831,37 @@ body {
   color: var(--text-muted);
 }
 
-/* ── Tools drawer (floats over the preview, beside the nav) ─────────────── */
+/* ── Tools drawer (compact docked panel beside the nav; floats on narrow screens) ── */
 #rail-drawer {
-  position: absolute;
-  z-index: 60;
-  top: var(--shell-gap);
-  max-height: calc(100% - var(--shell-gap));
-  left: calc(var(--shell-gap) * 2 + var(--rail-width));
-  width: 360px;
+  position: relative;
+  flex: 0 0 312px;
+  width: 312px;
+  max-height: 100%;
   overflow-y: auto;
-  padding: 18px;
+  padding: 14px;
   background: var(--bg-panel);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--edge);
   border-radius: var(--shell-radius);
-  box-shadow: var(--float-shadow);
+  box-shadow: var(--shell-shadow);
   scrollbar-width: thin;
   scrollbar-color: var(--border-light) transparent;
+}
+
+#rail-drawer.hidden {
+  display: none;
+}
+
+@media (max-width: 1180px) {
+  #rail-drawer {
+    position: absolute;
+    z-index: 60;
+    top: var(--shell-gap);
+    max-height: calc(100% - var(--shell-gap));
+    left: calc(var(--shell-gap) * 2 + var(--rail-width));
+    width: min(340px, calc(100% - var(--shell-gap) * 3 - var(--rail-width)));
+    border-color: var(--border-light);
+    box-shadow: var(--float-shadow);
+  }
 }
 
 .drawer-panel {
@@ -991,7 +1010,7 @@ body {
 
 /* "All tabs" variant (or the Blur Subtitles on/off) as a chip on the row. */
 .dw-item--chip > button:first-child {
-  padding-right: 120px !important;
+  padding-right: 108px !important;
 }
 
 #rail-drawer #btn-isolate-bgm-all,
@@ -1022,6 +1041,47 @@ body {
   width: 14px;
   height: 14px;
   color: var(--tile-neutral);
+}
+
+/* Every "All tabs" button on a row, not only the first two (Blur subtitles and Match
+   subtitles have theirs here too, moved out of the AI tab's All Tabs menu). */
+#rail-drawer .dw-item--chip > button:not(:first-child) {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  gap: 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: none;
+  transform: none;
+}
+
+#rail-drawer .dw-item--chip > button:not(:first-child):not([class*="bg-red"]):not([class*="bg-rose"]) {
+  border: 1px solid var(--border-light);
+  background: var(--bg-hover);
+}
+
+#rail-drawer .dw-item--chip > button:not(:first-child) svg {
+  width: 14px;
+  height: 14px;
+  color: var(--tile-neutral);
+}
+
+/* Blur Subtitles' on/off switch (shown once subtitles were found) sits on the description
+   line, so the row's "All tabs" keeps its place. */
+#rail-drawer #text-blur-toggle-wrap {
+  top: auto;
+  bottom: 6px;
+  height: 22px;
+  padding: 0 6px;
+}
+
+#rail-drawer .dw-item:has(> #text-blur-toggle-wrap:not(.hidden)) .dw-desc {
+  right: 64px;
 }
 
 /* Busy rows (studio-main.js paints them red/rose): keep the text readable. */
@@ -1210,30 +1270,30 @@ body.kbd-nav .app-header button:focus-visible {
 #preview-toolbar {
   padding: 2px 0;
   gap: 2px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-start;
-  row-gap: 4px;
+  align-items: center;
 }
 
-/* Tools: a line icon with the tool's name under it. The open tool is lit
-   with the accent: studio-main.js marks it with a text-* colour class. */
+/* Tools: sleek single-row icon + label strip that stays clean without wrapping. */
 #preview-toolbar > button {
   display: inline-flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   gap: 5px;
-  min-width: 54px;
-  padding: 6px 4px 5px;
-  border-radius: 10px;
-  color: var(--text-primary);
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--text-secondary);
   background: transparent;
   transform: none;
-  transition: background-color var(--duration-fast) ease;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 #preview-toolbar > button svg {
-  width: 20px;
-  height: 20px;
+  width: 15px;
+  height: 15px;
   transition: color var(--duration-fast) ease, transform var(--duration-base) var(--ease-spring);
 }
 
@@ -1299,9 +1359,9 @@ body.kbd-nav .app-header button:focus-visible {
 }
 
 #preview-toolbar > div {
-  align-self: flex-start;
-  height: 30px !important;
-  margin: 8px 6px 0 !important;
+  align-self: center;
+  height: 16px !important;
+  margin: 0 4px !important;
 }
 
 /* Icon toolbar: the button tooltips name each tool, so the group labels
@@ -1367,7 +1427,7 @@ body.kbd-nav .app-header button:focus-visible {
   box-shadow: none !important;
 }
 
-/* The picture sits in a framed, glowing stage. */
+/* The picture sits in a calm, neutral studio stage without distracting glow. */
 #preview-stage {
   position: relative;
   flex: 1;
@@ -1377,9 +1437,9 @@ body.kbd-nav .app-header button:focus-visible {
   justify-content: center;
   container-type: size;
   border-radius: 12px;
-  background: color-mix(in srgb, #000 35%, var(--bg-base));
-  border: 1px solid color-mix(in srgb, var(--accent-primary) 38%, var(--border-color));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-primary) 10%, transparent), 0 0 28px -10px var(--accent-glow);
+  background: color-mix(in srgb, #000 32%, var(--bg-base));
+  border: 1px solid var(--border-color);
+  box-shadow: none;
 }
 
 :root.light-theme #preview-stage {
@@ -1571,7 +1631,7 @@ body.kbd-nav .app-header button:focus-visible {
 .subs-tab.is-active {
   color: var(--text-bright);
   font-weight: 600;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-primary) 26%, transparent), color-mix(in srgb, var(--accent-primary) 8%, transparent));
+  background: var(--bg-hover);
   box-shadow: inset 0 -2px 0 var(--accent-primary);
 }
 
@@ -1590,47 +1650,58 @@ body.kbd-nav .app-header button:focus-visible {
 }
 
 .subs-pane {
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 10px 12px;
 }
 
-/* Language: the big dropdown at the start of the Subtitles tab. */
+.subs-pane::-webkit-scrollbar {
+  display: none;
+}
+
+/* Language & genre: compact single-row pills on the Subtitles tab. */
 #lang-dropdown-container #btn-language-select {
   width: auto;
-  min-width: 150px;
-  height: 40px;
-  padding: 0 12px;
-  border-radius: 11px;
-  font-size: 14px;
+  min-width: 98px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 13px;
   color: var(--text-bright);
   background: var(--bg-panel);
   border-color: var(--border-light);
 }
 
 #btn-genre-select {
-  height: 40px;
-  padding: 0 12px;
-  border-radius: 11px;
+  height: 34px;
+  max-width: 128px;
+  padding: 0 10px;
+  border-radius: 9px;
   background: var(--bg-panel);
   border-color: var(--border-light);
 }
 
-/* The genre's name in plain text (its emoji already marks it). */
 #genre-label {
   color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* Toolbar buttons in the tabs: one height, ghost look. studio-main.js swaps
-   the colour classes of Transcribe / All Tabs / Fix Missing for their states,
-   so only the shape is set here. */
+/* Toolbar buttons in the tabs: crisp unified 34px height. */
 #subtitle-card .subs-pane #btn-add-text,
 #subtitle-card .subs-pane #btn-transcribe,
-#subtitle-card .subs-pane #btn-open-daitranscribe-toolbar,
+#subtitle-card .subs-pane #btn-all-tabs-unify-names,
+#subtitle-card .subs-pane #btn-open-title-ai,
 #subtitle-card .subs-pane #btn-transcribe-all {
-  height: 40px;
-  padding: 0 14px;
-  gap: 8px;
-  border-radius: 11px;
-  font-size: 13.5px;
+  height: 34px;
+  padding: 0 10px;
+  gap: 6px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  white-space: nowrap;
 }
 
 #subtitle-card .subs-pane #btn-add-text {
@@ -1645,32 +1716,45 @@ body.kbd-nav .app-header button:focus-visible {
   background: color-mix(in srgb, var(--accent-primary) 8%, var(--bg-panel));
 }
 
-/* Edit / Delete / Find and Fix Missing / AI Refactor: segmented groups. */
+/* Edit / Delete / Find and Fix Missing / Refactor: segmented groups. */
 .subs-pane > div.flex.items-center.bg-\[var\(--bg-hover\)\] {
-  height: 40px;
-  padding: 3px;
-  border-radius: 11px;
+  height: 34px;
+  padding: 2px;
+  border-radius: 9px;
   background: var(--bg-panel);
   border-color: var(--border-light);
 }
 
 .subs-pane > div.flex.items-center.bg-\[var\(--bg-hover\)\] button {
-  height: 32px;
-  border-radius: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
 }
 
 .subs-pane > div.flex.items-center.bg-\[var\(--bg-hover\)\] > div.relative {
   display: flex;
 }
 
-/* Voice tab: the selector starts at the left. */
+/* Voice tab: uniform 34px controls. */
 .subs-pane[data-subs-pane="voice"] > div {
   margin-left: 0;
 }
 
 .subs-pane[data-subs-pane="voice"] button {
-  height: 36px;
-  border-radius: 10px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+/* Compact Subtitles edit icons so the whole bar stays cleanly on one row. */
+#subtitle-card .subs-pane[data-subs-pane="subs"] > div.flex.items-center.bg-\[var\(--bg-hover\)\] button > span {
+  display: none;
+}
+
+#subtitle-card .subs-pane[data-subs-pane="subs"] > div.flex.items-center.bg-\[var\(--bg-hover\)\] button {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
 }
 
 /* Narrow list: Edit / Delete / Find go icon-only (tooltips name them), so the
@@ -2152,81 +2236,71 @@ body.kbd-nav .app-header button:focus-visible {
   background: color-mix(in srgb, var(--bg-base) 55%, var(--bg-panel));
 }
 
-/* Timeline tools: outlined in their own tint, like the mockup — Auto-Fit
-   violet, Sync End cyan, the audio fixes blue. Auto-Fit and Sync End are
-   tinted only while OFF (.opacity-70); when ON studio-main.js paints them
-   green / amber / red. */
+/* Timeline tools: calm neutral buttons while OFF; active states glow clearly. */
 #timeline-toolbar-header #btn-auto-fit,
 #timeline-toolbar-header #btn-match-audio-end,
 #timeline-toolbar-header #btn-fit-duration,
 #timeline-toolbar-header #btn-fix-fast-audio {
-  height: 38px;
-  padding: 0 14px;
-  border-radius: 10px;
-  font-size: 13px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
 }
 
 #timeline-toolbar-header #btn-auto-fit.opacity-70,
 #timeline-toolbar-header #btn-match-audio-end.opacity-70,
-#timeline-toolbar-header #btn-fit-duration,
-#timeline-toolbar-header #btn-fix-fast-audio {
-  --tool-tint: #8b7bff;
-  opacity: 1;
-  color: var(--text-bright);
-  background: color-mix(in srgb, var(--tool-tint) 8%, transparent);
-  border-color: color-mix(in srgb, var(--tool-tint) 55%, transparent);
-}
-
-#timeline-toolbar-header #btn-match-audio-end.opacity-70 {
-  --tool-tint: #22d3ee;
-}
-
 #timeline-toolbar-header #btn-fit-duration {
-  --tool-tint: #4f8cff;
+  opacity: 1;
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+  border-color: var(--border-color);
 }
 
-/* The "N rushed" chip: amber, a quality warning (see css/fix-rushed.css). */
 #timeline-toolbar-header #btn-fix-fast-audio {
   --tool-tint: #f59e0b;
+  opacity: 1;
   color: #f59e0b;
+  background: color-mix(in srgb, #f59e0b 10%, transparent);
+  border-color: color-mix(in srgb, #f59e0b 55%, transparent);
   font-weight: 600;
 }
 
-#timeline-toolbar-header #btn-auto-fit.opacity-70 svg {
-  color: #a99dff;
-}
-
+#timeline-toolbar-header #btn-auto-fit.opacity-70 svg,
 #timeline-toolbar-header #btn-match-audio-end.opacity-70 svg {
-  color: #67e8f9;
+  color: var(--text-muted);
 }
 
 #timeline-toolbar-header #btn-auto-fit.opacity-70:hover,
 #timeline-toolbar-header #btn-match-audio-end.opacity-70:hover,
-#timeline-toolbar-header #btn-fit-duration:hover,
+#timeline-toolbar-header #btn-fit-duration:hover {
+  color: var(--text-bright);
+  border-color: var(--border-light);
+}
+
 #timeline-toolbar-header #btn-fix-fast-audio:hover {
-  background: color-mix(in srgb, var(--tool-tint) 16%, transparent);
+  background: color-mix(in srgb, var(--tool-tint) 18%, transparent);
   border-color: var(--tool-tint);
 }
 
 #timeline-toolbar-header #btn-generate-audio,
 #timeline-toolbar-header #btn-generate-audio-all {
-  height: 38px;
-  padding: 0 16px;
-  border-radius: 10px;
-  font-size: 13px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 12.5px;
 }
 
 /* Generate All Tabs is the main timeline action: solid gradient whenever it
    can run (studio-main.js rewrites its classes: red while running = Stop). */
 #timeline-toolbar-header #btn-generate-audio-all:not(:disabled):not(.bg-red-600) {
-  color: #fff;
+  color: var(--accent-ink, #fff);
   background: var(--accent-grad);
   border-color: transparent;
   box-shadow: 0 8px 20px -12px var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / 0.16);
 }
 
 #timeline-toolbar-header #btn-generate-audio-all:not(:disabled):not(.bg-red-600) svg {
-  color: #fff;
+  color: var(--accent-ink, #fff);
 }
 
 #timeline-toolbar-header #btn-generate-audio-all:not(:disabled):not(.bg-red-600):hover {
@@ -2508,7 +2582,7 @@ body.kbd-nav .app-header button:focus-visible {
 
 /* ── Buttons ────────────────────────────────────────────────────────────── */
 .btn-accent {
-  color: #fff;
+  color: var(--accent-ink, #fff);
   background: var(--accent-grad);
   box-shadow: 0 8px 20px -12px var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / 0.16);
 }
@@ -2930,8 +3004,14 @@ body.kbd-nav .app-header button:focus-visible {
   font-size: 13px;
 }
 
-/* Rows: sections split by thin lines instead of cards. */
+/* Pages are section cards (see "Section cards" below); the cards keep their
+   own spacing, so the page adds none between them. */
 #settings-general,
+#settings-api,
+#settings-ai,
+#settings-voice,
+#settings-bgm,
+#settings-export,
 #settings-theme,
 #settings-voxcmp2,
 #settings-shortcuts,
@@ -2939,102 +3019,26 @@ body.kbd-nav .app-header button:focus-visible {
   gap: 0;
 }
 
-#settings-general > div:first-child,
 #settings-theme > div:first-child,
 #settings-voxcmp2 > div:first-child,
 #settings-shortcuts > div:first-child {
-  padding-bottom: 20px;
+  padding-bottom: 24px;
 }
 
-#settings-general > :not(:first-child),
-#settings-about > :not(:first-child),
-#settings-theme > div:nth-child(2),
-#settings-theme > #theme-grid,
-#settings-voxcmp2 > .voxcmp2-content,
-#settings-voxcmp2 > div:has(> button[id$="toggle"]),
-#settings-shortcuts > div.flex-col:not(:first-child) {
-  margin: 0;
-  padding: 22px 0;
-  border: 0;
-  border-top: 1px solid var(--border-color);
-  border-radius: 0;
-  background: none;
-}
-
-/* The VoxCMP2 log row stays out of sight until the server writes to it. */
-#settings-voxcmp2 > .voxcmp2-content:has(> #voxcpm2-log-wrap:only-child) {
+/* The VoxCPM2 log row stays out of sight until the server writes to it. */
+#settings-panel #settings-voxcmp2 .set-card > .voxcmp2-content:has(> #voxcpm2-log-wrap:only-child) {
   padding: 0;
   border-top: 0;
 }
 
-#settings-theme > div.border-t:empty {
-  display: none;
-}
-
 /* Callouts (tips, warnings) keep their box, with room around it. */
 #settings-voxcmp2 > div:nth-child(2) {
-  margin: 0 0 22px;
+  margin: 0 0 20px;
 }
 
 #settings-voxcmp2 > div:last-child,
 #settings-shortcuts > div:last-child {
-  margin: 22px 0 0;
-}
-
-/* Name on the left, controls on the right (wide windows). */
-@media (min-width: 1100px) {
-  #settings-general > div:has(> label:first-child),
-  #settings-theme > div:has(> label:first-child),
-  #settings-voxcmp2 > div:has(> label:first-child),
-  #settings-about > div:has(> label:first-child) {
-    display: grid;
-    grid-template-columns: 220px minmax(0, 1fr);
-    align-items: start;
-    column-gap: 40px;
-    row-gap: 0;
-  }
-
-  /* Spacing as margins, so the name can span every row without adding gaps. */
-  #settings-general > div:has(> label:first-child) > *,
-  #settings-theme > div:has(> label:first-child) > *,
-  #settings-voxcmp2 > div:has(> label:first-child) > *,
-  #settings-about > div:has(> label:first-child) > * {
-    grid-column: 2;
-    margin-top: 10px;
-  }
-
-  #settings-general > div:has(> label:first-child) > label:first-child + *,
-  #settings-general > div:has(> label:first-child) > label:first-child + .hidden + *,
-  #settings-theme > div:has(> label:first-child) > label:first-child + *,
-  #settings-voxcmp2 > div:has(> label:first-child) > label:first-child + *,
-  #settings-about > div:has(> label:first-child) > label:first-child + * {
-    margin-top: 0;
-  }
-
-  #settings-general > div:has(> label:first-child) > label:first-child,
-  #settings-theme > div:has(> label:first-child) > label:first-child,
-  #settings-voxcmp2 > div:has(> label:first-child) > label:first-child,
-  #settings-about > div:has(> label:first-child) > label:first-child {
-    grid-row: 1 / span 12;
-    grid-column: 1;
-    margin-top: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: flex-start;
-    gap: 6px;
-    padding-top: 6px;
-    font-size: 14px;
-    font-weight: 600;
-    letter-spacing: normal;
-    text-transform: none;
-    color: var(--text-bright);
-  }
-
-  /* About rows hold one block each, so the name needs only one row. */
-  #settings-about > div:has(> label:first-child) > label:first-child {
-    grid-row: 1;
-  }
+  margin: 4px 0 0;
 }
 
 /* Text fields and selects */
@@ -3059,6 +3063,1598 @@ body.kbd-nav .app-header button:focus-visible {
   outline: none;
   border-color: var(--accent-primary);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   Settings › General: section cards on a grey page. Each card has an icon
+   and a small uppercase title; its settings are rows split by thin lines,
+   with the name, the help text under it, then the control. Green marks
+   what is on or chosen.
+   ═════════════════════════════════════════════════════════════════════════ */
+#settings-panel {
+  --set-line: color-mix(in srgb, var(--border-color) 80%, transparent);
+  --set-page: var(--bg-base);
+  --set-card: color-mix(in srgb, var(--bg-panel) 94%, #fff);
+  --set-on: #22a356;
+  --set-ico: #818cf8;
+}
+
+:root.light-theme #settings-panel {
+  --set-page: color-mix(in srgb, var(--bg-base) 55%, #e6e9ef);
+  --set-card: #fff;
+  --set-on: #16a34a;
+  --set-ico: #6366f1;
+}
+
+#settings-panel .settings-nav + div,
+#settings-panel .settings-nav + div > .overflow-y-auto {
+  background: var(--set-page);
+}
+
+#settings-panel .settings-nav + div > .overflow-y-auto {
+  padding: 36px 48px 96px;
+}
+
+#settings-panel .settings-content-pane {
+  max-width: 860px;
+}
+
+/* Page title, with the Auto-saved pill on the right */
+#settings-panel .settings-content-pane > .set-head {
+  position: relative;
+  gap: 6px;
+  padding: 0 140px 24px 0;
+}
+
+#settings-panel .set-saved {
+  position: absolute;
+  top: 18px;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border: 1px solid var(--set-line);
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--set-card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+
+#settings-panel .set-saved::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--set-on);
+}
+
+/* Cards */
+#settings-panel .set-card {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 20px;
+  padding: 4px 24px;
+  border: 1px solid var(--set-line);
+  border-radius: 16px;
+  background: var(--set-card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.05);
+}
+
+#settings-panel .set-card__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+#settings-panel .set-card__head svg {
+  width: 17px;
+  height: 17px;
+  color: var(--set-ico);
+}
+
+/* Rows: a line between them */
+#settings-panel .set-card > :not(.set-card__head) {
+  gap: 0;
+  margin: 0;
+  padding: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--set-line);
+  border-radius: 0;
+  background: none;
+}
+
+#settings-panel .set-card > .set-card__head + * {
+  padding-top: 8px;
+  border-top: 0;
+}
+
+/* A card without a title (API Keys) starts with its first row */
+#settings-panel .set-card > :first-child:not(.set-card__head) {
+  border-top: 0;
+}
+
+/* Shortcuts: each group's own icon and title make the card's title */
+#settings-panel .set-card__head {
+  margin: 0;
+}
+
+#settings-panel .set-card__head > span {
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+/* Rows that are grids keep their columns apart */
+#settings-panel #settings-shortcuts .set-card > .grid {
+  gap: 0 40px;
+}
+
+/* VoxCPM2 switches: the name and help text sized like General's */
+#settings-panel .set-card > div > div:first-child > span.text-sm:first-child {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+#settings-panel .set-card > div > div:first-child > span.text-sm:first-child + span.text-xs {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+#settings-panel .set-card > div > label:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text-bright);
+}
+
+#settings-panel .set-card .set-desc {
+  max-width: 640px;
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+#settings-panel .set-card > div:not(.api-add, .api-list, .api-ways, .theme-modes, .theme-presets, .theme-colors) > :not(label:first-child):not(.set-desc):not(.hidden) {
+  margin-top: 14px;
+}
+
+/* Status lines that have nothing to say take no room */
+#settings-panel .set-card > div > p:empty {
+  display: none;
+}
+
+#settings-panel .set-card > div:not(.api-ways, .theme-colors) > p:not(.set-desc) {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+/* Short controls (the language switch) sit right of the text */
+#settings-panel .set-card > .set-inline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 32px;
+}
+
+#settings-panel .set-card > .set-inline > label:first-child {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+#settings-panel .set-card > .set-inline > .set-desc {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+#settings-panel .set-card > div.set-inline > :not(label):not(.set-desc):not(.hidden) {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  margin: 0;
+}
+
+/* On/off rows: the text first, the switch on the right */
+#settings-panel .set-card label:has(> input[type="checkbox"]) {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 32px;
+}
+
+#settings-panel .set-card label:has(> input[type="checkbox"]) > span:last-child {
+  gap: 6px;
+  max-width: 660px;
+}
+
+#settings-panel .set-card > label:has(> input[type="checkbox"]) > span:last-child > span:first-child {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-bright);
+}
+
+#settings-panel .set-card label:has(> input[type="checkbox"]) > span:last-child > span:last-child {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+#settings-panel .set-card label:has(> input[type="checkbox"]) > input {
+  margin-top: 2px;
+}
+
+/* Badges next to a name */
+#settings-panel .set-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+#settings-panel .set-badge svg {
+  width: 12px;
+  height: 12px;
+}
+
+#settings-panel .set-badge--green {
+  color: #4ade80;
+  border-color: color-mix(in srgb, #16a34a 30%, transparent);
+  background: color-mix(in srgb, #16a34a 8%, transparent);
+}
+
+#settings-panel .set-badge--violet {
+  color: #a78bfa;
+  border-color: color-mix(in srgb, #7c3aed 28%, transparent);
+  background: color-mix(in srgb, #7c3aed 8%, transparent);
+}
+
+:root.light-theme #settings-panel .set-badge--green {
+  color: #16a34a;
+}
+
+:root.light-theme #settings-panel .set-badge--violet {
+  color: #7c3aed;
+}
+
+/* Switches: every checkbox, green when on */
+#settings-panel .set-card input[type="checkbox"]:not(.sr-only) {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 40%, transparent);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+#settings-panel .set-card input[type="checkbox"]:not(.sr-only)::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  transition: transform 0.2s;
+}
+
+#settings-panel .set-card input[type="checkbox"]:not(.sr-only):checked {
+  background: var(--set-on);
+}
+
+#settings-panel .set-card input[type="checkbox"]:not(.sr-only):checked::after {
+  transform: translateX(20px);
+}
+
+#settings-panel .set-card input[type="checkbox"]:not(.sr-only):focus-visible {
+  outline: 2px solid var(--set-on);
+  outline-offset: 2px;
+}
+
+/* The app's own switches (Auto Save, VoxCPM2) turn the same green */
+#settings-panel button:is(.bg-emerald-500, .bg-violet-500) {
+  border-color: var(--set-on);
+  background-color: var(--set-on);
+}
+
+/* The GPU/CPU radios carry an inline accent colour */
+#settings-panel .set-card input[type="radio"]:not(.sr-only) {
+  accent-color: var(--set-on) !important;
+}
+
+/* Language: a segmented control */
+#settings-panel .set-card .lang-switch {
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--set-line);
+  border-radius: 10px;
+  background: var(--set-page);
+}
+
+#settings-panel .set-card .lang-switch button {
+  height: 34px;
+  border-radius: 8px;
+}
+
+#settings-panel .set-card .lang-switch button.is-active {
+  border: 1px solid var(--set-line);
+  background: var(--set-card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+
+/* Model picker: a big soft box, the model's icon in a tile.
+   (The tile is drawn on the icon itself: studio-main.js swaps the icon.) */
+#settings-panel #gemini-model-trigger {
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--set-line);
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-bright);
+  background: var(--set-page);
+}
+
+#settings-panel #gemini-model-trigger:hover {
+  border-color: var(--accent-primary);
+}
+
+#settings-panel #gemini-model-trigger > span > svg:first-child {
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  padding: 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+}
+
+/* The model list is card-coloured, so when closed its 2px strip is unseen */
+#settings-panel #gemini-model-panel {
+  background: var(--set-card);
+}
+
+#settings-panel #gemini-model-panel:not([style*="1fr"]) {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Fields */
+#settings-panel .set-card :is(input[type="text"], input[type="url"], input[type="number"], select, textarea) {
+  border: 1px solid var(--set-line);
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 13.5px;
+  background-color: var(--set-page);
+}
+
+#settings-panel .set-card :is(input[type="text"], input[type="url"], input[type="number"], select) {
+  height: 44px;
+  padding: 0 14px;
+}
+
+#settings-panel .set-card select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238b93a7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+}
+
+#settings-panel .set-card button[id^="btn-browse"] {
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+}
+
+/* Choice cards: neutral; green marks the chosen one */
+#settings-panel .set-card label:has(> input[type="radio"].peer) {
+  padding: 14px 16px;
+  border: 1px solid var(--set-line);
+  border-radius: 12px;
+  background: var(--set-page);
+  box-shadow: none;
+  transform: none;
+}
+
+#settings-panel .set-card label:has(> input[type="radio"].peer):hover {
+  border-color: color-mix(in srgb, var(--set-on) 45%, var(--set-line));
+}
+
+#settings-panel .set-card label:has(> input[type="radio"].peer) > input.peer + div.absolute {
+  display: none;
+}
+
+#settings-panel .set-card label:has(> input[type="radio"].peer) .text-sm {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#settings-panel .set-card label:has(> input[type="radio"].peer) .text-sm svg {
+  color: var(--text-secondary);
+}
+
+#settings-panel .set-card label:has(> input[type="radio"].peer) .text-\[10px\] {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+#settings-panel .set-card label:has(> input[type="radio"].peer:checked) {
+  border-color: var(--set-on);
+  background: color-mix(in srgb, var(--set-on) 6%, var(--set-card));
+  box-shadow: inset 0 0 0 1px var(--set-on);
+}
+
+#settings-panel .set-card label:has(> input[type="radio"].peer:checked) .text-sm svg {
+  color: var(--set-on);
+}
+
+#settings-panel .set-card label:has(> input[type="radio"].peer) .rounded-full.w-5 {
+  border-color: var(--set-line);
+  background: var(--set-card);
+}
+
+#settings-panel .set-card label:has(> input[type="radio"].peer:checked) .rounded-full.w-5 {
+  border-color: var(--set-on);
+  background: var(--set-on);
+}
+
+#settings-panel .set-card label:has(> input[type="radio"].peer:checked) .rounded-full.w-5 svg {
+  color: #fff;
+  opacity: 1;
+  transform: scale(1);
+}
+
+#settings-panel .set-card button:is(#autosave-srt-mode-source, #autosave-srt-mode-custom) {
+  padding: 14px 16px;
+  border-color: var(--set-line);
+  border-radius: 12px;
+  background: var(--set-page);
+}
+
+#settings-panel .set-card button:is(#autosave-srt-mode-source, #autosave-srt-mode-custom).border-emerald-500 {
+  border-color: var(--set-on);
+  background: color-mix(in srgb, var(--set-on) 6%, var(--set-card));
+  box-shadow: inset 0 0 0 1px var(--set-on);
+}
+
+/* Rows inside a row (Auto Save, Storage): plain, with a line above */
+#settings-panel .set-card > div > div.rounded-lg:not(#temp-path-warning),
+#settings-panel .set-card #autosave-srt-options > div.rounded-lg {
+  margin-top: 14px;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--set-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+#settings-panel .set-card > div > div.rounded-lg .text-sm {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-bright);
+}
+
+#settings-panel .set-card > div > div.rounded-lg .text-\[11px\] {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* Option boxes collapsed to max-height 0 take no room */
+#settings-panel .set-card [class*="max-h-0"]:not([style*="max-height"]),
+#settings-panel .set-card [style*="max-height: 0"] {
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  border-width: 0 !important;
+}
+
+/* Menu: a white panel; each page has its own coloured icon tile, filled
+   when that page is open. The app badge sits at the bottom. */
+#settings-panel .settings-nav {
+  border-right: 1px solid var(--set-line);
+  background: var(--set-card);
+}
+
+#settings-panel .settings-nav > div:not(.settings-nav__foot) {
+  gap: 2px;
+  padding: 18px 14px;
+}
+
+#settings-panel .settings-nav__group {
+  margin: 20px 0 8px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+#settings-panel .settings-nav__group:first-child {
+  margin-top: 0;
+}
+
+#settings-panel .settings-tab-btn {
+  --nav-c: #64748b;
+  height: 42px;
+  gap: 12px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background-color 0.15s, color 0.15s;
+}
+
+#settings-panel .settings-tab-btn[data-target="settings-general"] { --nav-c: #6366f1; }
+#settings-panel .settings-tab-btn[data-target="settings-ai"] { --nav-c: #06b6d4; }
+#settings-panel .settings-tab-btn[data-target="settings-voice"] { --nav-c: #f43f5e; }
+#settings-panel .settings-tab-btn[data-target="settings-bgm"] { --nav-c: #14b8a6; }
+#settings-panel .settings-tab-btn[data-target="settings-export"] { --nav-c: #f97316; }
+#settings-panel .settings-tab-btn[data-target="settings-api"] { --nav-c: #f59e0b; }
+#settings-panel .settings-tab-btn[data-target="settings-voxcmp2"] { --nav-c: #d946ef; }
+#settings-panel .settings-tab-btn[data-target="settings-theme"] { --nav-c: #8b5cf6; }
+#settings-panel .settings-tab-btn[data-target="settings-shortcuts"] { --nav-c: #0ea5e9; }
+
+#settings-panel .settings-tab-btn > svg:first-child {
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  padding: 6px;
+  border-radius: 8px;
+  color: var(--nav-c);
+  background: color-mix(in srgb, var(--nav-c) 14%, transparent);
+  transition: background-color 0.15s, color 0.15s;
+}
+
+#settings-panel .settings-tab-btn:hover {
+  color: var(--text-bright);
+  background: color-mix(in srgb, var(--set-page) 70%, transparent);
+}
+
+#settings-panel .settings-tab-btn.active-tab {
+  font-weight: 600;
+  color: var(--text-bright);
+  background: var(--set-page);
+}
+
+#settings-panel .settings-tab-btn.active-tab::before {
+  display: none;
+}
+
+#settings-panel .settings-tab-btn.active-tab > svg:first-child {
+  color: #fff;
+  background: var(--nav-c);
+  box-shadow: 0 2px 6px -1px color-mix(in srgb, var(--nav-c) 55%, transparent);
+}
+
+/* App badge at the bottom of the menu */
+#settings-panel .settings-nav__foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: auto 14px 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--set-line);
+  border-radius: 12px;
+  background: var(--set-page);
+}
+
+#settings-panel .settings-nav__foot img {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+#settings-panel .settings-nav__foot div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+#settings-panel .settings-nav__foot b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+#settings-panel .settings-nav__foot span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* A tip with a link (API Keys: the how-to video) */
+#settings-panel .set-tip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--set-line);
+  border-radius: 14px;
+  background: var(--set-card);
+}
+
+#settings-panel .set-tip__icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: #ef4444;
+  background: color-mix(in srgb, #ef4444 12%, transparent);
+}
+
+#settings-panel .set-tip__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+#settings-panel .set-tip__text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-bright);
+}
+
+#settings-panel .set-tip__btn,
+#settings-panel .api-head-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--set-line);
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text-bright);
+  background: var(--set-page);
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+#settings-panel .api-head-btn:disabled {
+  opacity: 0.55;
+}
+
+#settings-panel .api-head-btn svg {
+  width: 15px;
+  height: 15px;
+  color: var(--text-secondary);
+}
+
+/* API Keys › Two ways to use Gemini */
+#settings-panel .api-ways {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#settings-panel .api-way {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--set-line);
+  border-radius: 14px;
+  background: var(--set-page);
+}
+
+#settings-panel .api-way__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+#settings-panel .api-way__top b {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+#settings-panel .api-way__icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+
+#settings-panel .api-way__icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+#settings-panel .api-way__icon--key {
+  color: #d97706;
+  background: color-mix(in srgb, #f59e0b 15%, transparent);
+}
+
+#settings-panel .api-way__icon--web {
+  color: #fff;
+  background: linear-gradient(135deg, #38bdf8, #6366f1);
+}
+
+#settings-panel .api-way__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--set-line);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--set-card);
+}
+
+#settings-panel .api-way__state:empty {
+  display: none;
+}
+
+#settings-panel .api-way__state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+#settings-panel .api-way__state.is-on {
+  color: var(--set-on);
+  border-color: color-mix(in srgb, var(--set-on) 35%, transparent);
+  background: color-mix(in srgb, var(--set-on) 8%, var(--set-card));
+}
+
+#settings-panel .api-way__state.is-on::before {
+  background: var(--set-on);
+}
+
+#settings-panel .api-way p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+#settings-panel .api-way__open {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+#settings-panel .api-way p + .api-way__open {
+  margin-top: 4px;
+}
+
+/* API Keys › Add a key */
+#settings-panel .api-add__row {
+  display: flex;
+  gap: 10px;
+}
+
+#settings-panel .api-add__field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+#settings-panel .api-add__key {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+#settings-panel #input-new-apikey {
+  width: 100%;
+  height: 46px;
+  padding: 0 46px 0 40px;
+  border: 1px solid var(--set-line);
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  background: var(--set-page);
+}
+
+#settings-panel #input-new-apikey::placeholder {
+  color: var(--text-muted);
+}
+
+/* A typed key shows in code letters, the hint in normal ones */
+#settings-panel #input-new-apikey:not(:placeholder-shown) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+#settings-panel .api-add__paste {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--text-muted);
+  transform: translateY(-50%);
+}
+
+#settings-panel .api-add__paste:hover {
+  color: var(--text-bright);
+  background: var(--set-card);
+}
+
+#settings-panel .api-add__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 46px;
+  padding: 0 20px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent-ink, #fff);
+  background: var(--accent-primary);
+  transition: filter 0.15s;
+}
+
+#settings-panel .api-add__btn:hover {
+  filter: brightness(1.06);
+}
+
+#settings-panel .api-add__btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+#settings-panel .api-add__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 12px;
+}
+
+#settings-panel .api-add__links button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+#settings-panel .api-add__links button:hover {
+  color: var(--text-bright);
+}
+
+#settings-panel .api-add__links svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* API Keys › Your keys: the card title holds the count and Check limits */
+#settings-panel .set-card__head .api-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-align: center;
+  color: var(--text-secondary);
+  background: var(--set-page);
+}
+
+#settings-panel .set-card__head .api-count:empty {
+  display: none;
+}
+
+#settings-panel .set-card__head .api-head-btn {
+  margin-left: auto;
+  height: 32px;
+}
+
+#settings-panel .api-list {
+  display: flex;
+  flex-direction: column;
+}
+
+#settings-panel .set-card > .api-list {
+  padding-top: 0;
+}
+
+#settings-panel .api-key-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--set-line);
+}
+
+#settings-panel .api-key-row:first-child {
+  border-top: 0;
+}
+
+#settings-panel .api-key-row__num {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #b45309;
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+}
+
+:root:not(.light-theme) #settings-panel .api-key-row__num {
+  color: #fbbf24;
+}
+
+#settings-panel .api-key-row__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+#settings-panel .api-key-row__key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13.5px;
+  color: var(--text-bright);
+}
+
+#settings-panel .api-key-row [data-dai-keystatus] {
+  font-size: 12px;
+}
+
+#settings-panel .api-key-row [data-dai-keymodels] > span {
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+#settings-panel .api-key-row__actions {
+  display: flex;
+  gap: 4px;
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+
+#settings-panel .api-key-row:hover .api-key-row__actions {
+  opacity: 1;
+}
+
+#settings-panel .api-key-row__actions button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: var(--text-secondary);
+}
+
+#settings-panel .api-key-row__actions button:hover {
+  color: var(--text-bright);
+  background: var(--set-page);
+}
+
+#settings-panel .api-key-row__actions .btn-remove-apikey:hover {
+  color: #ef4444;
+  background: color-mix(in srgb, #ef4444 10%, transparent);
+}
+
+#settings-panel .api-key-row__actions svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Status colours readable on a white card too */
+:root.light-theme #settings-panel .api-list .text-emerald-400 { color: #15803d; }
+:root.light-theme #settings-panel .api-list .text-amber-400 { color: #b45309; }
+:root.light-theme #settings-panel .api-list .text-rose-400 { color: #be123c; }
+:root.light-theme #settings-panel .api-list .text-gray-400 { color: #6b7280; }
+
+/* The "Resting" group title inside the list */
+#settings-panel #api-keys-resting-head {
+  padding: 16px 0 6px;
+  border-top: 1px solid var(--set-line);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+#settings-panel #api-keys-resting-head + .api-key-row {
+  border-top: 0;
+}
+
+#settings-panel .api-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 22px 12px 26px;
+  text-align: center;
+}
+
+#settings-panel .api-empty svg {
+  width: 26px;
+  height: 26px;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+}
+
+#settings-panel .api-empty b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+#settings-panel .api-empty span {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* Buttons: one raised look for every secondary button in Settings and the Router window,
+   so none reads as plain text: a face a step lighter than what it sits on, a clear edge and
+   a small shadow. Links get the link colour. */
+#settings-panel,
+#gemini-web-modal {
+  --set-btn: #fff;
+  --set-btn-hover: #f3f5f8;
+  --set-btn-line: color-mix(in srgb, var(--text-muted) 40%, transparent);
+  --set-btn-shadow: 0 1px 2px rgb(16 24 40 / 0.08);
+  --set-link: #2563eb;
+}
+
+:root:not(.light-theme) :is(#settings-panel, #gemini-web-modal) {
+  --set-btn: color-mix(in srgb, var(--bg-panel) 80%, #fff);
+  --set-btn-hover: color-mix(in srgb, var(--bg-panel) 72%, #fff);
+  --set-btn-line: color-mix(in srgb, #fff 16%, transparent);
+  --set-btn-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
+  --set-link: #60a5fa;
+}
+
+#settings-panel :is(.set-tip__btn, .api-head-btn, .set-card button[id^="btn-browse"], #btn-reset-theme, #voxcmp2-test-btn, #btn-open-logs-folder, .vg-btn:not(.vg-quiet, .vg-primary, .vg-dashed)),
+#gemini-web-modal .gw-btn:not(.pri) {
+  border: 1px solid var(--set-btn-line);
+  color: var(--text-bright);
+  background: var(--set-btn);
+  box-shadow: var(--set-btn-shadow);
+}
+
+#settings-panel :is(.set-tip__btn, .api-head-btn, .set-card button[id^="btn-browse"], #btn-reset-theme, #voxcmp2-test-btn, #btn-open-logs-folder, .vg-btn:not(.vg-quiet, .vg-primary, .vg-dashed)):hover:not(:disabled),
+#gemini-web-modal .gw-btn:not(.pri):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--text-muted) 65%, transparent);
+  color: var(--text-bright);
+  background: var(--set-btn-hover);
+}
+
+#settings-panel :is(.api-head-btn, .set-tip__btn, #btn-open-logs-folder) svg {
+  color: var(--text-secondary);
+}
+
+/* Open Logs and Reset: the same size as the other buttons */
+#settings-panel :is(#btn-open-logs-folder, #btn-reset-theme) {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* VoxCPM2: the coloured buttons keep their colour, with an edge you can see */
+#settings-panel .vg-btn.vg-primary {
+  border-color: color-mix(in srgb, var(--vox-text) 45%, transparent);
+  background: color-mix(in srgb, var(--vox-text) 14%, var(--set-btn));
+  box-shadow: var(--set-btn-shadow);
+}
+
+#settings-panel .vg-btn.vg-dashed {
+  border-color: color-mix(in srgb, var(--vox-text) 60%, transparent);
+}
+
+#settings-panel .vg-btn.vg-quiet {
+  color: var(--vox-text);
+}
+
+/* Links: coloured, underlined on hover (also the small text buttons: a log's Save and
+   Clear, the VoxCPM2 folder's Change…) */
+#settings-panel :is(.api-add__links button, .about-notes__more, #vox-install-dir-change, #btn-save-vox-log, button[onclick*="log-box').innerHTML"]) {
+  color: var(--set-link);
+  font-weight: 600;
+}
+
+#settings-panel :is(.api-add__links button, .about-notes__more, #vox-install-dir-change, #btn-save-vox-log, button[onclick*="log-box').innerHTML"]):hover {
+  color: var(--set-link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#settings-panel .api-add__links svg {
+  color: currentColor;
+}
+
+/* Copy / Delete on a key: always visible, a soft square behind them */
+#settings-panel .api-key-row__actions {
+  opacity: 1;
+}
+
+#settings-panel .api-key-row__actions button {
+  border: 1px solid var(--set-btn-line);
+  background: var(--set-btn);
+  box-shadow: var(--set-btn-shadow);
+}
+
+/* Theme › a small drawing of the app in a theme's colours */
+#settings-panel .theme-mini {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--set-line);
+  border-radius: 10px;
+}
+
+#settings-panel .theme-mini__win {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--mp);
+}
+
+#settings-panel .theme-mini__win i {
+  position: absolute;
+  display: block;
+  border: 1px solid var(--ml);
+  border-radius: 4px;
+  background: var(--mc);
+}
+
+#settings-panel .theme-mini__bar {
+  inset: 0 0 auto;
+  height: 16%;
+  border-width: 0 0 1px !important;
+  border-radius: 0 !important;
+}
+
+#settings-panel .theme-mini__rail {
+  top: 24%;
+  bottom: 8%;
+  left: 5%;
+  width: 11%;
+}
+
+#settings-panel .theme-mini__panel {
+  top: 24%;
+  right: 5%;
+  bottom: 8%;
+  left: 20%;
+}
+
+#settings-panel .theme-mini__panel b {
+  position: absolute;
+  left: 10%;
+  height: 7%;
+  border-radius: 99px;
+  background: var(--mt);
+}
+
+#settings-panel .theme-mini__panel b:first-child {
+  top: 16%;
+  width: 46%;
+}
+
+#settings-panel .theme-mini__panel b + b {
+  top: 34%;
+  width: 64%;
+  background: var(--mm);
+  opacity: 0.7;
+}
+
+#settings-panel .theme-mini__panel em {
+  position: absolute;
+  right: 9%;
+  bottom: 14%;
+  width: 28%;
+  height: 20%;
+  border-radius: 4px;
+  background: var(--ma);
+}
+
+/* Theme › Mode: two big tiles */
+#settings-panel .theme-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#settings-panel .theme-mode,
+#settings-panel .theme-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--set-line);
+  border-radius: 14px;
+  background: var(--set-page);
+  text-align: left;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+
+#settings-panel .theme-mode:hover,
+#settings-panel .theme-card:hover {
+  border-color: color-mix(in srgb, var(--set-on) 45%, var(--set-line));
+  transform: translateY(-1px);
+}
+
+#settings-panel .theme-mode.is-active,
+#settings-panel .theme-card.is-active {
+  border-color: var(--set-on);
+  box-shadow: inset 0 0 0 1px var(--set-on);
+  background: color-mix(in srgb, var(--set-on) 6%, var(--set-card));
+}
+
+#settings-panel .theme-mode__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+#settings-panel .theme-mode__name svg {
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
+}
+
+#settings-panel .theme-mode.is-active .theme-mode__name svg {
+  color: var(--set-on);
+}
+
+/* Theme › Ready-made themes: a gallery */
+#settings-panel .theme-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+#settings-panel .theme-card {
+  gap: 8px;
+  padding: 8px;
+}
+
+#settings-panel .theme-card__name {
+  padding: 0 4px 2px;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-bright);
+}
+
+#settings-panel .theme-card__check {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--set-on);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+}
+
+#settings-panel .theme-card__check svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+
+/* Theme › Your colors: big swatches in groups */
+#settings-panel .theme-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+#settings-panel .theme-colors__title {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+#settings-panel .theme-colors__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+#settings-panel .theme-swatch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 8px;
+  border: 1px solid var(--set-line);
+  border-radius: 12px;
+  background: var(--set-page);
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+#settings-panel .theme-swatch:hover {
+  border-color: color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
+
+/* The card rows' "gap: 0" must not close up these grids */
+#settings-panel .set-card > :is(.theme-modes, .theme-presets) {
+  gap: 12px;
+}
+
+#settings-panel .set-card > .theme-colors {
+  gap: 22px;
+}
+
+#settings-panel .theme-swatch__chip {
+  position: relative;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+#settings-panel .theme-swatch__chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+#settings-panel .theme-swatch__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+#settings-panel .theme-swatch__text b {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-bright);
+}
+
+#settings-panel .theme-swatch__text small {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+#settings-panel .set-card__head #btn-reset-theme {
+  margin-left: auto;
+  height: 32px;
+}
+
+/* Tips in a colour of their own (Shortcuts: amber; VoxCPM2: violet) */
+#settings-panel .set-tip--amber .set-tip__icon {
+  color: #d97706;
+  background: color-mix(in srgb, #f59e0b 15%, transparent);
+}
+
+#settings-panel .set-tip--violet .set-tip__icon {
+  color: #7c3aed;
+  background: color-mix(in srgb, #8b5cf6 14%, transparent);
+}
+
+:root:not(.light-theme) #settings-panel .set-tip--amber .set-tip__icon {
+  color: #fbbf24;
+}
+
+:root:not(.light-theme) #settings-panel .set-tip--violet .set-tip__icon {
+  color: #a78bfa;
+}
+
+#settings-panel .set-tip p.set-tip__text {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+#settings-panel .set-tip p.set-tip__text span {
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+#settings-panel .set-tip__btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Shortcuts: each key a keycap */
+#settings-panel #settings-shortcuts kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--set-btn-line);
+  border-bottom-width: 2px;
+  border-radius: 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-bright);
+  background: var(--set-btn);
+  box-shadow: none;
+}
+
+#settings-panel #settings-shortcuts .set-card > .grid > div {
+  padding: 11px 0;
+  border-color: var(--set-line);
+  font-size: 13.5px;
+}
+
+#settings-panel #settings-shortcuts .set-card > .grid > div > span:first-child {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+/* VoxCPM2: the voice list's own title repeats the card's ("Voices") */
+#settings-panel #settings-voxcmp2 .voxcmp2-content > div:first-child > label:first-child {
+  display: none;
+}
+
+#settings-panel #settings-voxcmp2 .voxcmp2-content > div:first-child > label:first-child + div {
+  margin-left: auto;
+}
+
+/* A note (VoxCPM2's risks and disclaimer): amber, always readable */
+#settings-panel .set-note {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, #f59e0b 32%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, #f59e0b 7%, var(--set-card));
+}
+
+#settings-panel .set-note .text-amber-400\/90 {
+  color: #b45309;
+}
+
+#settings-panel .set-note .text-amber-400\/60,
+#settings-panel .set-note .text-amber-500\/70 {
+  color: #b45309;
+}
+
+:root:not(.light-theme) #settings-panel .set-note :is(.text-amber-400\/90, .text-amber-400\/60, .text-amber-500\/70) {
+  color: #fbbf24;
+}
+
+#settings-panel .set-note .text-\[11px\] {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+#settings-panel .set-note .border-t {
+  border-color: color-mix(in srgb, #f59e0b 22%, transparent);
+}
+
+/* About: the app's banner is a card too, with a touch of the accent */
+#settings-panel #settings-about > .about-hero {
+  margin: 0 0 20px;
+  padding: 22px 24px;
+  border: 1px solid var(--set-line);
+  border-radius: 16px;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--accent-primary) 12%, var(--set-card)), var(--set-card) 55%);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.05);
+}
+
+#settings-panel #settings-about .about-update-btn {
+  border: 1px solid var(--set-btn-line);
+  color: var(--text-bright);
+  background: var(--set-btn);
+  box-shadow: var(--set-btn-shadow);
+}
+
+#settings-panel #settings-about .about-update-btn:hover {
+  background: var(--set-btn-hover);
+}
+
+/* Scroll-down button, hidden at the end of the page */
+#settings-panel .set-scroll {
+  position: fixed;
+  bottom: 22px;
+  left: calc(240px + (100vw - 240px) / 2);
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--set-card);
+  background: var(--text-bright);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+  transform: translateX(-50%);
+  transition: opacity 0.2s, transform 0.2s;
+}
+
+#settings-panel .set-scroll:hover {
+  transform: translateX(-50%) translateY(2px);
+}
+
+#settings-panel .set-scroll.is-end {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#settings-panel .set-scroll svg {
+  width: 18px;
+  height: 18px;
 }
 
 /* About: app card on top, then Details, What's new and Powered by rows. */
@@ -3317,6 +4913,7 @@ body.kbd-nav .app-header button:focus-visible {
 
 /* Transcribe, when ready, is a main action: coral, not green. */
 #btn-transcribe.bg-emerald-600 {
+  color: var(--accent-ink, #fff);
   background: var(--accent-primary);
   border-color: var(--accent-primary);
   box-shadow: none;
@@ -3518,6 +5115,11 @@ body.kbd-nav .app-header button:focus-visible {
   --ds-info: #38bdf8;
   --ds-card: color-mix(in srgb, var(--bg-hover) 55%, var(--bg-panel));
   --ds-radius: 12px;
+  --ds-line: color-mix(in srgb, var(--border-color) 85%, transparent);
+  --ds-field: color-mix(in srgb, var(--bg-base) 70%, var(--bg-panel));
+  --ds-side: color-mix(in srgb, var(--bg-base) 45%, var(--bg-panel));
+  --ds-ring: color-mix(in srgb, var(--accent-primary) 30%, transparent);
+  --ds-on-accent: var(--accent-ink, #fff);
 }
 
 /* studio-main.js hides and shows parts with .hidden: it must beat the display set here. */
@@ -3526,10 +5128,13 @@ body.kbd-nav .app-header button:focus-visible {
 }
 
 #modal-dub-series .ds-window {
-  width: 760px;
-  border-radius: 16px;
-  background: var(--panel-grad);
-  box-shadow: var(--float-shadow);
+  width: 1080px;
+  height: min(820px, 92vh);
+  max-height: 92vh;
+  border-radius: 18px;
+  border-color: var(--ds-line);
+  background: var(--bg-panel);
+  box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.55);
 }
 
 /* Header */
@@ -3537,37 +5142,38 @@ body.kbd-nav .app-header button:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 16px 18px;
-  border-bottom: 1px solid var(--border-color);
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--ds-line);
 }
 
 #modal-dub-series .ds-head-icon {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   flex-shrink: 0;
-  border-radius: 12px;
-  color: #fff;
-  background: var(--accent-grad);
-  box-shadow: 0 6px 18px -6px var(--accent-glow);
+  border-radius: 10px;
+  color: var(--accent-primary);
+  background: var(--accent-soft);
 }
 
 #modal-dub-series .ds-head-icon svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 
 #modal-dub-series .ds-head-title {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 650;
   line-height: 1.3;
+  letter-spacing: -0.01em;
   color: var(--text-bright);
 }
 
 #modal-dub-series .ds-head-sub {
+  margin-top: 1px;
   font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
 #modal-dub-series .ds-icon-btn {
@@ -3591,21 +5197,64 @@ body.kbd-nav .app-header button:focus-visible {
   height: 18px;
 }
 
+/* Body: the series on the left (folder, parts, progress), the settings on the right. Each
+   column scrolls on its own; the settings are there before a folder is chosen too. */
 #modal-dub-series .ds-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 18px;
-  overflow-y: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
   font-size: 13px;
 }
 
-/* Folder card: big drop target until a folder is chosen, then one compact row. */
+#modal-dub-series .ds-main,
+#modal-dub-series .ds-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#modal-dub-series .ds-main {
+  padding: 20px 22px 24px;
+}
+
+#modal-dub-series .ds-side {
+  gap: 10px;
+  padding: 18px 20px 20px;
+  border-left: 1px solid var(--ds-line);
+  background: var(--ds-side);
+}
+
+#modal-dub-series .ds-main > *,
+#modal-dub-series .ds-side > *,
+#modal-dub-series #ds-summary > * {
+  flex-shrink: 0;
+}
+
+/* Section labels */
+#modal-dub-series .ds-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+#modal-dub-series .ds-side .ds-label:not(:first-child) {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ds-line);
+}
+
+/* Folder card: drop target until a folder is chosen, then the series' name and path. */
 #modal-dub-series .ds-drop {
   position: relative;
-  border: 1.5px dashed color-mix(in srgb, var(--accent-primary) 45%, var(--border-light));
+  border: 1.5px dashed var(--ds-line);
   border-radius: 14px;
-  background: color-mix(in srgb, var(--accent-primary) 5%, transparent);
+  background: var(--ds-field);
   transition: border-color 0.15s, background-color 0.15s;
 }
 
@@ -3620,18 +5269,18 @@ body.kbd-nav .app-header button:focus-visible {
   align-items: center;
   gap: 14px;
   width: 100%;
-  padding: 22px 20px 6px;
+  padding: 18px 16px 6px;
   text-align: left;
 }
 
 #modal-dub-series .ds-drop-icon {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: 42px;
+  height: 42px;
   flex-shrink: 0;
-  border-radius: 14px;
-  color: var(--accent-text);
+  border-radius: 11px;
+  color: var(--accent-primary);
   background: var(--accent-soft);
 }
 
@@ -3655,22 +5304,32 @@ body.kbd-nav .app-header button:focus-visible {
 
 #modal-dub-series .ds-drop-path {
   overflow: hidden;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   color: var(--text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* A long path shows its end, where the series' folder is. */
+#modal-dub-series .ds-drop.has-folder .ds-drop-path {
+  direction: rtl;
+  text-align: left;
+}
+
 #modal-dub-series .ds-drop-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  padding: 8px 16px;
-  border-radius: 10px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
   font-size: 13px;
   font-weight: 600;
-  color: #fff;
+  line-height: 1;
+  color: var(--ds-on-accent);
   background: var(--accent-primary);
-  transition: filter 0.15s, transform 0.1s;
+  transition: filter 0.15s, transform 0.1s, background-color 0.15s;
 }
 
 #modal-dub-series .ds-drop-btn:hover .ds-drop-cta {
@@ -3682,7 +5341,7 @@ body.kbd-nav .app-header button:focus-visible {
 }
 
 #modal-dub-series .ds-drop-hint {
-  padding: 0 20px 16px 82px;
+  padding: 0 16px 14px 72px;
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -3693,8 +5352,9 @@ body.kbd-nav .app-header button:focus-visible {
 
 #modal-dub-series .ds-drop.has-folder {
   border-style: solid;
-  border-color: var(--border-color);
-  background: var(--ds-card);
+  border-width: 1px;
+  border-color: var(--ds-line);
+  background: var(--ds-field);
 }
 
 #modal-dub-series .ds-drop.has-folder .ds-when-set {
@@ -3706,35 +5366,31 @@ body.kbd-nav .app-header button:focus-visible {
 }
 
 #modal-dub-series .ds-drop.has-folder .ds-drop-btn {
-  padding: 12px 14px;
-}
-
-#modal-dub-series .ds-drop.has-folder .ds-drop-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
+  padding: 14px 16px;
 }
 
 #modal-dub-series .ds-drop.has-folder .ds-drop-icon svg {
-  width: 19px;
-  height: 19px;
+  width: 20px;
+  height: 20px;
 }
 
 #modal-dub-series .ds-drop.has-folder .ds-drop-title {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-muted);
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text-bright);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #modal-dub-series .ds-drop.has-folder .ds-drop-path {
-  font-size: 13px;
-  color: var(--text-bright);
+  margin-top: 2px;
 }
 
 #modal-dub-series .ds-drop.has-folder .ds-drop-cta {
   color: var(--text-primary);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--border-light);
+  background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px var(--ds-line);
 }
 
 #modal-dub-series .ds-drop.has-folder .ds-drop-btn:hover .ds-drop-cta {
@@ -3749,43 +5405,29 @@ body.kbd-nav .app-header button:focus-visible {
 #modal-dub-series .ds-flow {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
+  overflow: hidden;
+  border: 1px solid var(--ds-line);
+  border-radius: 14px;
 }
 
 #modal-dub-series .ds-flow-step {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 14px 6px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--ds-radius);
+  gap: 3px;
+  padding: 18px 10px;
   text-align: center;
-  background: var(--ds-card);
 }
 
-#modal-dub-series .ds-flow-step:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: -7px;
-  width: 6px;
-  height: 6px;
-  border-top: 1.5px solid var(--text-muted);
-  border-right: 1.5px solid var(--text-muted);
-  transform: translateY(-50%) rotate(45deg);
+#modal-dub-series .ds-flow-step:not(:last-child) {
+  border-right: 1px solid var(--ds-line);
 }
 
 #modal-dub-series .ds-flow-step > span {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
   margin-bottom: 6px;
-  border-radius: 10px;
-  color: var(--accent-text);
-  background: var(--accent-soft);
+  color: var(--text-secondary);
 }
 
 #modal-dub-series .ds-flow-step svg {
@@ -3794,21 +5436,20 @@ body.kbd-nav .app-header button:focus-visible {
 }
 
 #modal-dub-series .ds-flow-step b {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-bright);
 }
 
 #modal-dub-series .ds-flow-step small {
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.35;
   color: var(--text-muted);
 }
 
 #modal-dub-series .ds-intro-note {
-  margin-top: 10px;
+  margin-top: 12px;
   font-size: 12px;
-  text-align: center;
   color: var(--text-muted);
 }
 
@@ -3816,11 +5457,14 @@ body.kbd-nav .app-header button:focus-visible {
 #modal-dub-series .ds-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  overflow: hidden;
+  border: 1px solid var(--ds-line);
+  border-radius: 12px;
 }
 
 #modal-dub-series .ds-stats.is-text {
   display: block;
+  padding: 12px 16px;
   font-size: 13px;
   font-weight: 500;
   color: var(--text-secondary);
@@ -3830,21 +5474,18 @@ body.kbd-nav .app-header button:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--ds-radius);
-  background: var(--ds-card);
+  padding: 12px 16px;
+}
+
+#modal-dub-series .ds-stat:not(:last-child) {
+  border-right: 1px solid var(--ds-line);
 }
 
 #modal-dub-series .ds-stat > span {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
   flex-shrink: 0;
-  border-radius: 9px;
-  color: var(--accent-text);
-  background: var(--accent-soft);
+  color: var(--text-muted);
 }
 
 #modal-dub-series .ds-stat svg {
@@ -3854,14 +5495,15 @@ body.kbd-nav .app-header button:focus-visible {
 
 #modal-dub-series .ds-stat-v {
   font-size: 17px;
-  font-weight: 700;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   line-height: 1.2;
   color: var(--text-bright);
   font-variant-numeric: tabular-nums;
 }
 
 #modal-dub-series .ds-stat-l {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-muted);
 }
 
@@ -3869,7 +5511,7 @@ body.kbd-nav .app-header button:focus-visible {
 #modal-dub-series .ds-callout {
   padding: 10px 12px 10px 36px;
   border: 1px solid;
-  border-radius: 10px;
+  border-radius: 12px;
   font-size: 12.5px;
   line-height: 1.55;
   background-repeat: no-repeat;
@@ -3891,9 +5533,6 @@ body.kbd-nav .app-header button:focus-visible {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2338bdf8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4'/%3E%3Cpath d='M12 8h.01'/%3E%3C/svg%3E");
 }
 
-/* Sections */
-
-
 /* Fields */
 #modal-dub-series .ds-grid2,
 #modal-dub-series .ds-grid3 {
@@ -3904,33 +5543,83 @@ body.kbd-nav .app-header button:focus-visible {
 
 #modal-dub-series .ds-grid3 {
   grid-template-columns: 1fr 1fr 1.6fr;
+  gap: 12px;
+}
+
+/* Settings column: one field per row where a value is long (the Khmer drama styles). */
+#modal-dub-series .ds-grid1 {
+  display: grid;
+  gap: 10px;
 }
 
 #modal-dub-series .ds-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
 
-#modal-dub-series .ds-field > span {
+#modal-dub-series .ds-field > span:first-child {
   font-size: 12px;
-  color: var(--text-muted);
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 #modal-dub-series .ds-field :is(select, input),
 #modal-dub-series .ds-select-sm {
   width: 100%;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border-light);
-  border-radius: 9px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--ds-line);
+  border-radius: 10px;
   font-size: 13px;
   color: var(--text-bright);
-  background: var(--bg-base);
+  background-color: var(--ds-field);
   outline: none;
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+/* Own arrow, so the dropdowns look like the other fields on every system. */
+#modal-dub-series .ds-field select,
+#modal-dub-series .ds-select-sm {
+  padding-right: 32px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238b93a7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+
+#modal-dub-series .ds-field :is(select, input):focus,
+#modal-dub-series .ds-select-sm:focus {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--ds-ring);
+}
+
+/* Number of minutes with "min" inside the box */
+#modal-dub-series .ds-unit {
+  position: relative;
+  display: block;
+}
+
+#modal-dub-series .ds-unit input {
+  padding-right: 40px;
+}
+
+#modal-dub-series .ds-unit-label {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+#modal-dub-series .ds-unit input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
 }
 
 #modal-dub-series .ds-field input {
@@ -3950,18 +5639,9 @@ body.kbd-nav .app-header button:focus-visible {
 
 #modal-dub-series .ds-select-sm {
   width: auto;
-  padding: 5px 8px;
+  height: 30px;
   font-size: 12px;
 }
-
-/* Chip toggles (the checkbox stays, hidden, so studio-main.js reads .checked). */
-
-
-
-
-
-
-
 
 /* Switch */
 #modal-dub-series .ds-switch {
@@ -3970,7 +5650,7 @@ body.kbd-nav .app-header button:focus-visible {
   width: 40px;
   height: 23px;
   border-radius: 999px;
-  background: var(--border-light);
+  background: var(--ds-line);
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
@@ -4000,7 +5680,7 @@ body.kbd-nav .app-header button:focus-visible {
 
 #modal-dub-series .ds-switch:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--ds-ring);
 }
 
 #modal-dub-series .ds-switch:disabled {
@@ -4038,46 +5718,45 @@ body.kbd-nav .app-header button:focus-visible {
 #modal-dub-series .ds-hf {
   display: flex;
   flex-direction: column;
-  padding-bottom: 3px;
-  border: 1px solid var(--border-color);
-  border-radius: 14px;
-  background: var(--ds-card);
-  transition: border-color 0.2s, background-color 0.2s;
+  overflow: hidden;
+  border: 1px solid var(--ds-line);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  transition: border-color 0.2s;
 }
 
 #modal-dub-series .ds-hf:has(#ds-handsfree:checked) {
-  border-color: color-mix(in srgb, var(--accent-primary) 55%, transparent);
-  background: linear-gradient(135deg, var(--accent-soft), transparent 70%), var(--ds-card);
+  border-color: color-mix(in srgb, var(--accent-primary) 45%, transparent);
 }
 
 #modal-dub-series .ds-hf-main {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px;
+  gap: 10px;
+  padding: 12px;
   cursor: pointer;
 }
 
 #modal-dub-series .ds-hf-icon {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
-  border-radius: 11px;
+  border-radius: 9px;
   color: var(--text-secondary);
-  background: var(--bg-hover);
-  transition: all 0.2s;
+  background: var(--ds-field);
+  transition: color 0.2s, background-color 0.2s;
 }
 
 #modal-dub-series .ds-hf:has(#ds-handsfree:checked) .ds-hf-icon {
-  color: #fff;
-  background: var(--accent-grad);
+  color: var(--accent-primary);
+  background: var(--accent-soft);
 }
 
 #modal-dub-series .ds-hf-icon svg {
-  width: 19px;
-  height: 19px;
+  width: 17px;
+  height: 17px;
 }
 
 #modal-dub-series .ds-hf-text {
@@ -4088,14 +5767,14 @@ body.kbd-nav .app-header button:focus-visible {
 }
 
 #modal-dub-series .ds-hf-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-bright);
 }
 
 #modal-dub-series .ds-hf-desc {
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 11.5px;
+  line-height: 1.4;
   color: var(--text-muted);
 }
 
@@ -4104,20 +5783,76 @@ body.kbd-nav .app-header button:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  margin: 0 14px;
-  padding: 11px 0;
-  border-top: 1px dashed var(--border-color);
+  padding: 10px 12px;
+  border-top: 1px solid var(--ds-line);
   font-size: 12.5px;
+}
+
+/* Intro & Outro: the preset this series' exports get (js/intro-outro.js) */
+#modal-dub-series .ds-branding {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 6px;
+}
+
+#modal-dub-series .ds-branding-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+#modal-dub-series .ds-branding-head svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+}
+
+#modal-dub-series .ds-branding-where {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+#modal-dub-series .ds-branding-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+#modal-dub-series .ds-branding-select {
+  flex: 1;
+  min-width: 0;
+}
+
+#modal-dub-series .ds-branding-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+#modal-dub-series .ds-branding-edit svg {
+  width: 12px;
+  height: 12px;
+}
+
+#modal-dub-series .ds-branding-sum {
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
 
 /* Parts list */
+/* The left column scrolls, so the list shows every part. */
 #modal-dub-series .ds-parts {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 260px;
-  overflow-y: auto;
+  gap: 8px;
 }
 
 #modal-dub-series .ds-part {
@@ -4127,39 +5862,41 @@ body.kbd-nav .app-header button:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 9px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 11px;
+  padding: 12px 14px;
+  border: 1px solid var(--ds-line);
+  border-radius: 12px;
   overflow: hidden;
-  background: var(--ds-card);
   transition: border-color 0.2s;
 }
 
 #modal-dub-series .ds-part.is-current {
-  border-color: color-mix(in srgb, var(--accent-primary) 65%, transparent);
-  background: linear-gradient(90deg, var(--accent-soft), transparent 60%), var(--ds-card);
+  border-color: color-mix(in srgb, var(--accent-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-primary) 5%, transparent);
 }
 
 #modal-dub-series .ds-part-num {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
-  border-radius: 9px;
-  font-size: 13px;
-  font-weight: 700;
+  border: 1px solid var(--ds-line);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-secondary);
-  background: var(--bg-hover);
+  background: var(--ds-field);
   font-variant-numeric: tabular-nums;
 }
 
 #modal-dub-series .ds-part.is-current .ds-part-num {
-  color: #fff;
+  border-color: transparent;
+  color: var(--ds-on-accent);
   background: var(--accent-primary);
 }
 
 #modal-dub-series .ds-part.is-done .ds-part-num {
+  border-color: transparent;
   color: var(--ds-ok);
   background: color-mix(in srgb, var(--ds-ok) 14%, transparent);
 }
@@ -4173,7 +5910,7 @@ body.kbd-nav .app-header button:focus-visible {
 
 #modal-dub-series .ds-part-title {
   overflow: hidden;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--text-bright);
   text-overflow: ellipsis;
@@ -4183,7 +5920,7 @@ body.kbd-nav .app-header button:focus-visible {
 #modal-dub-series .ds-part-meta {
   display: flex;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted);
   white-space: nowrap;
 }
@@ -4198,8 +5935,8 @@ body.kbd-nav .app-header button:focus-visible {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 2px;
-  background: color-mix(in srgb, var(--border-color) 60%, transparent);
+  height: 3px;
+  background: var(--ds-line);
 }
 
 #modal-dub-series .ds-part-bar > i {
@@ -4257,29 +5994,33 @@ body.kbd-nav .app-header button:focus-visible {
 }
 
 /* Episodes to dub (picked before Start): a chip per episode, ticked ones dubbed. */
+#modal-dub-series .ds-gap {
+  gap: 14px;
+}
+
 #modal-dub-series .ds-choose {
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 11px;
-  background: var(--ds-card);
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--ds-line);
+  border-radius: 12px;
 }
 
 #modal-dub-series .ds-choose-head {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text-secondary);
 }
 
 #modal-dub-series .ds-chip-btn {
-  padding: 3px 9px;
-  border: 1px solid var(--border-light);
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--ds-line);
   border-radius: 7px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 
@@ -4291,24 +6032,29 @@ body.kbd-nav .app-header button:focus-visible {
 #modal-dub-series .ds-choose-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  max-height: 132px;
+  gap: 6px;
+  max-height: 140px;
   overflow-y: auto;
 }
 
 #modal-dub-series .ds-ep-chip {
-  min-width: 44px;
-  padding: 3px 7px;
-  border: 1px solid var(--border-color);
-  border-radius: 7px;
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ds-line);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   text-decoration: line-through;
 }
 
 #modal-dub-series .ds-ep-chip.is-on {
-  border-color: color-mix(in srgb, var(--accent-primary) 55%, var(--border-color));
+  border-color: transparent;
   background: var(--accent-soft);
   color: var(--text-bright);
   text-decoration: none;
@@ -4317,7 +6063,7 @@ body.kbd-nav .app-header button:focus-visible {
 /* The part's episodes in the progress card: BGM / Transcribe / Voice / Export per episode. */
 #modal-dub-series .ds-eps {
   margin-top: 12px;
-  border-top: 1px solid var(--border-color);
+  border-top: 1px solid var(--ds-line);
   padding-top: 8px;
   max-height: 220px;
   overflow-y: auto;
@@ -4380,10 +6126,10 @@ body.kbd-nav .app-header button:focus-visible {
 #modal-dub-series .ds-progress {
   flex-direction: column;
   gap: 0;
-  padding: 14px 16px;
-  border: 1px solid color-mix(in srgb, var(--accent-primary) 35%, var(--border-color));
+  padding: 16px;
+  border: 1px solid var(--ds-line);
   border-radius: 14px;
-  background: linear-gradient(160deg, var(--accent-soft), transparent 55%), var(--ds-card);
+  background: var(--ds-field);
 }
 
 #modal-dub-series .ds-progress-head {
@@ -4420,10 +6166,10 @@ body.kbd-nav .app-header button:focus-visible {
 
 #modal-dub-series .ds-bar {
   height: 6px;
-  margin: 10px 0 12px;
+  margin: 12px 0 14px;
   border-radius: 999px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--border-light) 70%, transparent);
+  background: var(--ds-line);
 }
 
 #modal-dub-series .ds-bar > i {
@@ -4537,17 +6283,39 @@ body.kbd-nav .app-header button:focus-visible {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
-  padding: 14px 18px;
-  border-top: 1px solid var(--border-color);
-  background: color-mix(in srgb, var(--bg-base) 60%, var(--bg-panel));
+  padding: 12px 20px;
+  border-top: 1px solid var(--ds-line);
+  background: var(--bg-panel);
+}
+
+/* What Start will do (or what is running), beside the buttons. */
+#modal-dub-series .ds-foot-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#modal-dub-series .ds-foot-note b {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+#modal-dub-series .ds-foot-note b + span::before {
+  content: "·";
+  margin: 0 6px;
 }
 
 #modal-dub-series .ds-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 9px 16px;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
   border-radius: 10px;
   font-size: 13px;
   font-weight: 600;
@@ -4571,12 +6339,22 @@ body.kbd-nav .app-header button:focus-visible {
 
 #modal-dub-series .ds-btn--ghost {
   color: var(--text-secondary);
-  box-shadow: inset 0 0 0 1px var(--border-light);
+  box-shadow: inset 0 0 0 1px var(--ds-line);
 }
 
 #modal-dub-series .ds-btn--ghost:hover:not(:disabled) {
   color: var(--text-bright);
   background: var(--bg-hover);
+}
+
+/* Clear all old work: a ghost button in red, like Clear All Data in the header menu. */
+#modal-dub-series .ds-btn--danger {
+  color: #f87171;
+}
+
+#modal-dub-series .ds-btn--danger:hover:not(:disabled) {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.1);
 }
 
 #modal-dub-series .ds-btn--soft {
@@ -4590,10 +6368,29 @@ body.kbd-nav .app-header button:focus-visible {
 }
 
 #modal-dub-series .ds-btn--primary {
-  padding: 10px 22px;
-  color: #fff;
-  background: var(--accent-grad);
+  padding: 0 18px;
+  color: var(--ds-on-accent);
+  background: var(--accent-primary);
   box-shadow: 0 6px 18px -8px var(--accent-glow);
+}
+
+/* A play icon before Start, a square before Stop (studio-main.js sets only the text). */
+#modal-dub-series .ds-btn--primary::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 3.5v17a1 1 0 0 0 1.5.86l14-8.5a1 1 0 0 0 0-1.72l-14-8.5A1 1 0 0 0 6 3.5z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 3.5v17a1 1 0 0 0 1.5.86l14-8.5a1 1 0 0 0 0-1.72l-14-8.5A1 1 0 0 0 6 3.5z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+#modal-dub-series .ds-btn--primary.is-stop::before {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  -webkit-mask: none;
+  mask: none;
 }
 
 #modal-dub-series .ds-btn--primary:hover:not(:disabled) {
@@ -4601,57 +6398,9 @@ body.kbd-nav .app-header button:focus-visible {
 }
 
 #modal-dub-series .ds-btn--primary.is-stop {
+  color: #fff;
   background: var(--ds-bad);
   box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--ds-bad) 60%, transparent);
-}
-
-/* Numbered sections: ① Episodes ② What to do ③ Look ④ Export. Everything
-   under a header spans the full width, so the cards line up. */
-#modal-dub-series .ds-gap {
-  gap: 12px;
-}
-
-#modal-dub-series .ds-sec-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-
-#modal-dub-series #ds-summary > .ds-sec-head {
-  margin-top: 14px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border-color);
-}
-
-#modal-dub-series .ds-sec-num {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--accent-text);
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 45%, transparent);
-}
-
-#modal-dub-series .ds-sec-text {
-  min-width: 0;
-}
-
-#modal-dub-series .ds-sec-title {
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.3;
-  color: var(--text-bright);
-}
-
-#modal-dub-series .ds-sec-hint {
-  font-size: 12px;
-  color: var(--text-muted);
 }
 
 #modal-dub-series .ds-sub-head {
@@ -4660,39 +6409,48 @@ body.kbd-nav .app-header button:focus-visible {
   justify-content: space-between;
   gap: 10px;
   min-height: 22px;
-  margin-top: 2px;
-  font-size: 12px;
+  margin-top: 4px;
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+#modal-dub-series .ds-sub-head .ds-inline-switch {
+  font-size: 12.5px;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--text-secondary);
 }
 
-/* Step tiles: one even row (the checkbox stays, hidden, so studio-main.js reads .checked). */
+/* Steps: one row each with a switch (the checkbox stays, hidden, so studio-main.js reads .checked). */
 #modal-dub-series .ds-tiles {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ds-line);
+  border-radius: 12px;
+  background: var(--bg-panel);
 }
 
 #modal-dub-series .ds-tile {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 84px;
-  padding: 12px 8px;
-  border: 1px solid var(--border-light);
-  border-radius: 12px;
-  font-size: 12.5px;
+  gap: 10px;
+  height: 38px;
+  padding: 0 12px;
+  font-size: 13px;
   font-weight: 500;
-  line-height: 1.3;
-  text-align: center;
-  color: var(--text-muted);
-  background: transparent;
+  color: var(--text-primary);
   cursor: pointer;
   user-select: none;
-  transition: all 0.15s;
+  transition: background-color 0.15s;
+}
+
+#modal-dub-series .ds-tile:not(:last-child) {
+  border-bottom: 1px solid var(--ds-line);
 }
 
 #modal-dub-series .ds-tile input {
@@ -4702,54 +6460,739 @@ body.kbd-nav .app-header button:focus-visible {
 }
 
 #modal-dub-series .ds-tile svg {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: color 0.15s;
 }
 
-/* The tick in the corner of a tile that is on. */
+#modal-dub-series .ds-tile span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The switch at the end of each row. */
 #modal-dub-series .ds-tile::after {
   content: "";
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--border-light);
-  border-radius: 50%;
+  width: 32px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--ds-line) radial-gradient(circle at 9px 50%, #fff 6px, transparent 6.5px) no-repeat;
+  transition: background-color 0.2s;
 }
 
 #modal-dub-series .ds-tile:hover {
-  color: var(--text-bright);
-  border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-light));
-}
-
-#modal-dub-series .ds-tile:has(input:checked) {
-  color: var(--text-bright);
-  border-color: color-mix(in srgb, var(--accent-primary) 70%, transparent);
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--bg-hover) 50%, transparent);
 }
 
 #modal-dub-series .ds-tile:has(input:checked) svg {
-  color: var(--accent-text);
+  color: var(--accent-primary);
 }
 
 #modal-dub-series .ds-tile:has(input:checked)::after {
-  border-color: var(--accent-primary);
-  background: var(--accent-primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 9px no-repeat;
+  background: var(--accent-primary) radial-gradient(circle at 23px 50%, #fff 6px, transparent 6.5px) no-repeat;
 }
 
 #modal-dub-series .ds-tile:has(input:focus-visible) {
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--ds-ring);
 }
 
-@media (max-width: 640px) {
-  #modal-dub-series .ds-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Narrower window: settings under the series, one scroll. */
+@media (max-width: 900px) {
+  #modal-dub-series .ds-body {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  #modal-dub-series .ds-main,
+  #modal-dub-series .ds-side {
+    overflow: visible;
+  }
+  #modal-dub-series .ds-side {
+    border-top: 1px solid var(--ds-line);
+    border-left: 0;
+  }
 }
 
-/* Narrow window: the flow wraps, fields stack. */
 @media (max-width: 640px) {
   #modal-dub-series .ds-flow { grid-template-columns: repeat(3, 1fr); }
-  #modal-dub-series .ds-flow-step::after { display: none; }
+  #modal-dub-series .ds-flow-step { border-right: 0; }
   #modal-dub-series .ds-grid2,
   #modal-dub-series .ds-grid3 { grid-template-columns: 1fr; }
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   Main window in the Settings look: a grey page with white cards (lifted
+   cards in dark), the rail's tools in coloured tiles like the Settings menu,
+   the panel tabs as a segmented control, and neutral buttons raised.
+   Theme colours stay the user's: everything here mixes them.
+   ═════════════════════════════════════════════════════════════════════════ */
+:root {
+  --ui-page: var(--bg-base);
+  --ui-card: color-mix(in srgb, var(--bg-panel) 94%, #fff);
+  --ui-line: color-mix(in srgb, var(--border-color) 80%, transparent);
+  --ui-btn: color-mix(in srgb, var(--bg-panel) 80%, #fff);
+  --ui-btn-hover: color-mix(in srgb, var(--bg-panel) 72%, #fff);
+  --ui-btn-line: color-mix(in srgb, #fff 16%, transparent);
+  --ui-btn-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
+}
+
+:root.light-theme {
+  --ui-page: color-mix(in srgb, var(--bg-base) 55%, #e6e9ef);
+  --ui-card: #fff;
+  --ui-btn: #fff;
+  --ui-btn-hover: #f3f5f8;
+  --ui-btn-line: color-mix(in srgb, var(--text-muted) 40%, transparent);
+  --ui-btn-shadow: 0 1px 2px rgb(16 24 40 / 0.08);
+}
+
+body {
+  background: var(--ui-page);
+}
+
+.app-header {
+  border-bottom-color: var(--ui-line);
+  background: var(--ui-card);
+}
+
+.shell-card,
+#app-rail {
+  border-color: var(--ui-line);
+  border-radius: 16px;
+  background: var(--ui-card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.05);
+}
+
+/* Rail: each tool in a tile of its own colour; the open one filled */
+.rail-btn {
+  --rail-c: #6366f1;
+  gap: 6px;
+  padding: 8px 4px;
+  color: var(--text-secondary);
+}
+
+.rail-btn[data-rail="audio"] { --rail-c: #f43f5e; }
+.rail-btn[data-rail="video"] { --rail-c: #f59e0b; }
+.rail-btn[data-rail="batch"] { --rail-c: #14b8a6; }
+
+.rail-btn svg {
+  box-sizing: content-box;
+  width: 18px;
+  height: 18px;
+  padding: 8px;
+  border-radius: 11px;
+  color: var(--rail-c);
+  background: color-mix(in srgb, var(--rail-c) 14%, transparent);
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.rail-btn:hover {
+  color: var(--text-bright);
+  background: var(--ui-page);
+}
+
+.rail-btn:hover svg {
+  color: var(--rail-c);
+}
+
+.rail-btn.is-active,
+.rail-btn.is-active:hover {
+  color: var(--text-bright);
+  font-weight: 600;
+  background: var(--ui-page);
+  box-shadow: none;
+}
+
+.rail-btn.is-active svg {
+  color: #fff;
+  background: var(--rail-c);
+  box-shadow: 0 2px 6px -1px color-mix(in srgb, var(--rail-c) 55%, transparent);
+}
+
+/* Subtitles / AI Dubbing / Voice: a segmented control */
+.subs-tabs {
+  gap: 2px;
+  margin: 12px 14px 4px;
+  padding: 4px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-page);
+}
+
+.subs-tab {
+  flex: 1;
+  height: 40px;
+  border-radius: 9px;
+  font-size: 13.5px;
+}
+
+.subs-tab:hover {
+  background: color-mix(in srgb, var(--ui-card) 55%, transparent);
+}
+
+.subs-tab.is-active {
+  border: 1px solid var(--ui-line);
+  background: var(--ui-card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+}
+
+/* Neutral buttons raised. Auto-Fit and Sync End only while off (.opacity-70): when on,
+   studio-main.js colours them, and that colour stays. */
+.tb-btn,
+.empty-state__btn:not(.empty-state__btn--primary),
+#timeline-toolbar-header #btn-auto-fit.opacity-70,
+#timeline-toolbar-header #btn-match-audio-end.opacity-70,
+#timeline-toolbar-header #btn-fit-duration {
+  border: 1px solid var(--ui-btn-line);
+  background: var(--ui-btn);
+  box-shadow: var(--ui-btn-shadow);
+}
+
+.tb-btn:hover,
+.empty-state__btn:not(.empty-state__btn--primary):hover,
+#timeline-toolbar-header #btn-auto-fit.opacity-70:hover,
+#timeline-toolbar-header #btn-match-audio-end.opacity-70:hover,
+#timeline-toolbar-header #btn-fit-duration:hover {
+  border-color: color-mix(in srgb, var(--text-muted) 65%, transparent);
+  background: var(--ui-btn-hover);
+}
+
+/* The player row fits its card at any width (a drawer open beside it, a small window):
+   tight, the volume slider goes (the mute button stays); tighter, the total time goes
+   (the current time stays). */
+#preview-transport {
+  container-type: inline-size;
+}
+
+@container (max-width: 520px) {
+  #preview-transport #volume-slider {
+    display: none;
+  }
+
+  #preview-transport .ml-2 {
+    margin-left: 0;
+  }
+}
+
+@container (max-width: 440px) {
+  #preview-transport #duration-display,
+  #preview-transport .transport-time__sep {
+    display: none;
+  }
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   DAI-Transcribe Studio in the Settings look: a grey page with white cards,
+   a segmented control for its three parts, raised buttons, and indigo as
+   its own colour. dai-transcribe-studio.js swaps the classes of the tabs
+   (.active) and of the translator's source buttons (bg-indigo-500/20 when
+   chosen); these rules read those.
+   ═════════════════════════════════════════════════════════════════════════ */
+#modal-dai-transcribe {
+  --dai: #6366f1;
+  --dai-text: #4f46e5;
+}
+
+:root:not(.light-theme) #modal-dai-transcribe {
+  --dai-text: #a5b4fc;
+}
+
+#modal-dai-transcribe .dai-window {
+  border: 1px solid var(--ui-line);
+  border-radius: 20px;
+  background: var(--ui-page);
+  box-shadow: var(--float-shadow);
+}
+
+/* Header */
+#modal-dai-transcribe .dai-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-card);
+}
+
+#modal-dai-transcribe .dai-logo {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(135deg, #818cf8, #7c3aed);
+  box-shadow: 0 4px 12px -4px rgb(99 102 241 / 0.6);
+}
+
+#modal-dai-transcribe .dai-logo svg {
+  width: 21px;
+  height: 21px;
+}
+
+#modal-dai-transcribe .dai-head__text h2 {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+
+#modal-dai-transcribe .dai-head__text p {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+#modal-dai-transcribe .dai-pro {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: linear-gradient(135deg, #6366f1, #7c3aed);
+}
+
+#modal-dai-transcribe .dai-x {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--text-secondary);
+}
+
+#modal-dai-transcribe .dai-x:hover {
+  color: var(--text-bright);
+  background: var(--ui-page);
+}
+
+#modal-dai-transcribe .dai-x svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* The three parts: a segmented control; Character names on the right */
+#modal-dai-transcribe .dai-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 22px 0;
+}
+
+#modal-dai-transcribe .dai-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ui-card) 55%, var(--ui-page));
+}
+
+#modal-dai-transcribe .dai-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  box-shadow: none;
+}
+
+#modal-dai-transcribe .dai-tab-btn:hover {
+  color: var(--text-bright);
+}
+
+#modal-dai-transcribe .dai-tab-btn.active {
+  border-color: var(--ui-line);
+  font-weight: 600;
+  color: var(--text-bright);
+  background: var(--ui-card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+}
+
+#modal-dai-transcribe .dai-tab-btn svg {
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+}
+
+#modal-dai-transcribe .dai-tab-btn.active svg {
+  color: var(--dai);
+}
+
+/* Buttons: raised; links quiet */
+#modal-dai-transcribe .dai-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--ui-btn-line);
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-bright);
+  background: var(--ui-btn);
+  box-shadow: var(--ui-btn-shadow);
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+#modal-dai-transcribe .dai-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--text-muted) 65%, transparent);
+  background: var(--ui-btn-hover);
+}
+
+#modal-dai-transcribe .dai-btn svg {
+  width: 15px;
+  height: 15px;
+  color: var(--dai);
+}
+
+#modal-dai-transcribe .dai-link-btn {
+  height: 36px;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+#modal-dai-transcribe .dai-link-btn:hover {
+  color: #e11d48;
+}
+
+/* Panes: white cards on the grey page */
+#modal-dai-transcribe #dai-pane-batch,
+#modal-dai-transcribe #dai-pane-translator {
+  padding: 16px 22px 20px;
+}
+
+#modal-dai-transcribe .dai-card {
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  background: var(--ui-card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.05);
+}
+
+#modal-dai-transcribe .dai-config {
+  padding: 12px 16px;
+}
+
+#modal-dai-transcribe .dai-config select,
+#modal-dai-transcribe .dai-card--side select,
+#modal-dai-transcribe .dai-card--side textarea {
+  border-color: var(--ui-line);
+  border-radius: 10px;
+  background-color: var(--ui-page);
+}
+
+#modal-dai-transcribe .dai-card--side select {
+  height: 38px;
+}
+
+#modal-dai-transcribe .dai-card--side {
+  padding: 16px;
+}
+
+#modal-dai-transcribe .dai-card--table thead {
+  background: var(--ui-card);
+}
+
+#modal-dai-transcribe .dai-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ui-line);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+#modal-dai-transcribe .dai-card__head #dai-trans-results-count {
+  color: var(--dai-text);
+}
+
+/* Drop zone */
+#modal-dai-transcribe .dai-drop {
+  padding: 14px 16px;
+  border: 2px dashed color-mix(in srgb, var(--dai) 35%, var(--ui-line));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--dai) 4%, var(--ui-card));
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+#modal-dai-transcribe .dai-drop:hover {
+  border-color: var(--dai);
+  background: color-mix(in srgb, var(--dai) 8%, var(--ui-card));
+}
+
+#modal-dai-transcribe .dai-drop__icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  color: var(--dai);
+  background: color-mix(in srgb, var(--dai) 13%, transparent);
+}
+
+#modal-dai-transcribe .dai-drop__icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+#modal-dai-transcribe .dai-drop h4 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+#modal-dai-transcribe .dai-drop p {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+#modal-dai-transcribe #dai-trans-dropzone {
+  border-color: color-mix(in srgb, var(--dai) 35%, var(--ui-line));
+  background: color-mix(in srgb, var(--dai) 4%, var(--ui-card));
+}
+
+#modal-dai-transcribe #dai-trans-dropzone svg {
+  color: var(--dai);
+}
+
+/* Footer: a line above, the main button on the right */
+#modal-dai-transcribe .dai-foot {
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-line);
+}
+
+#modal-dai-transcribe #dai-btn-start-batch,
+#modal-dai-transcribe #dai-trans-btn-start {
+  height: 40px;
+  border-radius: 11px;
+  font-size: 13.5px;
+}
+
+/* Translator: tip row, and its three sources as a segmented control */
+#modal-dai-transcribe .dai-tip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  background: var(--ui-card);
+}
+
+#modal-dai-transcribe .dai-tip__icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--dai);
+  background: color-mix(in srgb, var(--dai) 13%, transparent);
+}
+
+#modal-dai-transcribe .dai-tip__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+#modal-dai-transcribe .dai-tip p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+#modal-dai-transcribe .dai-tip strong {
+  color: var(--text-bright);
+}
+
+#modal-dai-transcribe .dai-seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-page);
+}
+
+#modal-dai-transcribe .dai-seg > button {
+  flex: 1;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  background: transparent;
+}
+
+#modal-dai-transcribe .dai-seg > button:hover {
+  color: var(--text-bright);
+}
+
+#modal-dai-transcribe .dai-seg > button[class*="bg-indigo-500/20"] {
+  border-color: var(--ui-line);
+  font-weight: 600;
+  color: var(--text-bright);
+  background: var(--ui-card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+}
+
+#modal-dai-transcribe #dai-trans-tabs-reload {
+  color: var(--dai-text);
+}
+
+#modal-dai-transcribe #dai-output-folder-text {
+  color: var(--dai-text);
+}
+
+/* DAI Studio › settings row: four labelled fields in a grid */
+#modal-dai-transcribe .dai-config {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto minmax(0, 1.4fr);
+  gap: 14px;
+  padding: 14px 16px;
+}
+
+#modal-dai-transcribe .dai-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+#modal-dai-transcribe .dai-field > span:first-child,
+#modal-dai-transcribe .dai-field__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+#modal-dai-transcribe .dai-field select,
+#modal-dai-transcribe .dai-card--side select {
+  width: 100%;
+  height: 38px;
+  padding: 0 34px 0 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+  background-color: var(--ui-page);
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238b93a7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  cursor: pointer;
+  outline: none;
+}
+
+#modal-dai-transcribe .dai-field select:focus,
+#modal-dai-transcribe .dai-card--side select:focus {
+  border-color: var(--dai);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dai) 18%, transparent);
+}
+
+#modal-dai-transcribe .dai-value,
+#modal-dai-transcribe .dai-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text-primary);
+  background: var(--ui-page);
+}
+
+#modal-dai-transcribe .dai-folder {
+  padding-right: 4px;
+}
+
+#modal-dai-transcribe .dai-folder svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  color: var(--dai);
+}
+
+#modal-dai-transcribe #dai-output-folder-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  direction: rtl;
+  text-align: left;
+  text-overflow: ellipsis;
+  font-family: inherit;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+#modal-dai-transcribe #dai-btn-change-output {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-btn-line);
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-bright);
+  background: var(--ui-btn);
+  box-shadow: var(--ui-btn-shadow);
+}
+
+#modal-dai-transcribe #dai-btn-change-output:hover {
+  background: var(--ui-btn-hover);
+}
+
+/* Counts and progress in the app's own letters, not code letters */
+#modal-dai-transcribe .dai-stats {
+  padding: 0 4px;
+  font-size: 13px;
+}
+
+#modal-dai-transcribe .dai-stats :is(#dai-queue-count-badge, #dai-queue-stats-summary, #dai-overall-eta, #dai-overall-percent) {
+  font-family: inherit;
+}
+
+#modal-dai-transcribe .dai-stats .w-48 {
+  height: 6px;
+  border: 0;
+  background: color-mix(in srgb, var(--text-muted) 22%, transparent);
+}
+
+/* Narrow window: the four fields in two rows */
+@media (max-width: 1100px) {
+  #modal-dai-transcribe .dai-config {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+#modal-dai-transcribe #dai-trans-results-count {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dai-text);
 }

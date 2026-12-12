@@ -100,3 +100,38 @@ print(json.dumps(asyncio.run(main())))
     assert.equal(out.lastDone, 'stuck', 'the others finished while the refused line waited');
     assert.ok(out.seconds < 1.5, `no pause for every line while one is refused (took ${out.seconds.toFixed(2)}s)`);
 });
+
+// As in v1.19.3: a refused line keeps its place at Microsoft while it waits to be tried again, so
+// while Microsoft refuses fewer new requests go out. (v1.20.0 gave the place to the next line,
+// keeping 5 requests at Microsoft all the time while it was refusing; the user found Generate
+// slower than in v1.19.3 and asked for it back, 2026-11-28.)
+test('a refused line keeps its place while it waits, so fewer requests go out', { skip: !PY && 'app python_env not found' }, () => {
+    const out = runPy('text.startswith("busy") and tries < 1', `
+import time
+m.BUSY_WAIT_SECONDS = 0.5
+async def main():
+    d = tempfile.mkdtemp()
+    sem = asyncio.Semaphore(2)
+    t = time.monotonic()
+    names = ["busy1", "busy2"] + [f"l{i}" for i in range(10)]
+    at = {}
+    async def one(n):
+        r = await line(n, d, sem)
+        at[n] = time.monotonic() - t
+        return r
+    res = await asyncio.gather(*(one(n) for n in names))
+    others = max(at[n] for n in names if n.startswith("l"))
+    return {"ok": sum(1 for r in res if r.get("success")), "peak": state["peak"], "others": others}
+print(json.dumps(asyncio.run(main())))
+`);
+    assert.equal(out.ok, 12, 'every line voiced');
+    assert.ok(out.peak <= 2, `never more than the limit at Microsoft (${out.peak})`);
+    assert.ok(out.others >= 0.45, `the refused lines held their places while they waited (others done at ${out.others.toFixed(2)}s)`);
+});
+
+test('the server hands the generator as many lines as it voices at once (as in v1.19.3)', () => {
+    const server = fs.readFileSync(path.join(repo, 'backend', 'server.js'), 'utf8');
+    assert.match(server, /createTtsWorker\(\{\s*maxInFlight: TTS_LINES_AT_ONCE,/);
+    assert.ok(!/TTS_WORKER_LINES/.test(server));
+    assert.match(fs.readFileSync(SCRIPT, 'utf8'), /^TTS_TIMEOUT_SECONDS = 30\b/m);
+});

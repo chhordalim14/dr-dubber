@@ -41,6 +41,15 @@
     // Isolate BGM engine from Settings. MDX-Net ships with the app and is the default.
     // Spleeter was the old pre-selected default but never shipped, so a saved "spleeter"
     // moves to MDX-Net once; picking Spleeter again afterwards sticks.
+    // Settings > Remove music from BGM is on: it runs in Demucs, so the Demucs folder field shows.
+    function removeMusicOn() {
+      try {
+        return localStorage.getItem("aiDubberRemoveMusic") === "true";
+      } catch (_) {
+        return false;
+      }
+    }
+
     function vocalEngineSetting() {
       try {
         if (!localStorage.getItem("aiDubberVocalEngineMdx")) {
@@ -348,40 +357,124 @@
       true,
     );
 
-    // --- THEME CONSTANTS (From Reference) ---
-    // Default look: "Midnight Indigo" (deep blue-navy panels, an indigo accent
-    // that runs into violet on the main actions).
+    // --- THEME CONSTANTS ---
+    // Default look: "Fresh Sun (Yellow)" (crisp neutral charcoal surfaces that
+    // match video framing cleanly, paired with a fresh golden-yellow accent).
     const defaultThemes = {
       dark: {
-        bgBase: "#060a1f",
-        bgPanel: "#0b1130",
-        bgHover: "#131b42",
-        borderColor: "#1a2452",
-        borderLight: "#28366e",
-        textBright: "#f1f4ff",
-        textPrimary: "#d0d7f5",
-        textSecondary: "#97a2d0",
-        textMuted: "#68739f",
-        accentPrimary: "#5b5ff7",
-        accentText: "#a3adff",
+        bgBase: "#111215",
+        bgPanel: "#181a1f",
+        bgHover: "#22252c",
+        borderColor: "#272b33",
+        borderLight: "#353a45",
+        textBright: "#f2f4f7",
+        textPrimary: "#d4d8df",
+        textSecondary: "#9ca3af",
+        textMuted: "#6b7280",
+        accentPrimary: "#eab308",
+        accentText: "#fde047",
       },
       light: {
-        bgBase: "#f1f3fc",
-        bgPanel: "#ffffff",
-        bgHover: "#eceffc",
-        borderColor: "#dfe3f5",
-        borderLight: "#c9cfec",
-        textBright: "#111637",
-        textPrimary: "#2f365e",
-        textSecondary: "#555d86",
-        textMuted: "#838aab",
-        accentPrimary: "#4f53e8",
-        accentText: "#3c3fcf",
+        bgBase: "#f1f3f6",
+        bgPanel: "#fafafa",
+        bgHover: "#e7eaef",
+        borderColor: "#dce0e7",
+        borderLight: "#c8ced8",
+        textBright: "#111827",
+        textPrimary: "#374151",
+        textSecondary: "#5b6472",
+        textMuted: "#838c99",
+        accentPrimary: "#d99b08",
+        accentText: "#a16207",
       },
     };
 
     const presetThemes = {
-      "Midnight Indigo": defaultThemes,
+      "Fresh Sun (Yellow)": defaultThemes,
+      "Fresh Mint": {
+        dark: {
+          bgBase: "#111619",
+          bgPanel: "#171d22",
+          bgHover: "#20282f",
+          borderColor: "#26313a",
+          borderLight: "#33414c",
+          textBright: "#eef4f3",
+          textPrimary: "#cdd9d8",
+          textSecondary: "#92a3a5",
+          textMuted: "#68797c",
+          accentPrimary: "#129c8d",
+          accentText: "#5eead4",
+        },
+        light: {
+          bgBase: "#eef4f3",
+          bgPanel: "#f8fbfa",
+          bgHover: "#e4efed",
+          borderColor: "#d3e2df",
+          borderLight: "#bfd3cf",
+          textBright: "#102022",
+          textPrimary: "#263a3d",
+          textSecondary: "#4c6366",
+          textMuted: "#768c8f",
+          accentPrimary: "#0d9488",
+          accentText: "#0f766e",
+        },
+      },
+      "Studio Charcoal (Eye Care)": {
+        dark: {
+          bgBase: "#141518",
+          bgPanel: "#1b1d22",
+          bgHover: "#24272e",
+          borderColor: "#2a2d35",
+          borderLight: "#373b46",
+          textBright: "#eaedf2",
+          textPrimary: "#cfd4dd",
+          textSecondary: "#98a0ae",
+          textMuted: "#6e7685",
+          accentPrimary: "#5277d6",
+          accentText: "#8faeff",
+        },
+        light: {
+          bgBase: "#eceef2",
+          bgPanel: "#f7f8fa",
+          bgHover: "#e5e8ee",
+          borderColor: "#d8dce4",
+          borderLight: "#c5cbd6",
+          textBright: "#181b22",
+          textPrimary: "#303542",
+          textSecondary: "#586070",
+          textMuted: "#7c8494",
+          accentPrimary: "#4266c5",
+          accentText: "#3151ab",
+        },
+      },
+      "Midnight Indigo": {
+        dark: {
+          bgBase: "#060a1f",
+          bgPanel: "#0b1130",
+          bgHover: "#131b42",
+          borderColor: "#1a2452",
+          borderLight: "#28366e",
+          textBright: "#f1f4ff",
+          textPrimary: "#d0d7f5",
+          textSecondary: "#97a2d0",
+          textMuted: "#68739f",
+          accentPrimary: "#5b5ff7",
+          accentText: "#a3adff",
+        },
+        light: {
+          bgBase: "#f1f3fc",
+          bgPanel: "#ffffff",
+          bgHover: "#eceffc",
+          borderColor: "#dfe3f5",
+          borderLight: "#c9cfec",
+          textBright: "#111637",
+          textPrimary: "#2f365e",
+          textSecondary: "#555d86",
+          textMuted: "#838aab",
+          accentPrimary: "#4f53e8",
+          accentText: "#3c3fcf",
+        },
+      },
       // Navy with a violet accent (the default before Midnight Indigo).
       "Midnight Violet": {
         dark: {
@@ -989,6 +1082,174 @@
         },
       },
     };
+
+    // Cambodian festival themes (Settings › Theme › Khmer festivals): colours like the
+    // ready-made themes, plus the festival's ornaments from css/festival.css, which show
+    // while the saved colours are one of these (syncFestival sets <html data-festival>).
+    const festivalThemes = {
+      "Khmer New Year": {
+        // Crimson and gold of Choul Chnam Thmey, mid-April
+        id: "newyear",
+        km: "ចូលឆ្នាំខ្មែរ",
+        when: "Khmer New Year · April",
+        dark: {
+          bgBase: "#160709",
+          bgPanel: "#210b0e",
+          bgHover: "#301216",
+          borderColor: "#3a161b",
+          borderLight: "#552129",
+          textBright: "#fff6ea",
+          textPrimary: "#f3dcc4",
+          textSecondary: "#c9a58a",
+          textMuted: "#8f6f5c",
+          accentPrimary: "#f2b705",
+          accentText: "#ffd34d",
+        },
+        light: {
+          bgBase: "#fbf3e8",
+          bgPanel: "#fffbf5",
+          bgHover: "#f5e6d3",
+          borderColor: "#ecd6bb",
+          borderLight: "#ddbf9b",
+          textBright: "#3b0d10",
+          textPrimary: "#5e1b1f",
+          textSecondary: "#8a4a3c",
+          textMuted: "#a8806a",
+          accentPrimary: "#c8102e",
+          accentText: "#9b0d24",
+        },
+      },
+      "Water Festival": {
+        // Bon Om Touk, November: the river at night, lit boats, fireworks
+        id: "water",
+        km: "បុណ្យអុំទូក",
+        when: "Water Festival · November",
+        dark: {
+          bgBase: "#050d1a",
+          bgPanel: "#0a1628",
+          bgHover: "#112138",
+          borderColor: "#152a45",
+          borderLight: "#1f3b5f",
+          textBright: "#eef6ff",
+          textPrimary: "#cfe0f5",
+          textSecondary: "#8fa8c7",
+          textMuted: "#5c7393",
+          accentPrimary: "#fbbf24",
+          accentText: "#fcd34d",
+        },
+        light: {
+          bgBase: "#eef4fb",
+          bgPanel: "#f9fbfe",
+          bgHover: "#e2ecf7",
+          borderColor: "#d2e0f0",
+          borderLight: "#b8cce4",
+          textBright: "#0b1d36",
+          textPrimary: "#1f3a5f",
+          textSecondary: "#46617f",
+          textMuted: "#7489a3",
+          accentPrimary: "#0e5aa7",
+          accentText: "#0b4a8b",
+        },
+      },
+      "Pchum Ben": {
+        // September–October: saffron robes and candle light
+        id: "pchumben",
+        km: "បុណ្យភ្ជុំបិណ្ឌ",
+        when: "Pchum Ben · September–October",
+        dark: {
+          bgBase: "#120c06",
+          bgPanel: "#1c130a",
+          bgHover: "#2a1c0f",
+          borderColor: "#332312",
+          borderLight: "#4a331b",
+          textBright: "#fff5e8",
+          textPrimary: "#f0dcc2",
+          textSecondary: "#c3a27f",
+          textMuted: "#8c7158",
+          accentPrimary: "#f07c12",
+          accentText: "#ffad5c",
+        },
+        light: {
+          bgBase: "#fbf5ec",
+          bgPanel: "#fffcf7",
+          bgHover: "#f4e9d8",
+          borderColor: "#eadbc4",
+          borderLight: "#dbc3a0",
+          textBright: "#2e1a08",
+          textPrimary: "#4f3216",
+          textSecondary: "#7a5a3a",
+          textMuted: "#a38a6e",
+          accentPrimary: "#c75a06",
+          accentText: "#a84d06",
+        },
+      },
+      "Visak Bochea": {
+        // May: a full moon over indigo, lotus and candle processions
+        id: "visak",
+        km: "បុណ្យវិសាខបូជា",
+        when: "Visak Bochea · May",
+        dark: {
+          bgBase: "#0b0a1a",
+          bgPanel: "#131228",
+          bgHover: "#1d1b38",
+          borderColor: "#242145",
+          borderLight: "#34305f",
+          textBright: "#f6f3ff",
+          textPrimary: "#dcd6f3",
+          textSecondary: "#a39cc6",
+          textMuted: "#6f6893",
+          accentPrimary: "#e9c46a",
+          accentText: "#f5dc9a",
+        },
+        light: {
+          bgBase: "#f5f3fb",
+          bgPanel: "#fdfcff",
+          bgHover: "#ebe7f7",
+          borderColor: "#dfd9f0",
+          borderLight: "#c9c0e4",
+          textBright: "#1a1538",
+          textPrimary: "#352d5e",
+          textSecondary: "#5f5786",
+          textMuted: "#8a83aa",
+          accentPrimary: "#9a6f0e",
+          accentText: "#7d5a0b",
+        },
+      },
+      "Independence Day": {
+        // 9 November: the blue and red of the national flag
+        id: "independence",
+        km: "បុណ្យឯករាជ្យជាតិ",
+        when: "Independence Day · 9 November",
+        dark: {
+          bgBase: "#050a1f",
+          bgPanel: "#0a1230",
+          bgHover: "#111c44",
+          borderColor: "#15224f",
+          borderLight: "#213270",
+          textBright: "#f5f7ff",
+          textPrimary: "#d6dcf5",
+          textSecondary: "#97a3cf",
+          textMuted: "#5f6a99",
+          accentPrimary: "#e0102f",
+          accentText: "#ff6b81",
+        },
+        light: {
+          bgBase: "#f2f4fb",
+          bgPanel: "#fcfdff",
+          bgHover: "#e6eaf7",
+          borderColor: "#d6dcf0",
+          borderLight: "#bcc5e6",
+          textBright: "#06123d",
+          textPrimary: "#1a2a66",
+          textSecondary: "#46548a",
+          textMuted: "#7a85ad",
+          accentPrimary: "#c8102e",
+          accentText: "#032ea1",
+        },
+      },
+    };
+    // Every theme a card can apply: the ready-made ones and the festivals.
+    const allThemes = { ...presetThemes, ...festivalThemes };
 
     // DOM Elements
     const btnDeleteSelected = document.getElementById("btn-delete-selected");
@@ -3484,7 +3745,7 @@
             <span id="text-transcribe-all">All Tabs</span>
             <i data-lucide="chevron-down" class="w-3 h-3 text-emerald-400/70 shrink-0"></i>
           `;
-        btnAll.title = "Run on every open tab: Transcribe, Fix Missing, Translate";
+        btnAll.title = "AI on every open tab: Transcribe, Fix Missing, Translate";
       }
       _lucideCreateIcons({ root: btnAll });
     };
@@ -3810,7 +4071,7 @@
       if (engineMode === "whisper" && !reuseExistingWhisperSrt) {
         const whisperFolder = (localStorage.getItem("aiDubberWhisperFolder") || "").trim();
         if (!whisperFolder) {
-          showToast("Please set your Whisper folder path in Settings first.", "error");
+          showToast("Please choose your Whisper folder in Settings ➔ Subtitles & AI first.", "error");
           document.getElementById("btn-open-settings")?.click();
           abortStart();
           return { success: false, error: "Missing Whisper folder" };
@@ -4028,6 +4289,7 @@
               });
 
               const genData = await translateRes.json();
+              window.reportNameClashes?.(genData);
               if (!genData.success) {
                 const errorText = genData.error || "";
                 if (errorText === "RATE_LIMIT_EXCEEDED" || translateRes.status === 429) throw new Error(genData.isDailyQuota ? "DAILY_QUOTA_EXCEEDED" : "RATE_LIMIT_EXCEEDED");
@@ -4081,7 +4343,6 @@
               if (typeof updateGenerateAllButtonState === "function") updateGenerateAllButtonState();
               if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
               success = true;
-              Stats.inc(Stats.keys.lines, finalSubs.length);
               maybeAutoSaveSubtitles(targetProject, finalSubs);
               window.queueAutoTitleIdeas?.(targetProject);
               break;
@@ -4190,6 +4451,7 @@
               }).finally(() => clearInterval(progressTimer));
 
               const genData = await transcribeRes.json();
+              window.reportNameClashes?.(genData);
               if (!genData.success) {
                 const errorText = genData.error || "";
                 if (errorText === "RATE_LIMIT_EXCEEDED" || transcribeRes.status === 429) throw new Error(genData.isDailyQuota ? "DAILY_QUOTA_EXCEEDED" : "RATE_LIMIT_EXCEEDED");
@@ -4233,7 +4495,6 @@
               if (typeof updateGenerateAllButtonState === "function") updateGenerateAllButtonState();
               if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
               success = true;
-              Stats.inc(Stats.keys.lines, formattedSubs.length);
               maybeAutoSaveSubtitles(targetProject, formattedSubs);
               window.queueAutoTitleIdeas?.(targetProject);
               break;
@@ -4478,7 +4739,7 @@
       const apiKeys = getGeminiKeys();
       // With CodeCraft, lines are re-translated without a Gemini key (only the audio check needs one).
       if (!apiKeys.length && !window.textAi?.ready()) {
-        showToast("Please enter your Gemini API Key in Settings ➔ General.", "error");
+        showToast("Please enter your Gemini API Key in Settings ➔ API Keys.", "error");
         return;
       }
       setFixMissingBusy(true, "Checking…");
@@ -4550,7 +4811,7 @@
       }
       const apiKeys = getGeminiKeys();
       if (!apiKeys.length && !window.textAi?.ready()) {
-        showToast("Please enter your Gemini API Key in Settings ➔ General.", "error");
+        showToast("Please enter your Gemini API Key in Settings ➔ API Keys.", "error");
         return null;
       }
 
@@ -4664,7 +4925,7 @@
       }
       const apiKeys = getGeminiKeys();
       if (!apiKeys.length && !window.textAi?.ready()) {
-        showToast("Please enter your Gemini API Key in Settings ➔ General.", "error");
+        showToast("Please enter your Gemini API Key in Settings ➔ API Keys.", "error");
         return;
       }
 
@@ -5049,7 +5310,7 @@
       if (engineMode === "whisper") {
         const whisperFolder = (localStorage.getItem("aiDubberWhisperFolder") || "").trim();
         if (!whisperFolder) {
-          showToast("Please set your Whisper folder path in Settings first.", "error");
+          showToast("Please choose your Whisper folder in Settings ➔ Subtitles & AI first.", "error");
           document.getElementById("btn-open-settings")?.click();
           return;
         }
@@ -5459,57 +5720,11 @@
       });
     }
 
-    // --- USAGE STATISTICS ---
-    const Stats = {
-      keys: {
-        videos: "daiStat_videos",
-        minutes: "daiStat_minutes",
-        lines: "daiStat_lines",
-        replacements: "daiStat_replacements",
-      },
-      get: (k) => parseFloat(localStorage.getItem(k) || "0"),
-      inc: (k, by = 1) => localStorage.setItem(k, (Stats.get(k) + by).toFixed(2)),
-      render: () => {
-        const fmt = (n) => (n % 1 === 0 ? n : parseFloat(n).toFixed(1));
-        const v = document.getElementById("stat-videos");
-        const m = document.getElementById("stat-minutes");
-        const l = document.getElementById("stat-lines");
-        const r = document.getElementById("stat-replacements");
-        const animCount = (el, target) => {
-          if (!el) return;
-          const start = parseFloat(el.textContent) || 0;
-          const diff = target - start;
-          if (diff === 0) return;
-          const steps = 20;
-          let i = 0;
-          const iv = setInterval(() => {
-            i++;
-            el.textContent = fmt(start + diff * (i / steps));
-            if (i >= steps) {
-              el.textContent = fmt(target);
-              clearInterval(iv);
-            }
-          }, 20);
-        };
-        animCount(v, Stats.get(Stats.keys.videos));
-        animCount(m, Stats.get(Stats.keys.minutes));
-        animCount(l, Stats.get(Stats.keys.lines));
-        animCount(r, Stats.get(Stats.keys.replacements));
-      },
-    };
-
-    // Render stats when settings opens
-    btnOpenSettings.addEventListener("click", () => {
-      setTimeout(Stats.render, 100);
-    });
-
-    // Reset button
-    document.getElementById("btn-reset-stats")?.addEventListener("click", async () => {
-      const ok = await customConfirm("Reset all usage statistics?", "Reset Stats", "Yes, Reset");
-      if (!ok) return;
-      Object.values(Stats.keys).forEach((k) => localStorage.removeItem(k));
-      Stats.render();
-    });
+    // Settings › Statistics was removed: its counters were wrong (minutes counted on opening a
+    // video, lines counted again on transcribing). Its saved numbers go once.
+    try {
+      ["daiStat_videos", "daiStat_minutes", "daiStat_lines", "daiStat_replacements"].forEach((k) => localStorage.removeItem(k));
+    } catch (e) {}
 
     // --- MASTER CHECKBOX LOGIC (SELECT ALL) ---
     const masterCheckbox = document.getElementById("master-checkbox");
@@ -6923,16 +7138,33 @@
     }
 
     // Bottom margin (% of the video height) that puts a one-line subtitle on the middle of the
-    // row the video's own subtitles sit on.
-    function marginForScreenRow(tb) {
+    // row the video's own subtitles sit on. With the tab (proj) the row is where its zoom, pan
+    // and vertical flip move it (scaled by videoScaleY, as the preview and the export do).
+    function marginForScreenRow(tb, proj = null) {
       const row = tb && tb.row;
       if (!row) return null;
       const textY = Number.isFinite(row.textY) ? row.textY : row.y + row.h * 0.19;
       const textH = Number.isFinite(row.textH) ? row.textH : row.h * 0.62;
       const w = tb.width || mainVideo.videoWidth || 1080, h = tb.height || mainVideo.videoHeight || 1920;
       const lineBox = (window.SubtitleLayout.scaledFontSize(globalSubtitleSize, w, h) * window.SubtitleLayout.CSS_FONT_RATIO * window.SubtitleLayout.CSS_LINE_HEIGHT / h) * 100;
-      const margin = 100 - (textY + textH / 2) - lineBox / 2;
+      let mid = textY + textH / 2;
+      if (proj) {
+        if (proj.isFlippedV) mid = 100 - mid;
+        const scaleY = parseFloat(proj.videoScaleY) || parseFloat(proj.videoScaleX) || parseFloat(proj.videoZoom) || 1;
+        mid = 50 + (mid - 50) * scaleY + (parseFloat(proj.videoPan?.y) || 0);
+      }
+      const margin = 100 - mid - lineBox / 2;
       return Math.round(Math.min(50, Math.max(0, margin)) * 2) / 2;
+    }
+    // A matched tab's subtitles drawn on the row of the video's own subtitles.
+    function placeOnScreenRow(proj) {
+      const margin = marginForScreenRow(proj.textBlur, proj);
+      if (margin === null) return;
+      proj.subtitleMarginV = margin;
+      if (proj === projects[activeProjectIndex]) {
+        globalSubtitleMarginV = margin;
+        syncSubtitleControlsUI();
+      }
     }
 
     // Retimes one tab's subtitles to its video's lines. Finds the lines first when the tab
@@ -7010,14 +7242,7 @@
       settleMatchedSubtitles(proj.subtitles, proj.duration > 0 ? proj.duration : Infinity); // shown while its voice speaks
 
       // Drawn where the old subtitles were.
-      const margin = marginForScreenRow(proj.textBlur);
-      if (margin !== null) {
-        proj.subtitleMarginV = margin;
-        if (isActive()) {
-          globalSubtitleMarginV = margin;
-          syncSubtitleControlsUI();
-        }
-      }
+      placeOnScreenRow(proj);
       proj.screenSync = { videoPath, matched, total: subs.length, parts };
       if (isActive()) {
         refreshActiveTabFromProject();
@@ -8217,7 +8442,7 @@
       updateConcurrentFill(val);
       if (concurrentDisplay) {
         concurrentDisplay.style.transform = "scale(1.15)";
-        concurrentDisplay.textContent = `${val} Threads`;
+        concurrentDisplay.textContent = `${val} at once`;
         clearTimeout(concurrentSlider._resetTimer);
         concurrentSlider._resetTimer = setTimeout(() => {
           concurrentDisplay.style.transform = "scale(1)";
@@ -8293,14 +8518,28 @@
       radio.addEventListener("change", (e) => localStorage.setItem("aiDubberUseGPU", e.target.value === "gpu"));
     });
 
+    // The open height of a collapsed options box (Whisper, Spleeter, Demucs).
+    // Settings drops the box's padding while it is collapsed (shell.css), so
+    // it is measured as it will look open, padding and border included.
+    function openHeight(box) {
+      const was = box.style.maxHeight;
+      box.style.transition = "none";
+      box.style.maxHeight = "none";
+      const height = box.scrollHeight + (box.offsetHeight - box.clientHeight);
+      box.style.maxHeight = was;
+      void box.offsetHeight; // apply the collapsed height again before the transition returns
+      box.style.transition = "";
+      return height + "px";
+    }
+
     // Vocal engine toggle
     document.querySelectorAll('input[name="vocal-engine"]').forEach((radio) => {
       radio.addEventListener("change", (e) => {
         localStorage.setItem("aiDubberVocalEngine", e.target.value);
         const demucsOptions = document.getElementById("demucs-options");
         if (demucsOptions) {
-          if (e.target.value === "demucs") {
-            demucsOptions.style.maxHeight = demucsOptions.scrollHeight + "px";
+          if (e.target.value === "demucs" || removeMusicOn()) {
+            demucsOptions.style.maxHeight = openHeight(demucsOptions);
             demucsOptions.style.opacity = "1";
             demucsOptions.style.pointerEvents = "auto";
           } else {
@@ -8312,7 +8551,7 @@
         const spleeterOptions = document.getElementById("spleeter-options");
         if (spleeterOptions) {
           if (e.target.value === "spleeter") {
-            spleeterOptions.style.maxHeight = spleeterOptions.scrollHeight + "px";
+            spleeterOptions.style.maxHeight = openHeight(spleeterOptions);
             spleeterOptions.style.opacity = "1";
             spleeterOptions.style.pointerEvents = "auto";
           } else {
@@ -8331,7 +8570,7 @@
         const whisperOptions = document.getElementById("whisper-options");
         if (whisperOptions) {
           if (e.target.value === "whisper") {
-            whisperOptions.style.maxHeight = whisperOptions.scrollHeight + "px";
+            whisperOptions.style.maxHeight = openHeight(whisperOptions);
             whisperOptions.style.opacity = "1";
             whisperOptions.style.pointerEvents = "auto";
           } else {
@@ -8730,7 +8969,7 @@
 
       if (concurrentInput && concurrentDisplay) {
         concurrentInput.value = savedConcurrentLimit;
-        concurrentDisplay.textContent = `${savedConcurrentLimit} Threads`;
+        concurrentDisplay.textContent = `${savedConcurrentLimit} at once`;
         updateConcurrentFill(parseInt(savedConcurrentLimit));
       }
 
@@ -8763,7 +9002,7 @@
         });
 
         // Update multi-select text specifically
-        const multiSelectRow = Array.from(document.querySelectorAll("#settings-shortcuts span.text-\\[var\\(--text-secondary\\)\\]")).find((span) => (window.I18N ? window.I18N.sourceText(span) : span.textContent).trim() === "Multi-Select");
+        const multiSelectRow = Array.from(document.querySelectorAll("#settings-shortcuts span.text-\\[var\\(--text-secondary\\)\\]")).find((span) => (window.I18N ? window.I18N.sourceText(span) : span.textContent).trim() === "Select several");
 
         if (multiSelectRow && multiSelectRow.nextElementSibling) {
           multiSelectRow.nextElementSibling.textContent = `${modifierKeyText} + Click`;
@@ -8772,7 +9011,7 @@
         // --- MAC ONLY: Update Hardware Acceleration hint to reflect MPS instability ---
         const gpuHint = document.querySelector('input[name="gpu-setting"]')?.closest(".flex.flex-col.gap-2")?.querySelector("p");
         if (gpuHint) {
-          gpuHint.innerHTML = `On Mac, <strong class="text-[var(--text-secondary)]">CPU is recommended</strong> — Apple Silicon is fast enough and GPU (MPS) mode can crash on longer videos.`;
+          gpuHint.innerHTML = `On a Mac, <strong class="text-[var(--text-secondary)]">choose CPU</strong>: it is fast enough, and GPU mode can crash on long videos.`;
         }
       }
 
@@ -8800,7 +9039,7 @@
         requestAnimationFrame(() => {
           const demucsOptions = document.getElementById("demucs-options");
           const savedVocalEngine = vocalEngineSetting();
-          if (demucsOptions && savedVocalEngine === "demucs") {
+          if (demucsOptions && (savedVocalEngine === "demucs" || removeMusicOn())) {
             demucsOptions.style.transition = "none";
             demucsOptions.style.maxHeight = "none";
             const realHeight = demucsOptions.scrollHeight;
@@ -8878,7 +9117,7 @@
     if (vocalEngineRadio) vocalEngineRadio.checked = true;
     const demucsOptions = document.getElementById("demucs-options");
     if (demucsOptions) {
-      if (savedVocalEngine === "demucs") {
+      if (savedVocalEngine === "demucs" || removeMusicOn()) {
         // Temporarily make it visible but invisible to measure real scrollHeight
         demucsOptions.style.transition = "none";
         demucsOptions.style.maxHeight = "none";
@@ -8992,8 +9231,37 @@
       removeMusicToggle.checked = localStorage.getItem("aiDubberRemoveMusic") === "true";
       removeMusicToggle.addEventListener("change", () => {
         localStorage.setItem("aiDubberRemoveMusic", removeMusicToggle.checked ? "true" : "false");
-        if (removeMusicToggle.checked) showToast("Music will be removed from the BGM. Isolate BGM again on tabs that already have one.", "info");
+        // Remove music runs in Demucs: its folder field shows while this is on, whatever the engine.
+        const demucsBox = document.getElementById("demucs-options");
+        if (demucsBox) {
+          const show = removeMusicToggle.checked || vocalEngineSetting() === "demucs";
+          demucsBox.style.maxHeight = show ? openHeight(demucsBox) : "0";
+          demucsBox.style.opacity = show ? "1" : "0";
+          demucsBox.style.pointerEvents = show ? "auto" : "none";
+        }
+        if (removeMusicToggle.checked) showToast(localStorage.getItem("aiDubberRemoveMusicKeep") === "music" ? "Sound effects will be removed from the BGM, only the music stays. Isolate BGM again on tabs that already have one." : "Music will be removed from the BGM. Isolate BGM again on tabs that already have one.", "info");
+        syncRemoveMusicKeep();
       });
+    }
+    // What Remove music keeps: the sound effects (default) or only the music.
+    const removeMusicKeepRadios = document.querySelectorAll('input[name="remove-music-keep"]');
+    function syncRemoveMusicKeep() {
+      const on = !removeMusicToggle || removeMusicToggle.checked;
+      removeMusicKeepRadios.forEach((r) => { r.disabled = !on; });
+      const box = document.getElementById("setting-remove-music-keep");
+      if (box) box.style.opacity = on ? "" : "0.5";
+    }
+    if (removeMusicKeepRadios.length) {
+      const keep = localStorage.getItem("aiDubberRemoveMusicKeep") === "music" ? "music" : "sfx";
+      removeMusicKeepRadios.forEach((r) => {
+        r.checked = r.value === keep;
+        r.addEventListener("change", () => {
+          if (!r.checked) return;
+          localStorage.setItem("aiDubberRemoveMusicKeep", r.value);
+          showToast(r.value === "music" ? "Remove music will keep only the music and drop the sound effects. Isolate BGM again on tabs that already have one." : "Remove music will keep only the sound effects. Isolate BGM again on tabs that already have one.", "info");
+        });
+      });
+      syncRemoveMusicKeep();
     }
 
     // Pronunciation list (khmer-speech.js): saved and applied as it is typed
@@ -9016,7 +9284,7 @@
       window.KhmerSpeech?.setAutoPronunciations(st.enabled ? st.fixes : []);
       if (!autoPronToggle) return;
       autoPronToggle.checked = !!st.enabled;
-      autoPronStatus.textContent = !st.available ? "Needs the VoxCPM2 install (Settings > VoxCPM2 AI)."
+      autoPronStatus.textContent = !st.available ? "Needs VoxCPM2 installed (Settings ➔ VoxCPM2)."
         : !st.enabled ? "Off."
           : `${st.busy ? "Checking now. " : ""}${st.linesChecked} lines checked, ${st.fixes.length} word${st.fixes.length === 1 ? "" : "s"} fixed.${st.error ? ` Paused: ${st.error}` : ""}`;
       autoPronList.replaceChildren(...st.fixes.map((f) => {
@@ -9183,7 +9451,7 @@
       } catch (e) { }
 
       if (!activeKey && !window.textAi?.ready()) {
-        showToast("Please enter a Gemini API Key in Settings ➔ General first.", "error");
+        showToast("Please enter a Gemini API Key in Settings ➔ API Keys first.", "error");
         if (typeof openSettingsModal === "function") openSettingsModal();
         return;
       }
@@ -9487,6 +9755,23 @@
       }
     }
     window.getSubtitleStylePreset = () => currentSubtitlePreset;
+
+    // Different characters of one drama with the same Khmer name (the server's nameClashes, sent
+    // with /api/transcribe and /api/translate-srt results): viewers can't tell them apart (the
+    // hero 沈奕 and his uncle 沈鸿 were both ស៊ូស៊ូ). Each set of names is shown once per session,
+    // so a whole series of parts doesn't repeat it for every tab.
+    const shownNameClashes = new Set();
+    window.reportNameClashes = (data) => {
+      const clashes = Array.isArray(data?.nameClashes) ? data.nameClashes : [];
+      for (const c of clashes) {
+        const names = (c?.names || []).map((n) => (n?.english ? `${n.name} (${n.english})` : n?.name)).filter(Boolean);
+        if (names.length < 2 || !c.khmer) continue;
+        const key = `${c.khmer}|${names.join("|")}`;
+        if (shownNameClashes.has(key)) continue;
+        shownNameClashes.add(key);
+        showToast(`Different characters share one Khmer name, so viewers can't tell them apart: ${names.join(" / ")} = ${c.khmer}. Give each one its own name in the Character Glossary.`, "warning", { duration: 15000 });
+      }
+    };
 
     // One Character Glossary for the whole app: the list kept by DAI-Transcribe's
     // "Character Glossary" (localStorage aiDubberGlossary, [{ original, khmer }]),
@@ -9893,7 +10178,7 @@
           const isValidUrl = serverUrl && /^https?:\/\/.+/.test(serverUrl);
 
           if (!pyPath) {
-            showToast("Please paste or browse your local VoxCPM2 path in Settings first.", "warning");
+            showToast("Please choose your VoxCPM2 folder in Settings ➔ VoxCPM2 first.", "warning");
             btn.disabled = false;
             return;
           }
@@ -10493,15 +10778,16 @@
 
     // Init VoxCMP2 when settings modal opens
     const _origOpenSettings = window.openSettingsModal;
-    // Opens Settings, switches to the General tab, scrolls to the given
-    // field, and pulses a red highlight so the user knows exactly what to fix.
+    // Opens Settings on the page that holds the field, scrolls to it, and
+    // pulses a red highlight so the user knows exactly what to fix.
     function highlightSettingsField(fieldId) {
       document.getElementById("btn-open-settings").click();
 
       setTimeout(() => {
-        const generalTabBtn = document.querySelector('.settings-tab-btn[data-target="settings-general"]');
-        if (generalTabBtn && !generalTabBtn.classList.contains("active-tab")) {
-          generalTabBtn.click();
+        const pane = document.getElementById(fieldId)?.closest(".settings-content-pane");
+        const tabBtn = pane && document.querySelector(`.settings-tab-btn[data-target="${pane.id}"]`);
+        if (tabBtn && !tabBtn.classList.contains("active-tab")) {
+          tabBtn.click();
         }
 
         setTimeout(() => {
@@ -10641,25 +10927,33 @@
 
     const renderApiKeys = () => {
       const list = document.getElementById("api-keys-list");
+      const count = document.getElementById("api-keys-count");
+      if (count) count.textContent = apiKeys.length ? String(apiKeys.length) : "";
+      const keysWay = document.getElementById("api-way-keys");
+      if (keysWay) {
+        keysWay.textContent = apiKeys.length ? `${apiKeys.length} key${apiKeys.length === 1 ? "" : "s"}` : "No keys yet";
+        keysWay.classList.toggle("is-on", apiKeys.length > 0);
+      }
       if (apiKeys.length === 0) {
-        list.innerHTML = `<p class="text-xs text-[var(--text-muted)] italic border border-dashed border-[var(--border-light)] p-3 rounded-lg text-center">No API Keys added. Transcription will not work.</p>`;
+        list.innerHTML = `<div class="api-empty"><i data-lucide="key-round"></i><b>No keys yet</b><span>Transcribe and Translate need at least one Gemini key. Paste one above.</span></div>`;
+        _lucideCreateIcons();
         window.daiStudio?.updateApiStatusDisplay?.();
         return;
       }
+      // One row per key: its number, the key with the middle hidden, its status
+      // (dai-transcribe-studio.js fills [data-dai-keystatus] and adds model chips under it).
       list.innerHTML = apiKeys
         .map(
           (key, i) => `
-            <div class="api-key-row flex justify-between items-center bg-[var(--bg-base)] border border-[var(--border-light)] p-2.5 rounded-lg transition-colors duration-300">
-                <div class="flex items-center gap-3 min-w-0">
-                    <span class="text-xs font-mono text-[var(--text-secondary)] bg-[var(--bg-panel)] px-2 py-1 rounded border border-[var(--border-color)]">Key ${i + 1}</span>
-                    <div class="flex flex-col min-w-0">
-                        <span class="text-sm font-mono text-[var(--text-primary)]">${escHtml(key.substring(0, 8))}...${escHtml(key.substring(key.length - 4))}</span>
-                        <span data-dai-keystatus="${i}" class="text-[10px] text-[var(--text-muted)] flex items-center gap-1 min-w-0">Checking quota…</span>
-                    </div>
+            <div class="api-key-row">
+                <span class="api-key-row__num">${i + 1}</span>
+                <div class="api-key-row__main">
+                    <span class="api-key-row__key" data-i18n-skip>${escHtml(key.substring(0, 8))}••••${escHtml(key.substring(key.length - 4))}</span>
+                    <span data-dai-keystatus="${i}" class="text-[10px] text-[var(--text-muted)] flex items-center gap-1 min-w-0">Checking quota…</span>
                 </div>
-                <div class="flex items-center gap-1">
-                    <button data-copy-index="${i}" title="Copy" class="btn-copy-apikey text-[var(--text-secondary)] hover:text-[var(--accent-primary)] transition-colors p-1"><i data-lucide="copy" class="w-4 h-4"></i></button>
-                    <button data-remove-index="${i}" title="Delete" class="btn-remove-apikey text-[var(--text-secondary)] hover:text-red-500 transition-colors p-1"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                <div class="api-key-row__actions">
+                    <button type="button" data-copy-index="${i}" title="Copy" class="btn-copy-apikey"><i data-lucide="copy"></i></button>
+                    <button type="button" data-remove-index="${i}" title="Delete" class="btn-remove-apikey"><i data-lucide="trash-2"></i></button>
                 </div>
             </div>
           `,
@@ -10902,6 +11196,19 @@
     const setCssVar = (name, value) => document.documentElement.style.setProperty(`--${name}`, value);
     const toKebabCase = (str) => str.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
+    // Pick dark ink on bright accents (yellow/gold/lime) and white ink on deeper accents.
+    const syncAccentInk = (hex) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+      if (!m) return;
+      const n = parseInt(m[1], 16);
+      const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      document.documentElement.style.setProperty("--accent-ink", lum > 0.36 ? "#1b1607" : "#ffffff");
+    };
+
     const applyStoredTheme = () => {
       const mode = getActiveMode();
       const storedThemes = JSON.parse(localStorage.getItem("aiDubberThemes") || '{"dark":{}, "light":{}}');
@@ -10914,131 +11221,192 @@
       Object.keys(activeTheme).forEach((key) => {
         document.documentElement.style.setProperty(toCssVar(key), activeTheme[key]);
       });
+      syncAccentInk(activeTheme.accentPrimary);
+      syncFestival();
     };
+
+    // <html data-festival="…"> while the saved colours are a festival theme's, so
+    // css/festival.css draws its ornaments; gone with any other theme or a hand-picked colour.
+    const syncFestival = () => {
+      const fest = festivalThemes[presetInUse(getActiveMode())];
+      if (fest) document.documentElement.dataset.festival = fest.id;
+      else delete document.documentElement.dataset.festival;
+    };
+
+    // Plain names for the theme's colours (Settings › Theme › Colors).
+    const THEME_COLOR_NAMES = {
+      bgBase: "Page background",
+      bgPanel: "Panel background",
+      bgHover: "Hover background",
+      borderColor: "Borders",
+      borderLight: "Soft borders",
+      textBright: "Title text",
+      textPrimary: "Main text",
+      textSecondary: "Second text",
+      textMuted: "Faint text",
+      accentPrimary: "Accent color",
+      accentText: "Accent text",
+    };
+
+    // The theme as it is now in a mode: its defaults with the saved changes on top.
+    const themeFor = (mode) => {
+      const stored = JSON.parse(localStorage.getItem("aiDubberThemes") || '{"dark":{}, "light":{}}');
+      return { ...defaultThemes[mode], ...(stored[mode] || {}) };
+    };
+
+    // Settings › Theme › Style: "glass" while <html> has .glass-ui (look-boot.js), else "solid".
+    const activeLook = () => (document.documentElement.classList.contains("glass-ui") ? "glass" : "solid");
+
+    // A small drawing of the app in a theme's colours: top bar, side rail, a panel with
+    // two lines of text and an accent button.
+    const themeMini = (t) =>
+      `<span class="theme-mini__win" style="--mp:${escHtml(t.bgBase)};--mc:${escHtml(t.bgPanel)};--mh:${escHtml(t.bgHover)};--ml:${escHtml(t.borderColor)};--mt:${escHtml(t.textBright)};--mm:${escHtml(t.textMuted)};--ma:${escHtml(t.accentPrimary)}">
+        <i class="theme-mini__bar"></i><i class="theme-mini__rail"></i>
+        <i class="theme-mini__panel"><b></b><b></b><em></em></i>
+      </span>`;
+
+    // Which ready-made theme the saved colours are (none when a colour was changed by hand).
+    const sameColor = (x, y) => String(x || "").toLowerCase() === String(y || "").toLowerCase();
+    const presetInUse = (mode) => {
+      const t = themeFor(mode);
+      return Object.keys(allThemes).find((name) => {
+        const p = allThemes[name][mode];
+        return p && Object.keys(p).every((k) => sameColor(p[k], t[k]));
+      }) || null;
+    };
+
+    // The colours one by one, grouped, each a big swatch that opens the colour picker.
+    const THEME_COLOR_GROUPS = [
+      ["Backgrounds", ["bgBase", "bgPanel", "bgHover"]],
+      ["Borders", ["borderColor", "borderLight"]],
+      ["Text", ["textBright", "textPrimary", "textSecondary", "textMuted"]],
+      ["Accent", ["accentPrimary", "accentText"]],
+    ];
 
     const renderThemePickers = () => {
       const grid = document.getElementById("theme-grid");
-      const mode = getActiveMode();
-      const storedThemes = JSON.parse(localStorage.getItem("aiDubberThemes") || '{"dark":{}, "light":{}}');
-      const activeTheme = {
-        ...defaultThemes[mode],
-        ...(storedThemes[mode] || {}),
-      };
+      if (!grid) return;
+      const activeTheme = themeFor(getActiveMode());
+      grid.innerHTML = THEME_COLOR_GROUPS.map(
+        ([group, keys]) => `
+          <div class="theme-colors__group">
+            <p class="theme-colors__title">${group}</p>
+            <div class="theme-colors__row">
+              ${keys
+                .filter((key) => key in activeTheme)
+                .map(
+                  (key) => `
+                <label class="theme-swatch">
+                  <span class="theme-swatch__chip" style="background:${escHtml(activeTheme[key])}">
+                    <input type="color" value="${escHtml(activeTheme[key])}" data-key="${key}" class="theme-color-input" />
+                  </span>
+                  <span class="theme-swatch__text"><b>${THEME_COLOR_NAMES[key] || key}</b><small data-i18n-skip>${escHtml(activeTheme[key])}</small></span>
+                </label>`,
+                )
+                .join("")}
+            </div>
+          </div>`,
+      ).join("");
 
-      grid.innerHTML = Object.keys(defaultThemes[mode])
-        .map((key) => {
-          const currentColor = activeTheme[key];
-          return `
-                <div class="flex flex-col gap-1">
-                    <label class="text-[10px] font-medium text-[var(--text-secondary)] tracking-wider uppercase">${key.replace(/([A-Z])/g, " $1")}</label>
-                    <div class="flex items-center gap-2 bg-[var(--bg-base)] border border-[var(--border-light)] rounded p-1.5 focus-within:border-[var(--accent-primary)] transition-colors">
-                        <input type="color" value="${escHtml(currentColor)}" data-key="${key}" class="theme-color-input w-6 h-6 cursor-pointer rounded bg-transparent border-0 shrink-0" />
-                        <span class="text-[11px] font-mono text-[var(--text-muted)] uppercase">${escHtml(currentColor)}</span>
-                    </div>
-                </div>
-              `;
-        })
-        .join("");
-
-      // Attach listeners to every picker
-      document.querySelectorAll(".theme-color-input").forEach((input) => {
+      grid.querySelectorAll(".theme-color-input").forEach((input) => {
         input.addEventListener("input", (e) => {
           const val = e.target.value;
           const key = e.target.getAttribute("data-key");
           const mode = getActiveMode();
 
-          // 1. Live Update UI
+          // 1. Live update the app and the swatch
           document.documentElement.style.setProperty(toCssVar(key), val);
-          e.target.nextElementSibling.textContent = val;
+          if (key === "accentPrimary") syncAccentInk(val);
+          e.target.parentElement.style.background = val;
+          const hex = e.target.closest(".theme-swatch")?.querySelector("small");
+          if (hex) hex.textContent = val;
 
-          // 2. Save to LocalStorage
+          // 2. Save
           let themes = JSON.parse(localStorage.getItem("aiDubberThemes") || '{"dark":{}, "light":{}}');
           if (!themes[mode]) themes[mode] = {};
           themes[mode][key] = val;
           localStorage.setItem("aiDubberThemes", JSON.stringify(themes));
         });
+        // Done picking: the cards above show whether this is still a ready-made theme
+        input.addEventListener("change", () => {
+          syncFestival();
+          renderPresetThemes();
+        });
       });
     };
 
-    // ── Preset Theme Dropdown ─────────────────────────────────────────────────
-    let presetDropdownOpen = false;
-    let activePresetName = null;
-
-    const closePresetDropdown = () => {
-      presetDropdownOpen = false;
-      const panel = document.getElementById("preset-theme-list");
-      const chevron = document.getElementById("preset-chevron");
-      if (panel) panel.style.gridTemplateRows = "0fr";
-      if (chevron) chevron.style.transform = "rotate(0deg)";
-    };
-
-    const openPresetDropdown = () => {
-      presetDropdownOpen = true;
-      const panel = document.getElementById("preset-theme-list");
-      const chevron = document.getElementById("preset-chevron");
-      if (panel) panel.style.gridTemplateRows = "1fr";
-      if (chevron) chevron.style.transform = "rotate(180deg)";
-    };
-
+    // Ready-made themes: one card each, drawn in its own colours; the one in use is ticked.
     const renderPresetThemes = () => {
-      const inner = document.getElementById("preset-theme-inner");
-      if (!inner) return;
+      const grid = document.getElementById("preset-theme-grid");
+      if (!grid) return;
       const mode = getActiveMode();
+      const inUse = presetInUse(mode);
 
-      inner.innerHTML = Object.entries(presetThemes)
-        .map(([name, variants]) => {
-          const p = variants[mode];
-          const isActive = name === activePresetName;
-          return `
-      <button data-preset="${name}"
-        class="preset-theme-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all duration-150 text-xs font-medium text-left
-               ${isActive ? "bg-[var(--accent-primary)] text-white" : "hover:bg-[var(--bg-hover)] text-[var(--text-primary)] hover:text-[var(--text-bright)]"}">
-        <span class="flex gap-0.5 shrink-0">
-          <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.bgBase}"></span>
-          <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.bgPanel}"></span>
-          <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.accentPrimary}"></span>
-        </span>
-        <span class="flex-1">${name}</span>
-        ${isActive ? `<i data-lucide="check" class="w-3.5 h-3.5 shrink-0"></i>` : ""}
-      </button>`;
-        })
-        .join("");
-
-      _lucideCreateIcons({ root: inner });
-
-      // Update trigger button label & swatches
-      const triggerLabel = document.getElementById("preset-trigger-label");
-      const triggerSwatches = document.getElementById("preset-trigger-swatches");
-      if (activePresetName && presetThemes[activePresetName]) {
-        const p = presetThemes[activePresetName][mode];
-        triggerLabel.textContent = activePresetName;
-        triggerSwatches.innerHTML = `
-      <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.bgBase}"></span>
-      <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.bgPanel}"></span>
-      <span class="w-3 h-3 rounded-full border border-white/10" style="background:${p.accentPrimary}"></span>`;
-      } else {
-        triggerLabel.textContent = "Select a preset…";
-        triggerSwatches.innerHTML = "";
+      const card = (name, variants) => {
+        const on = name === inUse;
+        const fest = festivalThemes[name];
+        const label = fest
+          ? `<span class="theme-card__name"><b class="font-khmer" data-i18n-skip>${escHtml(fest.km)}</b><small>${escHtml(fest.when)}</small></span>`
+          : `<span class="theme-card__name">${escHtml(name)}</span>`;
+        return `
+            <button type="button" data-preset="${escHtml(name)}" class="theme-card${fest ? " theme-card--fest" : ""}${on ? " is-active" : ""}" aria-pressed="${on}"${fest ? ` title="${escHtml(name)}" data-fest="${escHtml(fest.id)}"` : ""}>
+              <span class="theme-mini">${themeMini(variants[mode])}${fest ? '<span class="fest-card__emblem"></span>' : ""}</span>
+              ${fest ? `<span class="fest-strip" data-fest="${escHtml(fest.id)}"></span>` : ""}
+              ${label}
+              ${on ? '<span class="theme-card__check"><i data-lucide="check"></i></span>' : ""}
+            </button>`;
+      };
+      const cards = (themes) =>
+        Object.entries(themes)
+          .filter(([, variants]) => variants[mode])
+          .map(([name, variants]) => card(name, variants))
+          .join("");
+      grid.innerHTML = cards(presetThemes);
+      _lucideCreateIcons({ root: grid });
+      const festGrid = document.getElementById("festival-theme-grid");
+      if (festGrid) {
+        festGrid.innerHTML = cards(festivalThemes);
+        _lucideCreateIcons({ root: festGrid });
       }
 
-      // Wire up click handlers
-      inner.querySelectorAll(".preset-theme-btn").forEach((btn) => {
+      // Light / dark tiles: each drawn in the theme that mode uses
+      document.querySelectorAll("#settings-theme [data-mini]").forEach((el) => {
+        el.innerHTML = themeMini(themeFor(el.dataset.mini));
+      });
+      document.querySelectorAll("#settings-theme [data-mode-pick]").forEach((btn) => {
+        const on = btn.dataset.modePick === mode;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+
+      // Style tiles: both drawn in the current mode's theme (the Glass one adds the glows, glass.css)
+      const look = activeLook();
+      document.querySelectorAll("#settings-theme [data-mini-look]").forEach((el) => {
+        el.innerHTML = themeMini(themeFor(mode));
+      });
+      document.querySelectorAll("#settings-theme [data-look-pick]").forEach((btn) => {
+        const on = btn.dataset.lookPick === look;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+
+      document.querySelectorAll("#preset-theme-grid .theme-card, #festival-theme-grid .theme-card").forEach((btn) => {
         btn.addEventListener("click", () => {
           const name = btn.getAttribute("data-preset");
           const mode = getActiveMode();
-          const preset = presetThemes[name][mode];
-
-          activePresetName = name;
+          const preset = allThemes[name][mode];
 
           Object.entries(preset).forEach(([key, val]) => {
             document.documentElement.style.setProperty(toCssVar(key), val);
           });
+          syncAccentInk(preset.accentPrimary);
 
           let themes = JSON.parse(localStorage.getItem("aiDubberThemes") || '{"dark":{}, "light":{}}');
           themes[mode] = { ...preset };
           localStorage.setItem("aiDubberThemes", JSON.stringify(themes));
+          syncFestival();
+          if (festivalThemes[name]) window.FestivalFx?.celebrate(btn, festivalThemes[name].id);
 
-          closePresetDropdown();
           renderThemePickers();
           renderPresetThemes();
           showToast(`Applied "${name}" theme`, "success");
@@ -11046,20 +11414,26 @@
       });
     };
 
-    // Toggle dropdown on trigger click
-    document.getElementById("preset-theme-trigger").addEventListener("click", (e) => {
-      e.stopPropagation();
-      presetDropdownOpen ? closePresetDropdown() : openPresetDropdown();
+    // Light / dark tiles press the header's own switch, so the mode changes in one place.
+    document.querySelectorAll("#settings-theme [data-mode-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.dataset.modePick !== getActiveMode()) document.querySelector(`[data-theme-opt="${btn.dataset.modePick}"]`)?.click();
+      });
     });
 
-    // Close when clicking outside
-    document.addEventListener(
-      "click",
-      (e) => {
-        if (!e.target.closest("#preset-theme-dropdown-wrap")) closePresetDropdown();
-      },
-      true,
-    );
+    // Style tiles: Glass (glass.css, scoped to <html class="glass-ui">) or Solid. Saved as
+    // aiDubberLook, which look-boot.js reads in <head> so the next start paints the same look.
+    document.querySelectorAll("#settings-theme [data-look-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const look = btn.dataset.lookPick === "solid" ? "solid" : "glass";
+        if (look === activeLook()) return;
+        try {
+          localStorage.setItem("aiDubberLook", look);
+        } catch (_) {}
+        document.documentElement.classList.toggle("glass-ui", look === "glass");
+        renderPresetThemes();
+      });
+    });
 
     // Handle Reset Button
     document.getElementById("btn-reset-theme").addEventListener("click", async () => {
@@ -11069,7 +11443,6 @@
         localStorage.removeItem("aiDubberThemes");
         applyStoredTheme();
         renderThemePickers();
-        activePresetName = null;
         renderPresetThemes();
         showToast("Theme colors reset to defaults", "success");
       }
@@ -11465,7 +11838,7 @@
       toastStack.appendChild(node);
       _lucideCreateIcons();
 
-      const duration = options.linkUrl ? 8000 : 3000;
+      const duration = options.duration || (options.linkUrl ? 8000 : 3000);
       removeTimeout = setTimeout(dismiss, duration);
     };
 
@@ -12240,7 +12613,6 @@
         }
         renderSubtitles();
 
-        Stats.inc(Stats.keys.replacements);
         runSearch();
       });
 
@@ -12323,7 +12695,6 @@
         renderSubtitles();
         const deletedMsg = toDelete.length ? `, ${toDelete.length} removed (empty)` : "";
         showToast(`Replaced in ${count} subtitle${count !== 1 ? "s" : ""}${deletedMsg}.`, "success");
-        if (count > 0) Stats.inc(Stats.keys.replacements);
         runSearch();
       });
 
@@ -12931,7 +13302,6 @@
         renderProjectTabs();
         if (typeof updateGenerateAllButtonState === "function") updateGenerateAllButtonState();
         if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
-        Stats.inc(Stats.keys.lines, formattedSubs.length);
         maybeAutoSaveSubtitles(ref, formattedSubs);
         window.queueAutoTitleIdeas?.(ref);
         return true;
@@ -16711,6 +17081,8 @@
     let stopSeriesBackgroundExport = () => { }; // set by Dub Whole Series below
     let stopSeriesBackgroundIsolate = () => { }; // set by Dub Whole Series below
     let stopSeriesEarlyTranscribe = () => { }; // set by Dub Whole Series below
+    let forgetSeriesPlan = () => { }; // set by Dub Whole Series below: drops the planned series
+    let clearAllWorkspace = async () => { }; // set by Clear All Data below (Dub Whole Series calls it too)
 
     // Called from stopAllTabsJob (the All Tabs Stop button and this window's Stop button).
     // Transcribe is stopped by stopAllTabsJob itself.
@@ -16763,11 +17135,19 @@
       // Everything done: every part dubbed, hands-free exports made, the whole-series video joined.
       const seriesFinished = () => !!plan && plan.parts.length > 0 &&
         plan.parts.every((p) => p.status === "done" && (!p.autoExport || p.exported)) &&
-        !(mergeWanted() && mergeScope() === "series" && !plan.fullMerged);
+        !(mergeWanted() && mergeScope() === "series" && !plan.fullMerged) && !logoJoinWanted();
       const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
       const dirOf = (p) => p.replace(/[\\/][^\\/]*$/, "");
       const pathJoin = (dir, name) => (dir.includes("\\") ? `${dir}\\${name}` : `${dir}/${name}`);
       const baseOf = (p) => p.split(/[\\/]/).pop().replace(/\.[^.]+$/, "");
+      // The folder card: the series' folder name big, its path under it. The path is shown
+      // right-to-left so a long one keeps its end; the mark keeps its first "/" at the start.
+      const showFolder = (folder) => {
+        $("ds-folder").textContent = folder ? `\u200E${folder}` : "No folder selected";
+        $("ds-folder").title = folder;
+        $("ds-folder-name").textContent = folder.split(/[\\/]/).filter(Boolean).pop() || "Episodes folder";
+        $("ds-drop").classList.toggle("has-folder", !!folder);
+      };
       const epLabel = (f) => (f.episode !== null && f.episode !== undefined ? `EP${f.episode}` : f.name);
       const clampNum = (v, lo, hi, dflt) => Math.min(hi, Math.max(lo, Math.round(parseFloat(v) || dflt)));
       const joinMinutes = () => clampNum($("ds-join-minutes").value, 5, 180, 50);
@@ -16824,6 +17204,15 @@
       };
       const colorPreset = () => (colorSel.value ? caLoadPresets().find((p) => p.name === colorSel.value) || null : null);
       fillColorOptions("");
+      // Zoom and Mirror: like the color filter, what every tab of each part opens with. ""
+      // (No change) leaves it as the tab opens (the auto-apply video preset's, if any).
+      const zoomSel = $("ds-zoom");
+      const mirrorSel = $("ds-mirror");
+      const seriesFraming = () => ({
+        mirror: mirrorSel?.value === "on" ? true : mirrorSel?.value === "off" ? false : null,
+        zoom: parseFloat(zoomSel?.value) || null,
+      });
+      const setSelect = (sel, v) => { if (sel && typeof v === "string" && [...sel.options].some((o) => o.value === v)) sel.value = v; };
 
       // Hands-free exports of this session: part (its plan object) -> { items, run, rendering, result }.
       // A part's queue items (and so its export) only live in this session's render queue.
@@ -16946,11 +17335,15 @@
         if (lost.length) lostExportsNote = `Part ${lost.map((k) => k + 1).join(", ")} wasn't fully exported when the app closed. Continue exports the rest.`;
       }
 
+      let wantedBrandPreset = ""; // the Intro & Outro preset saved, until the list is filled
       // Remembered settings.
       try {
         const prefs = JSON.parse(localStorage.getItem("aiDubberSeriesPrefs") || "null");
         if (prefs) {
           if (typeof prefs.colorFilter === "string") fillColorOptions(prefs.colorFilter);
+          setSelect(zoomSel, prefs.zoom);
+          setSelect(mirrorSel, prefs.mirror);
+          if (typeof prefs.titleName === "boolean" && $("ds-title-name")) $("ds-title-name").checked = prefs.titleName;
           if (prefs.joinMinutes) $("ds-join-minutes").value = prefs.joinMinutes;
           if (prefs.splitMinutes) $("ds-split-minutes").value = prefs.splitMinutes;
           OPTIONAL_STEPS.forEach((k) => { if (typeof prefs[k] === "boolean") $(`ds-step-${k}`).checked = prefs[k]; });
@@ -16959,6 +17352,9 @@
           if (prefs.mergeScope === "series" || prefs.mergeScope === "part") $("ds-merge-scope").value = prefs.mergeScope;
           if (typeof prefs.episodeTabs === "boolean") $("ds-episodes").checked = prefs.episodeTabs;
           if (typeof prefs.cleanWorking === "boolean") $("ds-clean").checked = prefs.cleanWorking;
+          if (typeof prefs.keepFullOnly === "boolean" && $("ds-keep-full")) $("ds-keep-full").checked = prefs.keepFullOnly;
+          if (typeof prefs.logoCopy === "boolean" && $("ds-logo-copy")) $("ds-logo-copy").checked = prefs.logoCopy;
+          if (typeof prefs.brandPreset === "string") wantedBrandPreset = prefs.brandPreset;
         }
         // "Each episode its own tab" is new: the first time, every episode's own video plus the
         // whole series joined once at the end (with Hands-free).
@@ -16982,6 +17378,306 @@
         }
         sel.addEventListener("change", () => { try { localStorage.setItem(key, sel.value); } catch (e) { } });
       });
+      // Intro & Outro preset for this series' exports: "" the one Export Settings uses, "none"
+      // no clips, else a preset id (js/intro-outro.js keeps them).
+      const brandPreset = () => ($("ds-branding-preset")?.options.length ? $("ds-branding-preset").value : wantedBrandPreset);
+      function fillBrandingPresets(d) {
+        const sel = $("ds-branding-preset");
+        if (!sel || !d) return;
+        const keep = sel.options.length ? sel.value : wantedBrandPreset;
+        const opts = [["", "Same as Export Settings"], ...d.presets.map((p) => [p.id, p.name]), ["none", "No intro & outro"]];
+        sel.innerHTML = opts.map(([v, t]) => `<option value="${v.replace(/"/g, "&quot;")}">${t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]))}</option>`).join("");
+        sel.value = opts.some(([v]) => v === keep) ? keep : ""; // a deleted preset: Export Settings' one
+        showBrandingSummary();
+      }
+      function showBrandingSummary() {
+        const el = $("ds-branding-summary");
+        const io = window.introOutro;
+        if (!el || !io) return;
+        const d = io.data();
+        const v = brandPreset();
+        const p = v === "none" ? null : d.presets.find((x) => x.id === (v || d.active));
+        const ins = p ? p.items.filter((it) => it.place === "at").length : 0;
+        el.textContent = !p ? "No clips or logo are added." : `${p.name}: ${io.summary(p)}${ins && mergeWanted() ? " · inside clips at their time of the joined video" : ""}`;
+      }
+      window.addEventListener("load", () => window.introOutro?.onChange(fillBrandingPresets));
+      $("ds-branding-preset")?.addEventListener("change", () => { savePrefs(); render(); });
+      $("ds-branding-edit")?.addEventListener("click", () => {
+        const v = brandPreset();
+        window.introOutro?.open(v && v !== "none" ? v : undefined);
+      });
+
+      // Cover (js/series-cover.js): the series' poster with a Khmer title, one per episodes folder.
+      // Saved beside the full video once it is joined; a series not joined into one video gets it
+      // in its export folder, named after the series.
+      const seriesCoverFolder = () => plan?.folder || scan?.folder || "";
+      const seriesCoverWhere = () => (mergeWanted() && mergeScope() === "series" ? "on the full video" : "in the export folder");
+      function showSeriesCover() {
+        const row = $("ds-cover-row");
+        if (!row || !window.seriesCover) return;
+        row.classList.toggle("hidden", !handsFree());
+        $("ds-cover-where").textContent = seriesCoverWhere();
+        const folder = seriesCoverFolder();
+        const st = window.seriesCover.state(folder);
+        const thumb = $("ds-cover-thumb");
+        const hasCover = !!st?.stashPath;
+        thumb.classList.toggle("hidden", !hasCover);
+        if (hasCover) thumb.src = window.seriesCover.media(st.stashPath, st.stashedAt || 1);
+        const title = (st?.title || "").replace(/\s+/g, " ").trim();
+        $("ds-cover-summary").textContent = !folder ? "Choose the episodes folder first."
+          : !hasCover ? (title ? `${title} · no picture yet` : "No cover yet: Edit to get a title and import the cover.")
+          : !st.enabled ? "Ready, but turned off."
+          : title || "Cover ready.";
+      }
+      window.addEventListener("load", () => window.seriesCover?.onChange(showSeriesCover));
+      $("ds-cover-edit")?.addEventListener("click", () => {
+        const folder = seriesCoverFolder();
+        if (!folder) return showToast("Choose the episodes folder first.", "warning");
+        window.seriesCover?.open({
+          folder,
+          seriesName: $("ds-name").value.trim() || plan?.seriesName || scan?.seriesName || "",
+          story: projects.map((p) => p.titleIdeas && p.titleIdeas.synopsis).find(Boolean) || "",
+          where: seriesCoverWhere(),
+        });
+      });
+      // Once the series is exported: its cover beside the full video, or in its export folder when
+      // it is not joined into one. A failure only warns.
+      async function saveSeriesCover() {
+        if (!plan || !window.seriesCover || !handsFree()) return;
+        if (!plan.parts.every((p) => p.exported)) return;
+        const wantsFull = mergeWanted() && mergeScope() === "series";
+        if (wantsFull && !plan.fullMerged) return; // the full video isn't made yet: saved after it is
+        if (plan.coverSaved) return embedLogoCover();
+        const first = plan.parts.flatMap((p) => p.outputs || []).find(Boolean);
+        const target = plan.fullMerged ? { outputPath: plan.fullMerged }
+          : first ? { folder: dirOf(first), name: `${plan.seriesName}_Dubbed_cover.jpg` } : null;
+        if (!target) return;
+        try {
+          const where = await window.seriesCover.saveFor(plan.folder, target);
+          if (!where) return;
+          plan.coverSaved = where;
+          savePlan();
+          showToast(`Cover saved: ${where.split(/[\\/]/).pop()}`, "success");
+        } catch (e) {
+          showToast(`The series cover was not saved - ${e.message}`, "warning");
+          return;
+        }
+        // And inside the full video as its thumbnail (no re-encoding: seconds, the disk's speed).
+        if (!plan.fullMerged || plan.coverEmbedded) return;
+        const video = plan.fullMerged.split(/[\\/]/).pop();
+        try {
+          setLabel("Putting the cover inside the full video…");
+          const ms = await window.seriesCover.embedFor(plan.folder, plan.fullMerged);
+          if (ms == null) return;
+          plan.coverEmbedded = true;
+          savePlan();
+          showToast(`The cover is inside ${video} as its thumbnail (${Math.max(1, Math.round(ms / 1000))} s)`, "success");
+        } catch (e) {
+          showToast(`The cover was not put inside ${video} - ${e.message}. The video and its _cover.jpg are fine.`, "warning");
+        }
+        await embedLogoCover();
+      }
+      // The same cover inside the logo-only full video (one _cover.jpg serves both).
+      async function embedLogoCover() {
+        if (!plan?.fullMergedLogo || plan.coverEmbeddedLogo || !plan.coverSaved || !window.seriesCover) return;
+        const video = plan.fullMergedLogo.split(/[\\/]/).pop();
+        try {
+          setLabel("Putting the cover inside the logo-only full video…");
+          const ms = await window.seriesCover.embedFor(plan.folder, plan.fullMergedLogo);
+          if (ms == null) return;
+          plan.coverEmbeddedLogo = true;
+          savePlan();
+        } catch (e) {
+          showToast(`The cover was not put inside ${video} - ${e.message}. The video is fine.`, "warning");
+        }
+      }
+
+      // The logo-only full video over 4 GB: split into pieces under 4 GB, cut where an episode
+      // starts (no re-encoding), Title_logo_part01.mp4, Title_logo_part02.mp4... and the big file
+      // deleted once they are checked. Last, after the title naming, so the pieces have their
+      // final names. plan.logoSplit: { pieces } (none when it was under 4 GB). A failure only
+      // warns - the video stays one file.
+      async function splitLogoCopy() {
+        if (!plan?.fullMergedLogo || plan.logoSplit || !handsFree()) return;
+        if (titleRenaming) await titleRenaming;
+        if (plan.fullMergedLogo === plan.fullMerged) return; // never the main full video (banner + sponsors)
+        const ofPlan = plan, file = plan.fullMergedLogo, name = (p) => p.split(/[\\/]/).pop();
+        let st;
+        try {
+          const r = await postJson(`${API}/split/under-size`, { file, deleteOriginal: true });
+          if (!r?.success) throw new Error(r?.error || "no answer");
+          splitLogoCopy.running = { jobId: r.jobId, percent: 0 };
+          for (;;) {
+            await sleep(1000);
+            st = await getJson(`${API}/split/status?jobId=${encodeURIComponent(r.jobId)}`).catch(() => null);
+            if (!st?.success) throw new Error("lost track of the split");
+            if (st.status !== "running") break;
+            if (st.percent !== splitLogoCopy.running.percent) {
+              splitLogoCopy.running.percent = st.percent;
+              setLabel(`Splitting the logo-only full video under 4 GB ${st.percent}%`);
+              render();
+            }
+          }
+          if (st.status === "cancelled") return;
+          if (st.status !== "done") throw new Error(st.error || "it failed");
+        } catch (e) {
+          if (plan !== ofPlan) return;
+          plan.logoSplitError = e.message;
+          savePlan();
+          showToast(`The logo-only full video was not split under 4 GB (${e.message}). It is kept as one file: ${name(file)}.`, "warning");
+          return;
+        } finally {
+          splitLogoCopy.running = null;
+          render();
+        }
+        if (plan !== ofPlan) return;
+        delete plan.logoSplitError;
+        plan.logoSplit = { pieces: st.unsplit ? [] : st.parts.map((p) => p.outPath) };
+        savePlan();
+        render();
+        if (st.unsplit) return;
+        const gb = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
+        showToast(`${name(file)} was ${gb(st.size)}: split into ${st.parts.length} pieces under 4 GB at episode starts - ${st.parts.map((p) => `${name(p.outPath)} (${gb(p.size)})`).join(", ")}.`, "success");
+        // Each piece opens on the cover, as the big file did ("Also as the video's first frame":
+        // pieces after the first start at an episode, so their start is encoded again, a few
+        // seconds each), and has it inside as its thumbnail - both in one copy of the piece.
+        // A piece whose first frame cannot be changed still gets the cover inside.
+        if (!plan.coverSaved || !window.seriesCover) return;
+        const firstFrame = localStorage.getItem("aiDubberCoverFirstFrame") !== "0";
+        for (const piece of plan.logoSplit.pieces) {
+          if (firstFrame) {
+            try {
+              setLabel(`Putting the cover on the first frame of ${name(piece)}…`);
+              const r = await window.seriesCover.firstFrameFor(plan.folder, piece);
+              if (!r || r.attached) continue;
+            } catch (e) {
+              showToast(`${name(piece)} does not open on the cover - ${e.message}. The video is fine.`, "warning");
+            }
+          }
+          try {
+            setLabel(`Putting the cover inside ${name(piece)}…`);
+            await window.seriesCover.embedFor(plan.folder, piece);
+          } catch (e) {
+            showToast(`The cover was not put inside ${name(piece)} - ${e.message}. The video is fine.`, "warning");
+          }
+        }
+      }
+      function stopLogoSplit() {
+        if (splitLogoCopy.running?.jobId) postJson(`${API}/split/cancel`, { jobId: splitLogoCopy.running.jobId }).catch(() => { });
+      }
+      // The logo-only full video as the window and the last toast name it: its pieces once split.
+      function logoFullName() {
+        const name = (p) => p.split(/[\\/]/).pop();
+        const pieces = plan?.logoSplit?.pieces || [];
+        if (pieces.length) return `${pieces.map(name).join(" + ")}`;
+        return plan?.fullMergedLogo ? name(plan.fullMergedLogo) : "";
+      }
+
+      // "Name the folder and videos after the title": once the series is exported - and joined,
+      // when that was asked for - its export folder and videos take the cover's Khmer title:
+      // <Title>\<Title>.mp4 (the full video), <Title>_cover.jpg, <Title>_part01.mp4 (each joined
+      // part), <Title>_01.mp4... (each tab, in order). Not before: the folder is still written to,
+      // and a folder in use can't be renamed. Done again when the title changes later (plan.namedAs:
+      // the title the files have). A failure only warns - the videos are fine as they are.
+      const titleNameWanted = () => !!$("ds-title-name")?.checked;
+      const fileSafeName = (s) => Array.from(String(s || "").replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "")).slice(0, 100).join("").trim();
+      const seriesTitleName = () => (plan ? fileSafeName(window.seriesCover?.state(plan.folder)?.title) : "");
+      // Every part exported and joined as asked, nothing left writing into the folder.
+      const seriesExportFinished = () => !!(plan && handsFree() && plan.parts.length && plan.parts.every((p) => p.exported) && !wholeJoin &&
+        ![...seriesExports.values()].some((j) => j.rendering || j.merging) &&
+        (!mergeWanted() || (mergeScope() === "series" ? !!plan.fullMerged && !logoJoinWanted() : plan.parts.every((p) => p.merged))));
+      // One folder however it is written: \ or /, a trailing one, the drive letter's case.
+      const samePath = (a, b) => String(a || "").replace(/[\\/]+/g, "/").replace(/\/+$/, "").toLowerCase() === String(b || "").replace(/[\\/]+/g, "/").replace(/\/+$/, "").toLowerCase();
+      // The renames for a title: [{ from, to }] (to without extension) for the files in `dir`.
+      function titleRenames(title, dir) {
+        const pad = (n, w = 2) => String(n).padStart(w, "0");
+        const inDir = (p) => !!p && samePath(dirOf(p), dir);
+        const list = [];
+        const add = (from, to) => { if (inDir(from) && !list.some((r) => r.from === from)) list.push({ from, to }); };
+        const episodesList = (video) => video.replace(/\.(?:mp4|m4a)$/i, "_episodes.txt"); // the joiner's list beside it
+        if (!plan.partsCleaned) {
+          const tabs = [...new Set(plan.parts.flatMap((p) => p.outputs || []).filter(Boolean))];
+          const w = Math.max(2, String(tabs.length).length);
+          tabs.forEach((p, k) => add(p, `${title}_${pad(k + 1, w)}`));
+        }
+        if (!plan.logoPartsCleaned) {
+          const copies = [...new Set(plan.parts.flatMap((p) => p.logoOutputs || []).filter(Boolean))];
+          const w = Math.max(2, String(copies.length).length);
+          copies.forEach((p, k) => add(p, `${title}_${pad(k + 1, w)}_logo`));
+        }
+        plan.parts.forEach((p, k) => {
+          if (!p.merged) return;
+          add(p.merged, `${title}_part${pad(k + 1)}`);
+          add(episodesList(p.merged), `${title}_part${pad(k + 1)}_episodes`);
+        });
+        if (plan.fullMerged) {
+          add(plan.fullMerged, title);
+          add(episodesList(plan.fullMerged), `${title}_episodes`);
+        }
+        if (plan.fullMergedLogo) {
+          add(plan.fullMergedLogo, `${title}_logo`);
+          add(episodesList(plan.fullMergedLogo), `${title}_logo_episodes`);
+        }
+        (plan.logoSplit?.pieces || []).forEach((p, k) => add(p, `${title}_logo_part${pad(k + 1)}`)); // split under 4 GB
+        if (typeof plan.coverSaved === "string") add(plan.coverSaved, `${title}_cover`);
+        return list;
+      }
+      let titleRenaming = null;
+      function renameToTitle() {
+        if (titleRenaming) return titleRenaming.then(() => renameToTitle()); // the title changed meanwhile
+        titleRenaming = (async () => {
+          const title = seriesTitleName();
+          if (!title || !titleNameWanted() || plan.namedAs === title || !seriesExportFinished()) return;
+          const ofPlan = plan;
+          // The folder the videos are in, as the disk spells it (the Save Path may be typed otherwise).
+          const written = plan.fullMerged || plan.parts.map((p) => p.merged).find(Boolean) || plan.parts.flatMap((p) => p.outputs || []).find(Boolean);
+          const dir = written ? dirOf(written) : seriesExportDir();
+          if (!dir) return;
+          const files = titleRenames(title, dir);
+          let r;
+          try {
+            r = await postJson(`${API}/episodes/rename-exports`, { dir, files, folderName: title });
+            if (!r?.success) throw new Error(r?.error || "no answer");
+          } catch (e) {
+            showToast(`The series was not named after its title - ${e.message}. The videos are fine as they are.`, "warning");
+            return;
+          }
+          if (plan !== ofPlan) return; // Start over meanwhile
+          // The plan follows the files (Continue, Open Folder, and a later title change use it).
+          const moved = new Map();
+          files.forEach((f, k) => { if (r.files[k]?.path) moved.set(f.from, r.files[k].path); }); // answered in the order sent
+          const at = (p) => (!p ? p : moved.get(p) || (!samePath(r.dir, dir) && samePath(dirOf(p), dir) ? pathJoin(r.dir, p.split(/[\\/]/).pop()) : p));
+          plan.parts.forEach((p) => {
+            if (p.outputs) p.outputs = p.outputs.map(at);
+            if (p.logoOutputs) p.logoOutputs = p.logoOutputs.map(at);
+            if (p.merged) p.merged = at(p.merged);
+          });
+          if (plan.fullMerged) plan.fullMerged = at(plan.fullMerged);
+          if (plan.fullMergedLogo) plan.fullMergedLogo = at(plan.fullMergedLogo);
+          if (plan.logoSplit?.pieces) plan.logoSplit.pieces = plan.logoSplit.pieces.map(at);
+          if (typeof plan.coverSaved === "string") plan.coverSaved = at(plan.coverSaved);
+          plan.exportDir = r.dir;
+          // A file that is gone (e.g. the part videos "Keep only the joined full video" removed) is no failure.
+          const failed = r.files.filter((f) => f.error && f.error !== "gone");
+          if (!failed.length && !r.folderError) plan.namedAs = title;
+          savePlan();
+          render();
+          if (failed.length || r.folderError) {
+            const why = r.folderError ? `the folder: ${r.folderError}` : `${failed.length} file(s): ${failed[0].error}`;
+            showToast(`Named after "${title}", except ${why}.`, "warning");
+          } else {
+            showToast(`The series is named after its title: ${r.dir.split(/[\\/]/).pop()}${plan.fullMerged ? ` \\ ${plan.fullMerged.split(/[\\/]/).pop()}` : ""}`, "success");
+          }
+        })().finally(() => { titleRenaming = null; });
+        return titleRenaming;
+      }
+      // The title picked or changed after the series was exported: named again once the cover
+      // window is closed (not while the title is being typed).
+      window.addEventListener("load", () => window.seriesCover?.onChange((folder) => {
+        if (plan && folder === plan.folder && !window.seriesCover.isOpen?.()) renameToTitle();
+      }));
+      $("ds-title-name")?.addEventListener("change", () => { savePrefs(); renameToTitle(); });
+
       const savePrefs = () => {
         const prefs = { joinMinutes: joinMinutes(), splitMinutes: splitMinutes(), episodeTabs: $("ds-episodes").checked };
         OPTIONAL_STEPS.forEach((k) => { prefs[k] = $(`ds-step-${k}`).checked; });
@@ -16989,13 +17685,27 @@
         prefs.merge = $("ds-merge").checked;
         prefs.mergeScope = mergeScope();
         prefs.cleanWorking = $("ds-clean").checked;
+        if ($("ds-keep-full")) prefs.keepFullOnly = $("ds-keep-full").checked;
+        if ($("ds-logo-copy")) prefs.logoCopy = $("ds-logo-copy").checked;
         prefs.colorFilter = colorSel.value;
+        if (zoomSel) prefs.zoom = zoomSel.value;
+        if (mirrorSel) prefs.mirror = mirrorSel.value;
+        if ($("ds-title-name")) prefs.titleName = $("ds-title-name").checked;
+        prefs.brandPreset = brandPreset();
         try { localStorage.setItem("aiDubberSeriesPrefs", JSON.stringify(prefs)); } catch (e) { }
       };
       // Hands-free: each finished part is exported and the next part starts by itself.
       const handsFree = () => !!$("ds-handsfree")?.checked;
       // "Delete the joined and split working files when the series is exported".
       const cleanWorkingWanted = () => !!$("ds-clean")?.checked;
+      // "Keep only the joined full video": delete individual exported part files once Name_Dubbed_full.mp4 exists.
+      const keepFullOnlyWanted = () => !!$("ds-keep-full")?.checked;
+      // "Also make a logo-only full video": with the whole series joined into one video, each tab
+      // is exported twice - as the preset says, and with only its logo (no banner, no clips) - and
+      // the copies are joined into Name_Dubbed_full_logo.mp4 (Title_logo.mp4 once named).
+      function logoCopyWanted() { return mergeWanted() && mergeScope() === "series" && !!$("ds-logo-copy")?.checked; }
+      // A queue item that is a tab's logo-only copy (its lineup says so; kept by the checkpoint).
+      function isLogoCopy(it) { return !!it?.config?.lineup?.logoOnly; }
       // Hands-free: each exported part's tab videos are joined into one video.
       const mergeWanted = () => handsFree() && $("ds-merge").checked;
       // "part": one video per part, joined as each part is exported. "series": the whole series in
@@ -17003,6 +17713,8 @@
       const mergeScope = () => ($("ds-merge-scope")?.value === "series" ? "series" : "part");
       $("ds-merge").addEventListener("change", () => { savePrefs(); render(); });
       $("ds-clean").addEventListener("change", savePrefs);
+      $("ds-keep-full")?.addEventListener("change", savePrefs);
+      $("ds-logo-copy")?.addEventListener("change", () => { savePrefs(); render(); });
       $("ds-merge-scope")?.addEventListener("change", () => { savePrefs(); render(); });
       // A finished part whose hands-free export didn't complete, with its tabs still open (tabs
       // open after its own were closed belong to something else).
@@ -17051,6 +17763,24 @@
         caUpdateActiveCards();
         showToast(`Color filter "${preset.name}" applied to the ${projects.length} tab${projects.length !== 1 ? "s" : ""} of this part.`, "success");
       });
+      // Zoom or Mirror changed while a part is open: its tabs change too, and matched subtitles
+      // move with the row of the video's own subtitles (tabs already exported keep theirs).
+      const onFramingChange = () => {
+        savePrefs();
+        const framing = seriesFraming();
+        if ((framing.mirror === null && !framing.zoom) || !piecesOpen()) return;
+        saveCurrentProjectState();
+        projects.forEach((p) => {
+          setTabFraming(p, framing);
+          if (p.screenSync) placeOnScreenRow(p);
+        });
+        showActiveTabFraming();
+        updateSubtitleDisplay();
+        saveTabsCheckpoint();
+        showToast(`Zoom and mirror applied to the ${projects.length} tab${projects.length !== 1 ? "s" : ""} of this part.`, "success");
+      };
+      zoomSel?.addEventListener("change", onFramingChange);
+      mirrorSel?.addEventListener("change", onFramingChange);
       // Read when each step starts, so a step can be switched off while the series runs.
       const wanted = (step) => !OPTIONAL_STEPS.includes(step) || $(`ds-step-${step}`).checked;
 
@@ -17099,6 +17829,18 @@
         }
       };
       // A status pill: tone run / info / ok / warn / bad / wait / idle.
+      // The note beside the footer buttons: a bold head and the rest. Redrawn only when it
+      // changes (render runs every second while a part is dubbed).
+      let footNoteShown = "";
+      const setFootNote = (head, rest) => {
+        const sig = `${head}\n${rest}`;
+        if (sig === footNoteShown) return;
+        footNoteShown = sig;
+        const el = $("ds-foot-note");
+        el.replaceChildren();
+        if (head) el.appendChild(Object.assign(document.createElement("b"), { textContent: head }));
+        if (rest) el.appendChild(Object.assign(document.createElement("span"), { textContent: rest }));
+      };
       const pill = (tone, text, tip = "") => `<span class="ds-pill ds-pill--${tone}"${tip ? ` title="${esc(tip)}"` : ""}>${esc(text)}</span>`;
 
       // The finished part's export, under its steps (hands-free only: otherwise the user exports).
@@ -17113,8 +17855,10 @@
             : r && !exportComplete(r) ? ["failed", `${r.done} of ${r.total} tab(s) exported${r.failed ? ` (${r.failed} failed)` : ""}`]
               : ["pending", `${ex.total} tab(s) waiting in the render queue`];
         if (mergeScope() === "series") {
-          const whole = wholeJoin ? ["running", `${wholeJoin.percent || 0}%`]
-            : plan.fullMerged ? ["done", plan.fullMerged.split(/[\\/]/).pop()]
+          const name = (p) => p.split(/[\\/]/).pop();
+          const whole = wholeJoin ? ["running", `${wholeJoin.logo ? "logo-only copy · " : ""}${wholeJoin.percent || 0}%`]
+            : splitLogoCopy.running ? ["running", `splitting the logo-only video under 4 GB · ${splitLogoCopy.running.percent || 0}%`]
+            : plan.fullMerged ? ["done", `${name(plan.fullMerged)}${plan.fullMergedLogo ? ` + ${logoFullName()}` : plan.fullMergeLogoError && logoCopyWanted() ? ` · logo-only: ${plan.fullMergeLogoError}` : ""}`]
               : plan.fullMergeError ? ["failed", plan.fullMergeError]
                 : mergeWanted() ? ["pending", "after the last part"] : null;
           return stepRow(state, "Export", note) + (whole ? stepRow(whole[0], "Join the whole series", whole[1]) : "");
@@ -17214,12 +17958,21 @@
         $("ds-merge").disabled = !handsFree();
         $("ds-merge-scope").disabled = !mergeWanted();
         $("ds-merge-row").classList.toggle("hidden", !handsFree()); // joining needs hands-free
+        if ($("ds-keep-full")) $("ds-keep-full").disabled = !handsFree() || !mergeWanted() || mergeScope() !== "series";
+        $("ds-keep-full-row")?.classList.toggle("hidden", !handsFree() || !mergeWanted() || mergeScope() !== "series");
+        if ($("ds-logo-copy")) $("ds-logo-copy").disabled = !handsFree() || !mergeWanted() || mergeScope() !== "series";
+        $("ds-logo-copy-row")?.classList.toggle("hidden", !handsFree() || !mergeWanted() || mergeScope() !== "series");
         // Episodes as tabs make no working files; the rest have joined parts and split tabs.
         $("ds-clean-row").classList.toggle("hidden", !handsFree() || episodeTabsShown());
-        const folder = plan?.folder || scan?.folder || "";
-        $("ds-folder").textContent = folder || "No folder selected";
-        $("ds-folder").title = folder;
-        $("ds-drop").classList.toggle("has-folder", !!folder);
+        // Intro & Outro: the preset hands-free exports get (by hand, Export Settings has it).
+        $("ds-branding-row")?.classList.toggle("hidden", !handsFree());
+        if ($("ds-branding-where")) {
+          $("ds-branding-where").textContent = !mergeWanted() ? "on every tab"
+            : mergeScope() === "series" ? "on the full video" : "on each part video";
+        }
+        showBrandingSummary();
+        showSeriesCover();
+        showFolder(plan?.folder || scan?.folder || "");
         const show = !!(plan || scan);
         $("ds-intro").classList.toggle("is-hidden", show);
         $("ds-summary").classList.toggle("hidden", !show);
@@ -17370,12 +18123,16 @@
           btnStart.disabled = false;
           btnStart.textContent = "Stop";
           btnNext.classList.add("hidden");
+          setFootNote(u >= 0 ? `Dubbing part ${u + 1} of ${plan.parts.length}` : "", "You can close this window while it works");
         } else if (!plan) {
           btnStart.classList.remove("hidden");
-          btnStart.textContent = !parts.length ? "Start"
-            : ready ? `Start: dub part 1 of ${parts.length} (already ${scan.joinedParts ? "joined" : "merged"})`
-            : episodeTabsWanted() ? `Start: dub part 1 of ${parts.length} (${parts[0].episodes} episodes, one tab each)`
-            : `Start: join ${parts.length} part${parts.length === 1 ? "" : "s"} and dub part 1`;
+          // A short button; what it will do is in the note beside it.
+          btnStart.textContent = parts.length ? "Start dubbing" : "Start";
+          if (!parts.length) setFootNote("", scan ? "" : "Choose a folder to begin");
+          else setFootNote(`Part 1 of ${parts.length}`,
+            ready ? (scan.joinedParts ? "Parts already joined" : "Videos already merged")
+            : episodeTabsWanted() ? `${parts[0].episodes} episodes, one tab each`
+            : `Joins ${parts.length} part${parts.length === 1 ? "" : "s"} first`);
           btnStart.disabled = !parts.length;
           btnNext.classList.add("hidden");
         } else if (joining.length) {
@@ -17383,10 +18140,12 @@
           btnStart.classList.remove("hidden");
           btnStart.disabled = false;
           btnStart.textContent = "Stop joining";
+          setFootNote("", "");
           btnNext.classList.remove("hidden");
           btnNext.textContent = exportPending() ? `Export part ${exportPendingPart()} again` : u >= 0 ? `Continue part ${u + 1}` : `Next part: ${(nextIdx >= 0 ? nextIdx : joining[0]) + 1} of ${plan.parts.length}`;
         } else {
           btnStart.classList.add("hidden");
+          setFootNote("", "");
           const label = exportPending() ? `Export part ${exportPendingPart()} again` : u >= 0 ? `Continue part ${u + 1}` : nextIdx >= 0 ? `Next part: ${nextIdx + 1} of ${plan.parts.length}` : joining.length ? `Next part: ${joining[0] + 1} of ${plan.parts.length}` : toJoin.length ? "Continue joining"
             : mergesToRetry().length || wholeToRetry() ? "Join into one video again" : "";
           btnNext.textContent = label;
@@ -17398,6 +18157,7 @@
         btnNext.classList.toggle("ds-btn--primary", nextIsMain);
         btnNext.classList.toggle("ds-btn--soft", !nextIsMain);
         $("ds-reset").classList.toggle("hidden", !plan || running);
+        $("ds-clear-all").classList.toggle("hidden", running);
         $("ds-open").classList.toggle("hidden", !plan?.outDir);
         if (window.lucide) _lucideCreateIcons({ root: modal });
       }
@@ -17418,12 +18178,12 @@
           }
         }
         if (handsFree() && (!exportPath || !exportPath.trim())) {
-          showToast("Hands-free exports each part: set the 'Save Path' in Settings first.", "error");
+          showToast("Hands-free exports each part: choose a 'Video save folder' in Settings ➔ Export first.", "error");
           document.getElementById("btn-open-settings")?.click();
           return false;
         }
         if (wanted("generate") && (!tempAudioPath || !tempAudioPath.trim())) {
-          showToast("Please set the 'Generated Audio Temp Path' in Settings first.", "error");
+          showToast("Please choose a 'Temporary voice folder' in Settings ➔ Voice first.", "error");
           document.getElementById("btn-open-settings")?.click();
           return false;
         }
@@ -17824,7 +18584,7 @@
         }
         const preset = colorPreset();
         await loadVideoFiles(plan.pieces.map((p) => ({ name: p.split(/[\\/]/).pop(), path: p, url: `${API}/audio?path=${encodeURIComponent(p)}` })),
-          { videoColorAdj: preset?.adj });
+          { videoColorAdj: preset?.adj, framing: seriesFraming() });
         if (preset) {
           window.activeColorPresetName = preset.name;
           caUpdateActiveCards();
@@ -17963,7 +18723,19 @@
 
       async function generateStep() {
         const missingVoice = () => projects.reduce((n, p) => n + liveSubtitlesOf(p).filter((s) => isSpeakableText(s.text) && (s.audioStatus !== "ready" || !s.file)).length, 0);
+        // Where the step's time goes, for its note: voicing (Microsoft / VoxCPM2) or Gemini
+        // (shortening rushed lines, lines for subtitles that had none). 2026-11-27: Generate took
+        // 26-63 min for 700-1700 lines, but voicing alone measured ~3.5 lines a second.
+        const took = { voice: 0, shorten: 0, rescue: 0 };
         const runGenerate = async () => {
+          const t0 = Date.now();
+          try {
+            return await runGenerateOnce();
+          } finally {
+            took.voice += Date.now() - t0;
+          }
+        };
+        async function runGenerateOnce() {
           if (voxCmp2Load().enabled) {
             await voxCmp2EnsureServer({ onStart: () => setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Starting the VoxCPM2 server`) });
             checkStop();
@@ -17972,11 +18744,11 @@
           checkStop();
           if (g && g.ok === false && g.reason === "no-subtitles") return g;
           if (!g || g.ok === false) {
-            throw new Error(g?.reason === "settings" ? "Set the 'Generated Audio Temp Path' in Settings." : g?.reason === "vox-server" ? "Start the VoxCPM2 server first." : "Generate voices did not start.");
+            throw new Error(g?.reason === "settings" ? "Choose a 'Temporary voice folder' in Settings ➔ Voice." : g?.reason === "vox-server" ? "Start the VoxCPM2 server first." : "Generate voices did not start.");
           }
           if (g.stopped) throw stoppedError();
           return g;
-        };
+        }
 
         // On Continue with every line already voiced, Generate All would redo every line.
         const alreadyVoiced = !missingVoice() && projects.some((p) => liveSubtitlesOf(p).some((s) => s.audioStatus === "ready"));
@@ -17986,7 +18758,9 @@
           for (let pass = 1; pass <= seriesRetryPasses() && missingVoice(); pass++) {
             const count = missingVoice();
             setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Generate again: ${count} line(s) (${pass}/${seriesRetryPasses()})`);
+            const w0 = Date.now();
             await sleep(count <= 2 ? 1500 : 3500);
+            took.voice += Date.now() - w0;
             checkStop();
             g = await runGenerate();
           }
@@ -18003,31 +18777,81 @@
         // get the free time after them, or Gemini shortens them and they are voiced again.
         // Not repeated until none are left: taking the worst rushing out is enough, and a
         // line that is only a little fast keeps its full translation.
-        setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Checking rushed lines`);
-        const fit = await fitFastLinesAllTabs({
-          checkStop,
-          onProgress: (done, total) => setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Shortening rushed lines ${done}/${total}`),
+        // Edge says the lines that still need a stretch again at their own pace (natural, not
+        // stretched); what is left is a small stretch. VoxCPM2 takes its pace from the actor.
+        // Those lines are voiced again WHILE Gemini shortens the rushed ones: the two sets don't
+        // overlap (a line sent to Gemini waits, and gets its own pace once its new text is voiced).
+        // One after the other, Microsoft sat idle for the whole Gemini wait and Gemini for the
+        // whole re-voicing (2026-12-03: 778 of 1666 lines re-paced in one part).
+        const edge = !voxCmp2Load().enabled; // the engine Generate All uses (g.vox is unset on a Continue with every line voiced)
+        const partLabel = `Part ${plan.current + 1}/${plan.parts.length}`;
+        setLabel(`${partLabel} · Checking rushed lines`);
+        const fitPlan = planFastLinesAllTabs();
+        const waiting = new Map([...fitPlan.toShorten].map(([proj, list]) => [proj, new Set(list.map((s) => String(s.id)))]));
+        const isWaiting = (proj, sub) => !!waiting.get(proj)?.has(String(sub.id));
+        let slowed = 0, pacedEarly = 0, pacedLate = 0;
+        if (edge) {
+          slowed = fillShortVoicesAllTabs(); // a voice to be slowed is said slower instead
+          pacedEarly = nativePaceAllTabs({ skip: isWaiting });
+        }
+        let voicingLabel = pacedEarly ? `Voicing ${pacedEarly} line(s) at their own pace` : "";
+        let shortenLabel = fitPlan.total ? `Shortening ${fitPlan.total} rushed line(s)` : "";
+        const showBoth = () => setLabel([partLabel, voicingLabel, shortenLabel].filter(Boolean).join(" · "));
+        showBoth();
+        let voiceFailed = null; // no new Gemini request after the voicing beside it failed
+        const s0 = Date.now();
+        const shortening = shortenFastLines(fitPlan.toShorten, {
+          checkStop: () => {
+            checkStop();
+            if (voiceFailed) throw voiceFailed;
+          },
+          onProgress: (done, total) => {
+            shortenLabel = `Shortening rushed lines ${done}/${total}`;
+            showBoth();
+          },
+        }).finally(() => {
+          took.shorten += Date.now() - s0;
+          shortenLabel = "";
+          showBoth();
         });
-        if (fit.shortened) {
-          setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Voicing ${fit.shortened} shortened line(s)`);
+        const voicing = !pacedEarly ? Promise.resolve() : (async () => {
+          g = await runGenerate();
+          await voiceMissingLines();
+        })().catch((e) => {
+          voiceFailed = e;
+          throw e;
+        }).finally(() => {
+          voicingLabel = "";
+          showBoth();
+        });
+        const [sh, vo] = await Promise.allSettled([shortening, voicing]);
+        if (sh.status === "rejected") throw sh.reason;
+        if (vo.status === "fulfilled" && pacedEarly) refitPacedLinesAllTabs();
+        // Answers that came in are put in even when the step stops here (as Fix Rushed Lines does):
+        // Continue voices them instead of asking Gemini again.
+        const shortened = sh.value.apply();
+        if (vo.status === "rejected") throw vo.reason;
+        if (sh.value.stopError) throw sh.value.stopError;
+        const fit = { extended: fitPlan.extended, shortened };
+        if (shortened) {
+          setLabel(`${partLabel} · Voicing ${shortened} shortened line(s)`);
           g = await runGenerate();
           await voiceMissingLines();
           refitShortenedLinesAllTabs();
         }
-        let slowed = fillShortVoicesAllTabs();
-        // Edge says the lines that still need a stretch again at their own pace (natural, not
-        // stretched); what is left is a small stretch. VoxCPM2 takes its pace from the actor.
-        let paced = 0;
-        if (!voxCmp2Load().enabled) { // the engine Generate All uses (g.vox is unset on a Continue with every line voiced)
-          paced = nativePaceAllTabs();
-          if (paced) {
-            setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Voicing ${paced} line(s) at their own pace`);
+        slowed = fillShortVoicesAllTabs();
+        if (edge) {
+          // The lines that waited for Gemini: shortened and voiced, or left as they were.
+          pacedLate = nativePaceAllTabs({ skip: (proj, sub) => !isWaiting(proj, sub) });
+          if (pacedLate) {
+            setLabel(`${partLabel} · Voicing ${pacedLate} line(s) at their own pace`);
             g = await runGenerate();
             await voiceMissingLines();
             refitPacedLinesAllTabs();
             slowed = fillShortVoicesAllTabs();
           }
         }
+        const paced = pacedEarly + pacedLate;
         // Last check: no subtitle on screen goes out silent. Match's "Subtitles with no line" asked
         // Gemini once; if it did not answer (2026-11-09: Gmails signed out, "Gmails only" on), the
         // export went out with the actor's lines silent - 6 subtitles in a row at a piece's end.
@@ -18039,7 +18863,9 @@
           checkStop();
           const n = silentNow().length;
           setLabel(`Part ${plan.current + 1}/${plan.parts.length} · ${n} subtitle(s) with no voice: asking again (${pass}/2)`);
+          const r0 = Date.now();
           const fill = await fillMissingScreenLinesAllTabs({ checkStop, lastResort: true });
+          took.rescue += Date.now() - r0;
           if (fill.added) {
             rescued += fill.added;
             setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Voicing ${fill.added} line(s) for subtitles that had none`);
@@ -18048,6 +18874,7 @@
             fillShortVoicesAllTabs();
           } else if (silentNow().length) {
             await sleep(15000); // nobody answered: give the Gmails a moment before the last try
+            took.rescue += 15000;
           }
         }
         const silent = silentNow();
@@ -18067,6 +18894,9 @@
         if (paced) note += ` · ${paced} line(s) said at their own pace to fit the actor`;
         if (slowed) note += ` · ${slowed} short voice(s) slowed to last as long as the actor`;
         if (rescued) note += ` · ${rescued} subtitle(s) that had no voice got one`;
+        const times = [["voicing", took.voice], [pacedEarly ? "shortening (Gemini, beside the voicing)" : "shortening (Gemini)", took.shorten], ["missing lines (Gemini)", took.rescue]]
+          .filter(([, ms]) => ms >= 1000).map(([what, ms]) => `${what} ${fmtDur(ms / 1000)}`);
+        if (times.length) note += ` · time: ${times.join(", ")}`;
         return note;
       }
 
@@ -18143,7 +18973,7 @@
               byReason.set(r, [...(byReason.get(r) || []), p]);
             });
           const lines = [...byReason].map(([r, tabs]) => `Tab ${tabNumbers(tabs)}: ${r}.`);
-          throw new Error(`${lines.join(" ")} Fix it or switch engine in Settings, then press Continue.`);
+          throw new Error(`${lines.join(" ")} Fix it, or pick another option in Settings ➔ Voice removal, then press Continue.`);
         }
         let note = `${b.total} of ${b.total} tabs`;
         if (retried) note += ` · ${retried} tab(s) needed a second try`;
@@ -18351,10 +19181,14 @@
             }
             await joinWholeSeries();
             checkStop();
+            await deletePartExports();
             await deleteWorkingFiles();
+            await saveSeriesCover();
+            await renameToTitle();
+            await splitLogoCopy();
             const merged = plan.parts.filter((p) => p.merged).length;
             const joined = mergeScope() === "series"
-              ? (plan.fullMerged ? `, joined into one video: ${plan.fullMerged.split(/[\\/]/).pop()}` : "")
+              ? (plan.fullMerged ? `, joined into one video: ${plan.fullMerged.split(/[\\/]/).pop()}${plan.fullMergedLogo ? ` (and ${logoFullName()}, logo only)` : ""}` : "")
               : (merged ? ` (${merged} joined into one video each)` : "");
             const allParts = plan.parts.length === 1 ? "The part is" : `All ${plan.parts.length} parts are`;
             showToast(`${allParts} dubbed and exported${joined} ✓ ${workedText()}`.trim(), "success");
@@ -18403,6 +19237,38 @@
         }
       }
 
+      // "Keep only the joined full video": once every part is exported and Name_Dubbed_full.mp4
+      // exists, delete the individual exported part videos beside it. A failure only warns.
+      // The logo-only copies go the same way once the logo-only full video is made.
+      async function deletePartExports() {
+        const wanted = typeof keepFullOnlyWanted === "function" && keepFullOnlyWanted();
+        if (!plan || !wanted || !handsFree() || !mergeWanted() || mergeScope() !== "series") return;
+        if (!plan.parts.every((p) => p.exported)) return;
+        if (plan.fullMergedLogo && !plan.logoPartsCleaned) {
+          const copies = [...new Set(plan.parts.flatMap((p) => p.logoOutputs || []))].filter((p) => p && p !== plan.fullMergedLogo);
+          try {
+            const r = copies.length ? await postJson(`${API}/episodes/delete-part-exports`, { paths: copies, keepFile: plan.fullMergedLogo }) : { success: true };
+            if (!r?.success) throw new Error(r?.error || "no answer");
+            plan.logoPartsCleaned = true;
+            savePlan();
+          } catch (e) {
+            showToast(`The logo-only part videos could not be deleted (${e.message}). They are next to ${plan.fullMergedLogo.split(/[\\/]/).pop()}.`, "warning");
+          }
+        }
+        if (plan.partsCleaned || !plan.fullMerged) return;
+        const paths = [...new Set(plan.parts.flatMap((p) => p.outputs || []))].filter((p) => p && p !== plan.fullMerged);
+        if (!paths.length) return;
+        try {
+          const r = await postJson(`${API}/episodes/delete-part-exports`, { paths, keepFile: plan.fullMerged });
+          if (!r?.success) throw new Error(r?.error || "no answer");
+          plan.partsCleaned = true;
+          savePlan();
+          if (r.deleted) showToast(`Kept ${plan.fullMerged.split(/[\\/]/).pop()} and removed ${r.deleted} part video(s) - ${(r.freed / 1024 ** 3).toFixed(1)} GB freed.`, "success");
+        } catch (e) {
+          showToast(`The part videos could not be deleted (${e.message}). They are next to ${plan.fullMerged.split(/[\\/]/).pop()}.`, "warning");
+        }
+      }
+
       // "<export folder>\<Name>_Dubbed" for a series name ("" without an export folder set).
       function exportDirFor(seriesName) {
         const base = (exportPath || "").trim().replace(/[\\/]+$/, "");
@@ -18420,6 +19286,63 @@
         return plan.exportDir || "";
       }
 
+      // Intro & Outro (js/intro-outro.js) for a part's exports, in each item's config.lineup (the
+      // server takes the clips from the preset; backend/lib/branding.js forRender):
+      //   not joined - every tab gets the whole lineup, its inside clips at their time of the tab.
+      //   joined     - only the first tab of the joined video gets the before clips and only the
+      //                last the after clips; each inside clip goes to the tab its time falls in:
+      //                `offset` (the earlier parts of a whole-series video) plus the lengths of
+      //                `prev` (this part's earlier tabs) is where the tab starts in the joined video.
+      //   logo-only copies - { preset, logoOnly }: the preset's logo, nothing else.
+      function setIntroOutroPlaces(i, allItems) {
+        const preset = brandPreset() || undefined; // undefined: the one Export Settings uses
+        // The series cover as a joined video's first frames (the export's "Also as the video's
+        // first frame", on unless turned off): only on the tab each joined video opens with, so
+        // no cover flashes between episodes. By its id: a cover imported after this still counts.
+        const sc = window.seriesCover?.state?.(plan.folder);
+        const seriesCoverId = sc && sc.enabled && sc.id && localStorage.getItem("aiDubberCoverFirstFrame") !== "0" ? sc.id : null;
+        // The logo-only full video (whole series only) opens with part 1's first logo-only copy.
+        allItems.filter(isLogoCopy).forEach((it, k) => {
+          it.config.lineup = { preset, logoOnly: true };
+          if (seriesCoverId && i === 0 && k === 0) it.config.coverFrameStash = seriesCoverId;
+          else delete it.config.coverFrameStash;
+        });
+        const items = allItems.filter((it) => !isLogoCopy(it));
+        if (!mergeWanted()) {
+          items.forEach((it) => {
+            if (!it.config) return;
+            delete it.config.introOutro;
+            delete it.config.coverFrameStash; // no joined video to open with the series cover
+            it.config.lineup = { preset };
+          });
+          return;
+        }
+        const wholeSeries = mergeScope() === "series";
+        const firstPart = !wholeSeries || i === 0;
+        const lastPart = !wholeSeries || i === plan.parts.length - 1;
+        const offset = wholeSeries ? plan.parts.slice(0, i).reduce((s, p) => s + (p.duration || 0), 0) : 0;
+        // The preset's sponsors are spread over the whole series' full video only: its length.
+        const total = plan.parts.reduce((s, p) => s + (p.duration || 0), 0);
+        const sponsorTotal = wholeSeries && total > 0 ? Math.round(total * 1000) / 1000 : undefined;
+        const paths = items.map((it) => it.config?.videoFilePath || null);
+        const coverStash = firstPart ? seriesCoverId : null;
+        items.forEach((it, k) => {
+          if (!it.config) return;
+          delete it.config.introOutro;
+          if (coverStash && k === 0) it.config.coverFrameStash = coverStash;
+          else delete it.config.coverFrameStash;
+          it.config.lineup = {
+            preset,
+            joined: true,
+            before: firstPart && k === 0,
+            after: lastPart && k === items.length - 1,
+            offset,
+            prev: paths.slice(0, k).filter(Boolean),
+            ...(sponsorTotal ? { sponsorTotal } : {}),
+          };
+        });
+      }
+
       // Puts the open tabs of finished part i in the render queue (once; nothing renders yet).
       function queuePartExport(i) {
         const part = plan.parts[i];
@@ -18427,8 +19350,9 @@
         // Only the part's own tabs; the tag names this series run (plan.id), so dubbing the same
         // folder again never takes an earlier run's export as this one.
         const pieces = plan.lastDone?.index === i ? plan.lastDone.pieces : null;
-        const items = window.seriesRenderApi.queueAllTabs(`${plan.outDir}|${plan.id || ""}|part${i + 1}`, pieces || null, seriesExportDir() || null);
+        const items = window.seriesRenderApi.queueAllTabs(`${plan.outDir}|${plan.id || ""}|part${i + 1}`, pieces || null, seriesExportDir() || null, logoCopyWanted());
         if (!items.length) throw new Error(`Part ${i + 1}: no tab to export.`);
+        setIntroOutroPlaces(i, items);
         seriesExports.set(part, { items, run: null, rendering: false, result: null, tabsClosed: false });
         part.autoExport = true;
         savePlan();
@@ -18466,9 +19390,13 @@
             if (exportComplete(r)) {
               part.exported = true;
               part.outputs = r.outputs; // kept for the whole-series join (after an app restart too)
+              if (r.logoOutputs?.length) part.logoOutputs = r.logoOutputs; // its tabs' logo-only copies
+              else delete part.logoOutputs;
               ckDelete([ckKey(i, "tabs"), ckKey(i, "export")]);
               if (plan?.parts.includes(part)) {
                 delete plan.fullMerged; // a part exported again: the whole-series video is out of date
+                delete plan.fullMergedLogo;
+                delete plan.coverEmbeddedLogo;
                 savePlan();
               }
               mergePartExport(i, r.outputs);
@@ -18490,7 +19418,8 @@
       // again: false - only report (the render queue was stopped: nothing is rendered again).
       async function finishPartExport(i, { again = true } = {}) {
         const job = seriesExports.get(plan.parts[i]);
-        setLabel(`Part ${i + 1}/${plan.parts.length} · Exporting ${job.items.length} tab(s)`);
+        const copies = job.items.filter(isLogoCopy).length;
+        setLabel(`Part ${i + 1}/${plan.parts.length} · Exporting ${job.items.length - copies} tab(s)${copies ? " + logo-only copies" : ""}`);
         const waited = !!job.run;
         let r = waited ? await job.run : job.result;
         checkStop();
@@ -18572,11 +19501,17 @@
         const merged = indices.filter((k) => plan.parts[k].merged);
         if (merged.length) showToast(`Part ${merged.map((k) => k + 1).join(", ")} joined into one video ✓`, "success");
         if (wholeToRetry()) {
+          const hadFull = !!plan.fullMerged;
           await joinWholeSeries();
           checkStop();
-          if (plan.fullMerged) showToast(`The whole series is joined into one video: ${plan.fullMerged.split(/[\\/]/).pop()} ✓`, "success");
+          if (plan.fullMerged && !hadFull) showToast(`The whole series is joined into one video: ${plan.fullMerged.split(/[\\/]/).pop()} ✓`, "success");
+          if (plan.fullMergedLogo) showToast(`Logo-only full video: ${plan.fullMergedLogo.split(/[\\/]/).pop()} ✓`, "success");
         }
+        await deletePartExports();
         await deleteWorkingFiles();
+        await saveSeriesCover();
+        await renameToTitle();
+        await splitLogoCopy();
       }
 
       // "One video for the whole series": every part's exported tabs in order, joined once after
@@ -18586,52 +19521,109 @@
         if (!plan?.parts.length || !plan.parts.every((p) => p.exported && p.outputs?.length && p.outputs.every(Boolean))) return null;
         return plan.parts.flatMap((p) => p.outputs);
       }
-      // Every part exported, but the whole-series video not made (stopped, failed, or chosen after).
-      // Not for a series exported before each part's videos were kept: nothing to join them from.
+      // The tabs' logo-only copies in the same order, when every part has them (null otherwise:
+      // a part exported before "Also make a logo-only full video" was ticked).
+      function wholeSeriesLogoFiles() {
+        if (!plan?.parts.length || !plan.parts.every((p) => p.exported && p.logoOutputs?.length && p.logoOutputs.every(Boolean))) return null;
+        return plan.parts.flatMap((p) => p.logoOutputs);
+      }
+      // The logo-only full video is wanted, can be made, and isn't yet.
+      function logoJoinWanted() { return !!(plan && logoCopyWanted() && !plan.fullMergedLogo && wholeSeriesLogoFiles()); }
+      // Every part exported, but the whole-series video (or its logo-only copy) not made (stopped,
+      // failed, or chosen after). Not for a series exported before each part's videos were kept:
+      // nothing to join them from.
       function wholeToRetry() {
-        return !!(plan && mergeWanted() && mergeScope() === "series" && !plan.fullMerged && !wholeJoin &&
+        return !!(plan && mergeWanted() && mergeScope() === "series" && (!plan.fullMerged || logoJoinWanted()) && !wholeJoin &&
           plan.parts.every((p) => p.status === "done") && wholeSeriesFiles());
+      }
+      // One join of exported videos into outDir/<fileName>.mp4, followed in wholeJoin (its jobId, for
+      // Stop; its percent, for the window). Returns the joined file, or null when stopped.
+      async function joinIntoOne(files, fileName, label) {
+        const r = await postJson(`${API}/episodes/join`, { parts: [files], partNumbers: [1], outDir: dirOf(files[0]), seriesName: `${plan.seriesName}_Dubbed`, fileName });
+        if (!r.success) throw new Error(r.error);
+        wholeJoin.jobId = r.jobId;
+        if (seriesRun?.stopped) postJson(`${API}/episodes/cancel`, { jobId: r.jobId }).catch(() => { }); // Stop came while it started
+        for (;;) {
+          await sleep(1000);
+          const st = await getJson(`${API}/episodes/status?jobId=${encodeURIComponent(r.jobId)}`).catch(() => null);
+          if (!st?.success) throw new Error("lost track of the joining job");
+          const sp = st.parts[0];
+          if (st.status === "running") {
+            if (sp && sp.percent !== wholeJoin.percent) {
+              wholeJoin.percent = sp.percent;
+              setLabel(`${label} ${sp.percent || 0}%`);
+            }
+            continue;
+          }
+          if (st.status === "cancelled") return null;
+          if (sp?.status !== "done") throw new Error(sp?.error || "it failed");
+          return sp.outPath;
+        }
       }
       async function joinWholeSeries() {
         if (!plan || !mergeWanted() || mergeScope() !== "series" || wholeJoin) return;
-        const files = wholeSeriesFiles();
-        if (!files) {
-          const k = plan.parts.findIndex((p) => !p.outputs?.length);
-          plan.fullMergeError = `part ${k + 1} was exported before its videos were kept - join them with Join Episodes`;
-          savePlan();
-          return;
-        }
-        delete plan.fullMergeError;
-        wholeJoin = { jobId: null, percent: 0 };
-        setLabel("Joining the whole series into one video");
-        try {
-          const r = await postJson(`${API}/episodes/join`, { parts: [files], partNumbers: [1], outDir: dirOf(files[0]), seriesName: `${plan.seriesName}_Dubbed`, fileName: `${plan.seriesName}_Dubbed_full` });
-          if (!r.success) throw new Error(r.error);
-          wholeJoin.jobId = r.jobId;
-          if (seriesRun?.stopped) postJson(`${API}/episodes/cancel`, { jobId: r.jobId }).catch(() => { }); // Stop came while it started
-          for (;;) {
-            await sleep(1000);
-            const st = await getJson(`${API}/episodes/status?jobId=${encodeURIComponent(r.jobId)}`).catch(() => null);
-            if (!st?.success) throw new Error("lost track of the joining job");
-            const sp = st.parts[0];
-            if (st.status === "running") {
-              if (sp && sp.percent !== wholeJoin.percent) {
-                wholeJoin.percent = sp.percent;
-                setLabel(`Joining the whole series into one video ${sp.percent || 0}%`);
-              }
-              continue;
-            }
-            if (st.status === "cancelled") {
+        if (!plan.fullMerged) {
+          const files = wholeSeriesFiles();
+          if (!files) {
+            const k = plan.parts.findIndex((p) => !p.outputs?.length);
+            plan.fullMergeError = `part ${k + 1} was exported before its videos were kept - join them with Join Episodes`;
+            savePlan();
+            return;
+          }
+          delete plan.fullMergeError;
+          wholeJoin = { jobId: null, percent: 0 };
+          setLabel("Joining the whole series into one video");
+          try {
+            const out = await joinIntoOne(files, `${plan.seriesName}_Dubbed_full`, "Joining the whole series into one video");
+            if (!out) {
               plan.fullMergeError = "stopped - Continue joins it"; // the series' Stop
               return;
             }
-            if (sp?.status !== "done") throw new Error(sp?.error || "it failed");
-            plan.fullMerged = sp.outPath;
+            plan.fullMerged = out;
+          } catch (e) {
+            plan.fullMergeError = e.message;
+            showToast(`The whole series could not be joined into one video (${e.message}). Each tab's own video is in the export folder.`, "warning");
+            return;
+          } finally {
+            wholeJoin = null;
+            savePlan();
+            render();
+          }
+        }
+        // Before the logo-only join: the tab videos just joined and the working files go now
+        // (when those options are on), not after. That join needs about twice the movie's size
+        // free, and with them still there it ran out of disk (2026-12-10: "Conversion failed!").
+        if (logoJoinWanted()) {
+          await deletePartExports();
+          await deleteWorkingFiles();
+        }
+        await joinLogoCopy();
+      }
+      // "Also make a logo-only full video": the tabs' logo-only copies joined the same way, into
+      // Name_Dubbed_full_logo.mp4. A failure only warns - the full video is made.
+      async function joinLogoCopy() {
+        if (!plan || !plan.fullMerged || wholeJoin || !logoCopyWanted() || plan.fullMergedLogo) return;
+        const files = wholeSeriesLogoFiles();
+        if (!files) {
+          const k = plan.parts.findIndex((p) => !p.logoOutputs?.length);
+          plan.fullMergeLogoError = `part ${k + 1} was exported without its logo-only copies`;
+          savePlan();
+          showToast(`No logo-only full video: ${plan.fullMergeLogoError}. Tick "Also make a logo-only full video" before the series is exported.`, "warning");
+          return;
+        }
+        delete plan.fullMergeLogoError;
+        wholeJoin = { jobId: null, percent: 0, logo: true };
+        setLabel("Joining the logo-only full video");
+        try {
+          const out = await joinIntoOne(files, `${plan.seriesName}_Dubbed_full_logo`, "Joining the logo-only full video");
+          if (!out) {
+            plan.fullMergeLogoError = "stopped - Continue joins it";
             return;
           }
+          plan.fullMergedLogo = out;
         } catch (e) {
-          plan.fullMergeError = e.message;
-          showToast(`The whole series could not be joined into one video (${e.message}). Each tab's own video is in the export folder.`, "warning");
+          plan.fullMergeLogoError = e.message;
+          showToast(`The logo-only full video could not be joined (${e.message}). The full video is made.`, "warning");
         } finally {
           wholeJoin = null;
           savePlan();
@@ -18645,6 +19637,7 @@
           if (job.mergeJobId) postJson(`${API}/episodes/cancel`, { jobId: job.mergeJobId }).catch(() => { });
         }
         if (wholeJoin?.jobId) postJson(`${API}/episodes/cancel`, { jobId: wholeJoin.jobId }).catch(() => { });
+        if (typeof stopLogoSplit === "function") stopLogoSplit(); // the logo-only video being split under 4 GB
       };
 
       async function startBackgroundJoin(indices) {
@@ -18868,6 +19861,7 @@
 
       $("btn-dub-series")?.addEventListener("click", () => {
         fillColorOptions(); // Custom presets saved since
+        window.introOutro?.load(); // Intro & Outro presets, maybe changed since
         modal.classList.remove("hidden");
         render();
       });
@@ -18927,8 +19921,7 @@
         localStorage.setItem("lastPath:joinEpisodes", folder);
         scan = null;
         render();
-        $("ds-folder").textContent = folder;
-        $("ds-drop").classList.add("has-folder");
+        showFolder(folder);
         $("ds-intro").classList.add("is-hidden");
         $("ds-summary").classList.remove("hidden");
         $("ds-summary").classList.add("flex");
@@ -18949,8 +19942,7 @@
         } catch (e) {
           scan = null;
           render();
-          $("ds-folder").textContent = folder;
-          $("ds-drop").classList.add("has-folder");
+          showFolder(folder);
           $("ds-intro").classList.add("is-hidden");
           $("ds-summary").classList.remove("hidden");
           $("ds-summary").classList.add("flex");
@@ -18972,18 +19964,34 @@
         startSeries();
       });
       $("ds-next").addEventListener("click", continueSeries);
+      // Start over / Clear all old work: the planned series is forgotten, with the checkpoints of
+      // its parts not exported yet (nothing could open them again: they are keyed by this plan).
+      function forgetPlan() {
+        if (seriesRun) return;
+        cancelBackgroundJoin();
+        if (plan) ckDelete(plan.parts.flatMap((p, i) => [ckKey(i, "tabs"), ckKey(i, "export")]));
+        plan = null;
+        scan = null;
+        seriesExports.clear();
+        savePlan();
+        $("ds-warnings").classList.add("hidden");
+        render();
+      }
+      forgetSeriesPlan = forgetPlan;
       $("ds-reset").addEventListener("click", async () => {
         if (seriesRun || !plan) return;
         const resume = holdAutoResume();
         const ok = await customConfirm("Forget this series and start over? The joined and split files stay in their folders.", "Start over", "Yes, start over");
         if (!ok) return resume();
         if (seriesRun) return;
-        cancelBackgroundJoin();
-        plan = null;
-        scan = null;
-        savePlan();
-        $("ds-warnings").classList.add("hidden");
-        render();
+        forgetPlan();
+      });
+      // The series is done: everything it left in the app goes, so the next series starts clean.
+      $("ds-clear-all").addEventListener("click", async () => {
+        if (seriesRun) return;
+        const resume = holdAutoResume();
+        const ok = await clearAllWorkspace();
+        if (!ok) resume();
       });
       // The series' own export folder (its exported episodes and joined video); before anything
       // is exported there, the folder its parts are joined into.
@@ -19025,6 +20033,35 @@
 
     // opts (Dub Whole Series), over the auto-apply preset's: videoColorAdj, the new tabs' color
     // filter.
+    // Mirror and zoom of a tab (Dub Whole Series' Look). mirror: true flips it left-right, false
+    // not, null leaves it. zoom: enlarges the picture around its centre (1 = none), null leaves
+    // it. The zoom goes in videoScaleX/Y - what the preview and the export scale by - and in
+    // videoZoom, which mirrors the zoom slider (it shows the slider at the same value).
+    function setTabFraming(proj, { mirror = null, zoom = null } = {}) {
+      if (typeof mirror === "boolean") proj.isFlippedH = mirror;
+      if (zoom > 0) {
+        proj.videoZoom = zoom;
+        proj.videoScaleX = zoom;
+        proj.videoScaleY = zoom;
+      }
+    }
+    // The open tab shows its mirror and zoom again (after setTabFraming changed them).
+    function showActiveTabFraming() {
+      const p = projects[activeProjectIndex];
+      if (!p) return;
+      isFlippedH = !!p.isFlippedH;
+      videoZoom = p.videoZoom || p.videoScaleX || 1;
+      window.videoScaleX = p.videoScaleX || 1;
+      window.videoScaleY = p.videoScaleY || 1;
+      const btnH = document.getElementById("btn-flip-h");
+      if (btnH) btnH.classList.toggle("text-[var(--accent-primary)]", isFlippedH);
+      const zoomSlider = document.getElementById("crop-zoom-slider");
+      const zoomText = document.getElementById("crop-zoom-text");
+      if (zoomSlider) zoomSlider.value = window.videoScaleX;
+      if (zoomText) zoomText.textContent = Math.round(window.videoScaleX * 100) + "%";
+      updateVideoTransforms();
+    }
+
     async function loadVideoFiles(files, opts = {}) {
       const remaining = MAX_PROJECT_TABS - projects.length;
       if (remaining <= 0) {
@@ -19112,6 +20149,7 @@
           }
         }
         if (opts.videoColorAdj) proj.videoColorAdj = { ...colorDefaults, ...opts.videoColorAdj };
+        if (opts.framing) setTabFraming(proj, opts.framing);
 
         projects.push(proj);
       }
@@ -20078,13 +21116,16 @@
     // fixes as Fix Rushed Lines, without the dialog: move the line's end into the free
     // time before the next line (no text change), then have Gemini shorten the lines that are
     // still clearly rushed. Shortened lines are left "idle" for Generate to voice again.
-    // The tabs are shortened at once, one API key each (like the series' Transcribe): one tab
-    // after another, a busy Google held up the whole step for every tab in turn.
+    // Done in two halves so the series can voice other lines while Gemini works
+    // (planFastLinesAllTabs, then shortenFastLines and its apply()); fitFastLinesAllTabs does both.
     const SERIES_FIT_SPEED = 1.3; // only lines that clearly sound rushed are rewritten
-    const SERIES_FIT_MAX_PARALLEL = 6; // tabs shortened at once (Batch Transcribe's cap)
+    const SERIES_FIT_MAX_PARALLEL = 6; // Gemini requests at once (Batch Transcribe's cap)
     // Fewer on a small PC (Settings > Performance, js/pc-profile.js).
     const seriesFitAtOnce = () => (typeof pcLimit === "function" ? pcLimit("fitTabs", SERIES_FIT_MAX_PARALLEL) : SERIES_FIT_MAX_PARALLEL);
-    async function fitFastLinesAllTabs({ onProgress = () => { }, checkStop = () => { } } = {}) {
+
+    // The local half: a rushed line gets the free time after it, and the lines still clearly
+    // rushed are listed for Gemini (project -> [sub]). Nothing is asked yet.
+    function planFastLinesAllTabs() {
       saveCurrentProjectState(); // the open tab's edits live in `subtitles`
       const tabDuration = (proj) => (proj.duration > 0 ? proj.duration : Infinity); // not the open tab's length
       let extended = 0;
@@ -20108,60 +21149,93 @@
           }
         }
       }
-
+      refreshActiveTabFromProject(); // the open tab shows the moved ends (and a later save keeps them)
       const total = [...toShorten.values()].reduce((n, l) => n + l.length, 0);
-      let shortened = 0, done = 0;
-      const geminiKeys = getFastGeminiConfig().keys;
-      // No Gemini key but CodeCraft set up: one worker; the server sends it to CodeCraft.
-      const keys = geminiKeys.length ? geminiKeys : (window.textAi?.ready() ? [""] : []);
-      if (total && keys.length) {
-        const tabs = [...toShorten];
-        let next = 0;
-        let stopError = null; // the first Stop: no worker starts another request after it
+      return { extended, toShorten, total };
+    }
+
+    // The keys a shortening request may start on: Settings' API keys and the Gemini Web Router's
+    // ready Gmails, in the order the router page asks for text work (Smart Split: Gmails first,
+    // API keys as backups). Each is a lane of its own. Only Settings' keys used to count, so one
+    // API key and five Gmails shortened one tab at a time.
+    async function fastShortenKeys() {
+      let keys = getFastGeminiConfig().keys;
+      try {
+        if (window.geminiRouterKeys) await window.geminiRouterKeys();
+        const pool = typeof window.getActiveApiKeys === "function" ? window.getActiveApiKeys("text") : null;
+        if (Array.isArray(pool) && pool.length) keys = pool.filter(Boolean);
+      } catch (e) { /* the Settings keys alone */ }
+      // No key at all but CodeCraft set up: one lane; the server sends it to CodeCraft.
+      return keys.length ? keys : (window.textAi?.ready() ? [""] : []);
+    }
+
+    // The Gemini half. The listed lines go FAST_CONDENSE_CHUNK to a request (ids are only unique
+    // within a tab), and the requests are shared by every lane, so a tab with many rushed lines no
+    // longer keeps one key busy while the others wait. Each lane starts on its own key, the others
+    // as backups. Answers are kept, not put in the tabs: apply() does that, by id and only where
+    // the line still says what was sent, so the tabs may be voiced (and saved) meanwhile.
+    // stopError: the first Stop - no lane starts another request after it.
+    async function shortenFastLines(toShorten, { onProgress = () => { }, checkStop = () => { } } = {}) {
+      const jobs = [];
+      for (const [proj, list] of toShorten) {
+        for (let i = 0; i < list.length; i += FAST_CONDENSE_CHUNK) jobs.push({ proj, chunk: list.slice(i, i + FAST_CONDENSE_CHUNK) });
+      }
+      const total = jobs.reduce((n, j) => n + j.chunk.length, 0);
+      const answers = []; // { proj, id, sent, text }
+      let stopError = null;
+      const keys = jobs.length ? await fastShortenKeys() : [];
+      if (jobs.length && keys.length) {
+        let next = 0, done = 0;
         const worker = async (w) => {
-          // This worker's own key first, the others as backups.
           const apiKeys = [keys[w], ...keys.filter((k, i) => i !== w)];
-          while (next < tabs.length && !stopError) {
-            const [proj, list] = tabs[next++];
-            // One request per tab chunk: ids are only unique within a tab.
-            for (let i = 0; i < list.length && !stopError; i += FAST_CONDENSE_CHUNK) {
-              try {
-                checkStop();
-              } catch (e) {
-                stopError = stopError || e;
-                return;
-              }
-              const chunk = list.slice(i, i + FAST_CONDENSE_CHUNK);
-              onProgress(done, total);
-              const results = await requestFastCondense(chunk, { proj, quiet: true, apiKeys });
-              done += chunk.length;
-              (results || []).forEach((r) => {
-                const sub = chunk.find((s) => String(s.id) === String(r.id));
-                const text = String(r.condensedText || "").trim();
-                if (!sub || !text || text === String(sub.text).trim() || !isSpeakableText(text)) return;
-                if (fastSpokenLength(text) >= fastSpokenLength(sub.text)) return; // no shorter: keep the line as it is
-                sub.text = text;
-                sub.speed = 1.0;
-                sub.audioStatus = "idle"; // Generate voices it again
-                sub._fitShortened = true;
-                shortened++;
-              });
+          while (next < jobs.length && !stopError) {
+            try {
+              checkStop();
+            } catch (e) {
+              stopError = stopError || e;
+              return;
             }
+            const { proj, chunk } = jobs[next++];
+            onProgress(done, total);
+            const results = await requestFastCondense(chunk, { proj, quiet: true, apiKeys });
+            done += chunk.length;
+            (results || []).forEach((r) => {
+              const sub = chunk.find((s) => String(s.id) === String(r.id));
+              const text = String(r.condensedText || "").trim();
+              if (!sub || !text || text === String(sub.text).trim() || !isSpeakableText(text)) return;
+              if (fastSpokenLength(text) >= fastSpokenLength(sub.text)) return; // no shorter: keep the line as it is
+              answers.push({ proj, id: String(sub.id), sent: sub.text, text });
+            });
           }
         };
-        // Every worker is waited for, so no answer lands in a tab after this returns.
-        await Promise.all(Array.from({ length: Math.min(seriesFitAtOnce(), keys.length, tabs.length) }, (_, w) => worker(w)));
+        // Every lane is waited for, so no answer comes in after this returns.
+        await Promise.all(Array.from({ length: Math.min(seriesFitAtOnce(), keys.length, jobs.length) }, (_, w) => worker(w)));
         onProgress(done, total);
-        // Stopped: the open tab still shows what was changed before the Stop (its next save
-        // would otherwise write the old lines back).
-        if (stopError) {
-          refreshActiveTabFromProject();
-          throw stopError;
-        }
       }
+      const apply = () => {
+        saveCurrentProjectState();
+        let shortened = 0;
+        for (const a of answers) {
+          const sub = (a.proj.subtitles || []).find((s) => String(s.id) === a.id);
+          if (!sub || sub.text !== a.sent) continue; // gone or edited since it was sent
+          // Its own pace was worked out for the longer text (nativeRateOf drops it): said normally again.
+          Object.assign(sub, { text: a.text, speed: 1.0, audioStatus: "idle", _fitShortened: true });
+          shortened++;
+        }
+        refreshActiveTabFromProject();
+        return shortened;
+      };
+      return { apply, stopError, asked: total };
+    }
 
-      refreshActiveTabFromProject();
-      return { extended, shortened, rushed: total };
+    // Both halves, one after the other. Stopped: what was answered before the Stop is still put in
+    // (the open tab shows it), then the Stop is thrown.
+    async function fitFastLinesAllTabs({ onProgress = () => { }, checkStop = () => { } } = {}) {
+      const plan = planFastLinesAllTabs();
+      const s = await shortenFastLines(plan.toShorten, { onProgress, checkStop });
+      const shortened = s.apply();
+      if (s.stopError) throw s.stopError;
+      return { extended: plan.extended, shortened, rushed: plan.total };
     }
 
     // ── VoxCPM2: rushed lines shortened before they are voiced ──
@@ -20507,20 +21581,22 @@
     // worked out for (ttsRateFor): an edited line is said at its normal pace again.
     const NATIVE_MIN_RATE = -15; // Edge's slowest pace that still sounds natural
     const NATIVE_MAX_RATE = 35;
-    const NATIVE_MIN_CHANGE = 0.04; // a stretch this small is not heard
+    const NATIVE_MIN_CHANGE = 0.06; // a stretch this small is not heard — avoids extra Edge round-trips
     function nativeRateOf(sub) {
       return sub && sub.ttsRateFor === sub.text ? parseFloat(sub.ttsRate) || 0 : 0;
     }
 
     // Marks the voiced lines that need a stretch to be voiced again at their own pace (left idle
-    // for Generate). Returns how many.
-    function nativePaceAllTabs() {
+    // for Generate). Returns how many. skip(proj, sub): lines left for later (the ones Gemini is
+    // shortening - their new text gets its own pace once it is voiced).
+    function nativePaceAllTabs({ skip = null } = {}) {
       saveCurrentProjectState();
       let marked = 0;
       for (const proj of projects) {
         for (const sub of proj.subtitles || []) {
           const speed = parseFloat(sub.speed) || 1.0;
           if (sub.audioStatus !== "ready" || !isSpeakableText(sub.text) || Math.abs(speed - 1) < NATIVE_MIN_CHANGE) continue;
+          if (skip && skip(proj, sub)) continue;
           const was = nativeRateOf(sub);
           const rate = Math.max(NATIVE_MIN_RATE, Math.min(NATIVE_MAX_RATE, Math.round(((1 + was / 100) * speed - 1) * 100)));
           if (rate === was) continue; // already at the limit: the stretch stays
@@ -21129,14 +22205,14 @@
       }
 
       if (!tempAudioPath || tempAudioPath.trim() === "") {
-        showToast("Please set the 'Generated Audio Temp Path' in Settings first.", "error");
+        showToast("Please choose a 'Temporary voice folder' in Settings ➔ Voice first.", "error");
         document.getElementById("btn-open-settings").click();
         return;
       }
 
       const _tempPathCheck = await window.electronAPI.checkPathExists(tempAudioPath);
       if (!_tempPathCheck.exists) {
-        showToast("Your 'Generated Audio Temp Path' no longer exists. Please update it in Settings.", "error");
+        showToast("Your 'Temporary voice folder' no longer exists. Please choose it again in Settings ➔ Voice.", "error");
         highlightSettingsField("setting-temp-path");
         return;
       }
@@ -21601,7 +22677,7 @@
       };
 
       if (isVoxCmp2Enabled && (!voxCmp2Data.serverUrl || voxCmp2Data.serverUrl.trim() === "")) {
-        showToast("Please enter your VoxCMP2 AI Server URL in Settings first.", "error");
+        showToast("Please enter the VoxCPM2 server address in Settings ➔ VoxCPM2 first.", "error");
         document.getElementById("btn-open-settings")?.click();
         return { success: false, error: "VoxCPM2 server URL not set" };
       }
@@ -21813,7 +22889,7 @@
                 success = true;
                 batchedRenderSubtitlesImmediate(targetProject.subtitles[safeIndex]);
 
-                if (projects[activeProjectIndex] === targetProject) {
+                if (!isBatch && projects[activeProjectIndex] === targetProject) {
                   if (activeAudios[subId]) {
                     activeAudios[subId].pause();
                     if (typeof window.releaseAudioChain === "function") window.releaseAudioChain(activeAudios[subId]);
@@ -21997,6 +23073,7 @@
         await Promise.race([Promise.allSettled(metadataPromises), new Promise((r) => setTimeout(r, META_TIMEOUT))]);
 
         const succeededCount = targetProject.subtitles.filter((s) => idsToProcess.includes(s.id) && s.audioStatus === "ready").length;
+        const failedCount = targetProject.subtitles.filter((s) => idsToProcess.includes(s.id) && s.audioStatus === "error").length;
 
         // Apply Auto-Fit & Sync End
         let optimizedCount = 0;
@@ -22056,8 +23133,11 @@
         }
 
         if (!isBatch && !cancelRef.cancelled) {
-          showToast("Audio Generation Complete!", "success");
-          Stats.inc(Stats.keys.lines, succeededCount);
+          if (failedCount > 0) {
+            showToast(`Generated ${succeededCount}/${idsToProcess.length} line(s) — ${failedCount} failed (click Generate to retry).`, "warning");
+          } else {
+            showToast("Audio Generation Complete!", "success");
+          }
         }
 
         return { success: true, count: succeededCount };
@@ -22124,7 +23204,7 @@
       }
 
       if (!tempAudioPath || tempAudioPath.trim() === "") {
-        showToast("Please set the 'Generated Audio Temp Path' in Settings first.", "error");
+        showToast("Please choose a 'Temporary voice folder' in Settings ➔ Voice first.", "error");
         document.getElementById("btn-open-settings")?.click();
         return { ok: false, reason: "settings" };
       }
@@ -22707,7 +23787,6 @@
               showToast(msg + " ⚡", "success");
             } else {
               showToast("Audio Generation Complete!", "success");
-              Stats.inc(Stats.keys.lines, succeededCount);
             }
           }
         }
@@ -22763,17 +23842,12 @@
     }
 
     mainVideo.addEventListener("loadedmetadata", () => {
-      const wasTabRestore = _isRestoringTab;
       _isRestoringTab = false; // clear immediately
 
       duration = mainVideo.duration;
       if (projects.length > 0) projects[activeProjectIndex].duration = duration;
       durationDisplay.textContent = formatTime(duration);
 
-      if (!wasTabRestore) {
-        Stats.inc(Stats.keys.videos);
-        Stats.inc(Stats.keys.minutes, mainVideo.duration / 60);
-      }
 
       updateAudioBlocks();
 
@@ -24523,7 +25597,7 @@
         btnAll.className = `${baseClasses} bg-[var(--bg-base)] border border-[var(--border-light)] text-[var(--text-muted)] opacity-60 cursor-not-allowed`;
         btnAll.innerHTML = `
             <i data-lucide="layers" class="w-4 h-4 text-[var(--text-muted)] shrink-0 opacity-50"></i>
-            <span class="truncate">Isolate All</span>
+            <span class="truncate">All tabs</span>
           `;
         btnAll.title = "Load videos in project tabs first to Isolate All Tabs";
       } else {
@@ -24531,7 +25605,7 @@
         btnAll.className = `${baseClasses} bg-[var(--bg-panel)] hover:bg-pink-500/10 border border-[var(--border-light)] hover:border-pink-500/40 text-[var(--text-primary)] cursor-pointer`;
         btnAll.innerHTML = `
             <i id="icon-isolate-all" data-lucide="layers" class="w-4 h-4 text-pink-400 shrink-0 group-hover:scale-110 transition-transform"></i>
-            <span id="text-isolate-all" class="truncate">Isolate All</span>
+            <span id="text-isolate-all" class="truncate">All tabs</span>
           `;
         btnAll.title = "Isolate BGM for ALL open project tabs";
       }
@@ -24583,6 +25657,8 @@
         let spleeterFolder = localStorage.getItem("aiDubberSpleeterFolder") || "";
         // Settings > Remove music from BGM: the server takes the music out after separating.
         const removeMusic = localStorage.getItem("aiDubberRemoveMusic") === "true";
+        // ...and what it keeps: "sfx" (the sound effects) or "music" (only the music).
+        const bgmKeep = localStorage.getItem("aiDubberRemoveMusicKeep") === "music" ? "music" : "sfx";
         // A local VoxCPM2 server is asked to lend its GPU while this runs.
         const voxServerUrl = typeof voxCmp2Load === "function" ? voxCmp2Load().serverUrl || "" : "";
 
@@ -24604,6 +25680,7 @@
               spleeterFolder,
               voxServerUrl,
               removeMusic,
+              bgmKeep,
               parallelJobs: opts.parallelJobs || 1,
             }),
             signal: targetProject.isolateAbortController.signal,
@@ -24630,7 +25707,10 @@
           if (demucsSegment) formData.append("demucsSegment", demucsSegment);
           if (spleeterFolder) formData.append("spleeterFolder", spleeterFolder);
           if (voxServerUrl) formData.append("voxServerUrl", voxServerUrl);
-          if (removeMusic) formData.append("removeMusic", "true");
+          if (removeMusic) {
+            formData.append("removeMusic", "true");
+            formData.append("bgmKeep", bgmKeep);
+          }
           formData.append("parallelJobs", String(opts.parallelJobs || 1));
 
           response = await fetch("http://localhost:3001/api/remove-vocals", {
@@ -24701,7 +25781,7 @@
         targetProject.bgmTrack = {
           src: `http://localhost:3001${data.url}`,
           file: data.file,
-          name: (targetProject.file?.name || "Audio") + (data.musicRemoved ? " (Sound effects)" : " (Instrumental)"),
+          name: (targetProject.file?.name || "Audio") + (data.musicOnly ? " (Music only)" : data.musicRemoved ? " (Sound effects)" : " (Instrumental)"),
           start: 0,
           duration: Math.min(bgmRealDuration, videoDuration),
           volume: getGlobalBgmVolume(),
@@ -24718,7 +25798,7 @@
         targetProject.bgmError = "";
         const fallbackNote = data.fallbackReason ? ` ${data.fallbackReason}.` : "";
         if (!isBatch && data.method === "ffmpeg_fallback") {
-          showToast(`BGM is only FFmpeg phase cancellation - it may have almost no music.${fallbackNote} Fix it or switch engine in Settings, then isolate again.`, "warning");
+          showToast(`This BGM was made the quick FFmpeg way, so it may have almost no music left.${fallbackNote} Fix it, or pick another option in Settings ➔ Voice removal, then isolate again.`, "warning");
         }
 
         if (projects[activeProjectIndex] === targetProject) {
@@ -24739,7 +25819,8 @@
             } else if (data.fallbackReason) {
               showToast(`BGM isolated, but not with the engine you picked:${fallbackNote}`, "warning");
             } else {
-              if (data.musicRemoved) showToast(data.cached ? "BGM without music reused from the earlier result for this video." : "BGM isolated and music removed: sound effects kept.", "success");
+              if (data.musicOnly) showToast(data.cached ? "Music-only BGM reused from the earlier result for this video." : "BGM isolated and sound effects removed: only the music kept.", "success");
+              else if (data.musicRemoved) showToast(data.cached ? "BGM without music reused from the earlier result for this video." : "BGM isolated and music removed: sound effects kept.", "success");
               else showToast(data.cached ? "BGM isolated (reused the earlier result for this video)." : "BGM successfully isolated!", "success");
             }
           }
@@ -24893,7 +25974,7 @@
         if (fellBack.length) parts.push(`tab ${tabNos(fellBack)} only got FFmpeg phase cancellation (${fellBack[0].bgmFallbackReason || "the ML engine could not run"})`);
         if (failed.length) parts.push(`tab ${tabNos(failed)} failed (${failed[0].bgmError || "unknown error"})`);
         if (swapped) parts.push(swapped);
-        showToast(`BGM isolation: ${parts.join("; ")}. Fix it or switch engine in Settings, then isolate again.`, "warning");
+        showToast(`BGM isolation: ${parts.join("; ")}. Fix it, or pick another option in Settings ➔ Voice removal, then isolate again.`, "warning");
       } else if (!stoppedByUser && !opts.quiet && swapped) {
         showToast(`Completed BGM isolation for ${completed} of ${eligible.length} project(s), but ${swapped}.`, "warning");
       } else if (completed > 0) {
@@ -25015,173 +26096,300 @@
       const btnRender = document.getElementById("btn-render");
       const btnClear = document.getElementById("btn-clear");
 
-      if (btnClear) {
-        btnClear.addEventListener("click", async () => {
-          const confirmed = await customConfirm("Are you sure you want to clear all workspace data? This cannot be undone.", "Clear Workspace", "Clear All");
+      // Clear All Data (header menu) and Dub Whole Series' "Clear all old work": every bit of work
+      // in the app goes - the project tabs, the planned series, the export list, Batch transcribe,
+      // Translate subtitles and Character names. It used to clear only the tabs, so the next
+      // series opened with the last one's batch list, exports and character names (which every
+      // transcription is told to use). Files on disk stay. Returns true when it cleared.
+      clearAllWorkspace = async () => {
+        if (seriesRun) {
+          showToast("Dub Whole Series is working. Stop it first, then clear.", "warning");
+          return false;
+        }
+        if (window.seriesRenderApi?.isRunning?.()) {
+          showToast("The export queue is rendering. Stop it or let it finish, then clear.", "warning");
+          return false;
+        }
+        const confirmed = await customConfirm("Clear all work? The project tabs, the planned series, the export list, Batch transcribe, Translate subtitles and Character names are all cleared. Exported videos and your episodes stay on disk. This cannot be undone.", "Clear All Data", "Clear All");
+        if (!confirmed || seriesRun || window.seriesRenderApi?.isRunning?.()) return false;
 
-          if (!confirmed) return;
+        if (allTabsJob || isTranscribingAll) stopAllTabsJob();
 
-          // ── STEP 1: Abort & cancel ALL background jobs across every project ──
-          // Must happen first so no in-flight fetch can write back to a project
-          // after we've already torn it down.
-          projects.forEach((p) => {
-            // Cancel audio generation loop for this project
-            if (p._cancelGenRef) p._cancelGenRef.cancelled = true;
+        // ── STEP 1: Abort & cancel ALL background jobs across every project ──
+        // Must happen first so no in-flight fetch can write back to a project
+        // after we've already torn it down.
+        projects.forEach((p) => {
+          // Cancel audio generation loop for this project
+          if (p._cancelGenRef) p._cancelGenRef.cancelled = true;
 
-            // Abort all network requests
-            if (p.transcribeAbortController) p.transcribeAbortController.abort();
-            if (p.generateAbortController) p.generateAbortController.abort();
-            if (p.isolateAbortController) p.isolateAbortController.abort();
-            if (p.renderAbortController) p.renderAbortController.abort();
-            stopDetectText(p);
-          });
-
-          // ── STEP 2: Release ALL blob URLs for every project (video + BGM) ──
-          // The old code only revoked the currently-loaded project's blobs.
-          // Every other tab's video and BGM blob held RAM silently.
-          projects.forEach((p) => {
-            if (p.blobUrl && p.blobUrl.startsWith("blob:")) {
-              URL.revokeObjectURL(p.blobUrl);
-            }
-            if (p.bgmTrack && p.bgmTrack.src && p.bgmTrack.src.startsWith("blob:")) {
-              URL.revokeObjectURL(p.bgmTrack.src);
-            }
-          });
-
-          // ── STEP 3: Destroy ALL cached Audio elements (active + pre-warmed) ──
-          Object.keys(activeAudios).forEach((key) => {
-            const audio = activeAudios[key];
-            if (audio) {
-              audio.pause();
-              if (typeof window.releaseAudioChain === "function") window.releaseAudioChain(audio);
-              audio.src = "";
-              audio.load();
-            }
-            delete activeAudios[key];
-          });
-
-          // ── STEP 4: Kill the global BGM Audio element ──
-          if (typeof bgmAudio !== "undefined" && bgmAudio) {
-            bgmAudio.pause();
-            bgmAudio.src = "";
-            bgmAudio.load();
-            bgmAudio = null;
-          }
-
-          // ── STEP 5: Stop the main video and revoke its blob ──
-          mainVideo.pause();
-          if (currentVideoBlobUrl) {
-            URL.revokeObjectURL(currentVideoBlobUrl);
-            currentVideoBlobUrl = null;
-          }
-          mainVideo.removeAttribute("src");
-          mainVideo.load();
-
-          projects = [];
-          activeProjectIndex = 0;
-
-          // ── STEP 7: Reset all global state variables ──
-          // NOTE: blurBoxes, videoColorAdj, videoVignette, and the flip/pan/zoom/crop
-          // transforms are intentionally left untouched here. They act as a "sticky"
-          // edit template — the user wants blur/filter/etc. set on one project to
-          // carry over to the next video they load, and only reset when the app
-          // itself is closed (a fresh page load resets these `let`s naturally),
-          // not every time they hit "Clear All Data".
-          subtitles = [];
-          pastStates = [];
-          freeTexts = [];
-          detachedAudios = [];
-          isA1Muted = false;
-          isPlaying = false;
-          duration = 0;
-          videoFile = null;
-          videoFileName = "project_subtitles.srt";
-          isGeneratingAudio = false;
-          cancelGeneration = false;
-          generateAbortController = null;
-          bgmTrack = {
-            src: null,
-            file: null,
-            name: "",
-            start: 0,
-            duration: 0,
-            volume: getGlobalBgmVolume(),
-            isMuted: false,
-            fadeIn: 0,
-            fadeOut: 0,
-          };
-
-          // ── STEP 8: Reset all UI ──
-          clearVocalWaveform();
-          renderFreeTexts();
-
-          // Hide Color Adjustment, Video Preset, and Vignette panels if open.
-          // Must also strip "flex"/animation classes — the toggle handlers check
-          // classList.contains("flex") to decide open vs. closed, so leaving it
-          // behind here makes the next tap run the "close" branch instead of
-          // "open", and the panel appears permanently stuck shut.
-          const colorAdjPanel = document.getElementById("color-adjust-panel");
-          if (colorAdjPanel) {
-            colorAdjPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
-            colorAdjPanel.classList.add("hidden");
-          }
-          document.getElementById("btn-color-adjust")?.classList.remove("text-yellow-400");
-
-          const videoPresetPanel = document.getElementById("video-preset-panel");
-          if (videoPresetPanel) {
-            videoPresetPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
-            videoPresetPanel.classList.add("hidden");
-          }
-          document.getElementById("btn-video-preset")?.classList.remove("text-purple-400");
-
-          const vignettePanel = document.getElementById("vignette-panel");
-          if (vignettePanel) {
-            vignettePanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
-            vignettePanel.classList.add("hidden");
-          }
-          document.getElementById("btn-vignette")?.classList.remove("text-fuchsia-400");
-
-          videoUploadInput.value = "";
-          bgmUploadInput.value = "";
-          srtUploadInput.value = "";
-
-          mainVideo.classList.add("hidden");
-          videoPlaceholder.classList.remove("hidden");
-          document.getElementById("video-black-backdrop").classList.add("hidden");
-
-          // Remove ONLY the dynamic filename nodes — never touch the static label
-          videoTitle.querySelectorAll(".proj-title-dynamic").forEach((el) => el.remove());
-          // Always restore the static "Video Preview" label visibility
-          const staticLabel = document.getElementById("video-title-static");
-          if (staticLabel) staticLabel.style.display = "";
-
-          currentTimeDisplay.textContent = "00:00.00";
-          durationDisplay.textContent = "00:00.00";
-          progressBarFill.style.width = "0%";
-        if (typeof window.__invalidatePlayhead === "function") window.__invalidatePlayhead();
-
-          const _lottiePlay = document.getElementById("lottie-play-icon");
-          const _lottiePause = document.getElementById("lottie-pause-icon");
-          if (_lottiePlay) _lottiePlay.classList.remove("hidden");
-          if (_lottiePause) _lottiePause.classList.add("hidden");
-          [btnPlayPause, btnStop, btnToggleSubtitles, volumeSlider, btnMuteToggle].forEach((btn) => (btn.disabled = true));
-
-          subtitleOverlay.classList.add("hidden");
-          const existingA2 = document.getElementById("track-a2");
-          if (existingA2) existingA2.remove();
-
-          BlurSettings.save(blurBoxes);
-          if (typeof renderBlurBoxes === "function") renderBlurBoxes();
-          if (typeof updateTranscribeButtonState === "function") updateTranscribeButtonState();
-          if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
-
-          updateWorkspaceToolbar(false);
-          renderSubtitles();
-          renderProjectTabs();
-          _lucideCreateIcons();
-          showToast("Workspace cleared successfully.", "success");
+          // Abort all network requests
+          if (p.transcribeAbortController) p.transcribeAbortController.abort();
+          if (p.generateAbortController) p.generateAbortController.abort();
+          if (p.isolateAbortController) p.isolateAbortController.abort();
+          if (p.renderAbortController) p.renderAbortController.abort();
+          stopDetectText(p);
         });
-      }
+
+        // ── STEP 2: Release ALL blob URLs for every project (video + BGM) ──
+        // The old code only revoked the currently-loaded project's blobs.
+        // Every other tab's video and BGM blob held RAM silently.
+        projects.forEach((p) => {
+          if (p.blobUrl && p.blobUrl.startsWith("blob:")) {
+            URL.revokeObjectURL(p.blobUrl);
+          }
+          if (p.bgmTrack && p.bgmTrack.src && p.bgmTrack.src.startsWith("blob:")) {
+            URL.revokeObjectURL(p.bgmTrack.src);
+          }
+        });
+
+        // ── STEP 3: Destroy ALL cached Audio elements (active + pre-warmed) ──
+        Object.keys(activeAudios).forEach((key) => {
+          const audio = activeAudios[key];
+          if (audio) {
+            audio.pause();
+            if (typeof window.releaseAudioChain === "function") window.releaseAudioChain(audio);
+            audio.src = "";
+            audio.load();
+          }
+          delete activeAudios[key];
+        });
+
+        // ── STEP 4: Kill the global BGM Audio element ──
+        if (typeof bgmAudio !== "undefined" && bgmAudio) {
+          bgmAudio.pause();
+          bgmAudio.src = "";
+          bgmAudio.load();
+          bgmAudio = null;
+        }
+
+        // ── STEP 5: Stop the main video and revoke its blob ──
+        mainVideo.pause();
+        if (currentVideoBlobUrl) {
+          URL.revokeObjectURL(currentVideoBlobUrl);
+          currentVideoBlobUrl = null;
+        }
+        mainVideo.removeAttribute("src");
+        mainVideo.load();
+
+        projects = [];
+        activeProjectIndex = 0;
+
+        // ── STEP 7: Reset all global state variables ──
+        // NOTE: blurBoxes, videoColorAdj, videoVignette, and the flip/pan/zoom/crop
+        // transforms are intentionally left untouched here. They act as a "sticky"
+        // edit template — the user wants blur/filter/etc. set on one project to
+        // carry over to the next video they load, and only reset when the app
+        // itself is closed (a fresh page load resets these `let`s naturally),
+        // not every time they hit "Clear All Data".
+        subtitles = [];
+        pastStates = [];
+        freeTexts = [];
+        detachedAudios = [];
+        isA1Muted = false;
+        isPlaying = false;
+        duration = 0;
+        videoFile = null;
+        videoFileName = "project_subtitles.srt";
+        isGeneratingAudio = false;
+        cancelGeneration = false;
+        generateAbortController = null;
+        bgmTrack = {
+          src: null,
+          file: null,
+          name: "",
+          start: 0,
+          duration: 0,
+          volume: getGlobalBgmVolume(),
+          isMuted: false,
+          fadeIn: 0,
+          fadeOut: 0,
+        };
+
+        // ── STEP 8: Reset all UI ──
+        clearVocalWaveform();
+        renderFreeTexts();
+
+        // Hide Color Adjustment, Video Preset, and Vignette panels if open.
+        // Must also strip "flex"/animation classes — the toggle handlers check
+        // classList.contains("flex") to decide open vs. closed, so leaving it
+        // behind here makes the next tap run the "close" branch instead of
+        // "open", and the panel appears permanently stuck shut.
+        const colorAdjPanel = document.getElementById("color-adjust-panel");
+        if (colorAdjPanel) {
+          colorAdjPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
+          colorAdjPanel.classList.add("hidden");
+        }
+        document.getElementById("btn-color-adjust")?.classList.remove("text-yellow-400");
+
+        const videoPresetPanel = document.getElementById("video-preset-panel");
+        if (videoPresetPanel) {
+          videoPresetPanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
+          videoPresetPanel.classList.add("hidden");
+        }
+        document.getElementById("btn-video-preset")?.classList.remove("text-purple-400");
+
+        const vignettePanel = document.getElementById("vignette-panel");
+        if (vignettePanel) {
+          vignettePanel.classList.remove("flex", "ca-panel-entering", "ca-panel-leaving");
+          vignettePanel.classList.add("hidden");
+        }
+        document.getElementById("btn-vignette")?.classList.remove("text-fuchsia-400");
+
+        videoUploadInput.value = "";
+        bgmUploadInput.value = "";
+        srtUploadInput.value = "";
+
+        mainVideo.classList.add("hidden");
+        videoPlaceholder.classList.remove("hidden");
+        document.getElementById("video-black-backdrop").classList.add("hidden");
+
+        // Remove ONLY the dynamic filename nodes — never touch the static label
+        videoTitle.querySelectorAll(".proj-title-dynamic").forEach((el) => el.remove());
+        // Always restore the static "Video Preview" label visibility
+        const staticLabel = document.getElementById("video-title-static");
+        if (staticLabel) staticLabel.style.display = "";
+
+        currentTimeDisplay.textContent = "00:00.00";
+        durationDisplay.textContent = "00:00.00";
+        progressBarFill.style.width = "0%";
+      if (typeof window.__invalidatePlayhead === "function") window.__invalidatePlayhead();
+
+        const _lottiePlay = document.getElementById("lottie-play-icon");
+        const _lottiePause = document.getElementById("lottie-pause-icon");
+        if (_lottiePlay) _lottiePlay.classList.remove("hidden");
+        if (_lottiePause) _lottiePause.classList.add("hidden");
+        [btnPlayPause, btnStop, btnToggleSubtitles, volumeSlider, btnMuteToggle].forEach((btn) => (btn.disabled = true));
+
+        subtitleOverlay.classList.add("hidden");
+        const existingA2 = document.getElementById("track-a2");
+        if (existingA2) existingA2.remove();
+
+        BlurSettings.save(blurBoxes);
+        if (typeof renderBlurBoxes === "function") renderBlurBoxes();
+        if (typeof updateTranscribeButtonState === "function") updateTranscribeButtonState();
+        if (typeof updateGenerateButtonState === "function") updateGenerateButtonState();
+
+        updateWorkspaceToolbar(false);
+        renderSubtitles();
+        renderProjectTabs();
+
+        // ── STEP 9: The work outside the tabs ──
+        forgetSeriesPlan();
+        window.seriesRenderApi?.clear?.();
+        window.daiStudio?.clearAllWork?.();
+
+        _lucideCreateIcons();
+        showToast("All work cleared.", "success");
+        return true;
+      };
+      if (btnClear) btnClear.addEventListener("click", () => clearAllWorkspace());
+
+      // --- Cover (js/cover-maker.js): a 9:16 picture with a Khmer title, saved beside the video ---
+      // Each tab keeps its own (proj.cover, made when the editor first opens or the box is ticked);
+      // an export of a tab whose cover is on saves "<video name>_cover.jpg" next to the video.
+      const KHMER_LETTER = /[ក-៿]/;
+      const khmerTabTitle = (proj) => (proj && KHMER_LETTER.test(proj.tabTitle || "") ? proj.tabTitle : "");
+      // The tab's video for the cover's frame: the player's for the open tab, else the tab's own.
+      const coverSourceOf = (proj) => {
+        if (!proj || proj.isAudioOnly) return null;
+        const isOpen = projects[activeProjectIndex] === proj;
+        const src = isOpen ? mainVideo.currentSrc || mainVideo.src : proj.previewBlobUrl || proj.blobUrl;
+        if (!src) return null;
+        return {
+          src,
+          flipH: isOpen ? isFlippedH : !!proj.isFlippedH,
+          flipV: isOpen ? isFlippedV : !!proj.isFlippedV,
+          time: isOpen ? mainVideo.currentTime || 0 : proj.currentTime || 0,
+        };
+      };
+      // Khmer titles to pick from: the tab's name and Title AI's ideas for it.
+      const coverIdeasOf = (proj) => [khmerTabTitle(proj), ...((proj && proj.titleIdeas && proj.titleIdeas.suggestions) || []).map((s) => s && s.khmerTitle)].filter(Boolean);
+
+      // "Also as the first frame": the cover drawn over the export's first frames (Telegram,
+      // phones and Reels show the first frame as the video's picture; render_service.js
+      // coverFrameFilters). One setting for every tab, on unless turned off.
+      const COVER_FIRST_FRAME_KEY = "aiDubberCoverFirstFrame";
+      const coverFirstFrameOn = () => localStorage.getItem(COVER_FIRST_FRAME_KEY) !== "0";
+      const refreshCoverRow = () => {
+        const proj = projects[activeProjectIndex];
+        const box = document.getElementById("render-cover-enabled");
+        const summary = document.getElementById("render-cover-summary");
+        if (!box || !summary || !window.coverMaker) return;
+        const cover = proj && proj.cover;
+        box.checked = !!(cover && cover.enabled);
+        const first = document.getElementById("render-cover-first-frame");
+        if (first) {
+          first.checked = coverFirstFrameOn();
+          first.disabled = !box.checked;
+          first.closest("label")?.classList.toggle("opacity-50", !box.checked);
+        }
+        const title = cover ? cover.title.replace(/\s*\n\s*/g, " ").trim() : "";
+        summary.textContent = title || (cover ? "No title yet: Edit cover to write one." : "A frame of the video with a Khmer title, saved as …_cover.jpg");
+        window.coverMaker.thumb(document.getElementById("render-cover-thumb"), cover || window.coverMaker.fresh(khmerTabTitle(proj)), coverSourceOf(proj)).catch(() => {});
+      };
+
+      const openCoverEditor = () => {
+        const proj = projects[activeProjectIndex];
+        if (!proj || !window.coverMaker) return showToast("Open a tab first.", "warning");
+        window.coverMaker.open({
+          cover: proj.cover || null,
+          title: khmerTabTitle(proj),
+          source: coverSourceOf(proj),
+          currentTime: () => mainVideo.currentTime || 0,
+          ideas: coverIdeasOf(proj),
+          // "Save JPG now": the export folder, named after the video this export will make.
+          saveTarget: () => ({
+            folder: (exportPath || "").trim(),
+            name: (renderFilenameInput && renderFilenameInput.value.trim()) || `${(proj.file?.name || "video").replace(/\.[^/.]+$/, "")}_Dubbed.mp4`,
+          }),
+          onChange: (cover) => { proj.cover = cover; },
+          onClose: () => refreshCoverRow(),
+        });
+      };
+      document.getElementById("render-cover-edit")?.addEventListener("click", openCoverEditor);
+      document.getElementById("render-cover-thumb-btn")?.addEventListener("click", openCoverEditor);
+      document.getElementById("render-cover-first-frame")?.addEventListener("change", (e) => {
+        localStorage.setItem(COVER_FIRST_FRAME_KEY, e.target.checked ? "1" : "0");
+      });
+      document.getElementById("render-cover-enabled")?.addEventListener("change", (e) => {
+        const proj = projects[activeProjectIndex];
+        if (!proj || !window.coverMaker) return;
+        proj.cover = { ...(proj.cover || window.coverMaker.fresh(khmerTabTitle(proj))), enabled: e.target.checked };
+        if (proj.cover.time === null) proj.cover.time = mainVideo.currentTime || 0;
+        refreshCoverRow();
+      });
+
+      // The JPEG of a tab's cover for its export (a promise), or null: no cover, cover off or an
+      // audio export. Drawn when the export starts, while the tab's video is still at hand.
+      const coverJpegFor = (proj, audioOnly) => {
+        if (audioOnly || !proj || !proj.cover || !proj.cover.enabled || !window.coverMaker) return null;
+        const jpeg = window.coverMaker.render(proj.cover, coverSourceOf(proj));
+        jpeg.catch(() => {}); // reported by saveCoverBeside
+        return jpeg;
+      };
+      // The cover's JPEG put in an export's form as "coverFrame". A cover that fails to draw is
+      // left out (saveCoverBeside says why); the export goes on.
+      const addCoverFrame = async (formData, jpegPromise) => {
+        if (!jpegPromise) return;
+        try {
+          const m = /^data:image\/jpeg;base64,(.+)$/.exec(await jpegPromise);
+          if (!m) return;
+          const bin = atob(m[1]);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          formData.set("coverFrame", new Blob([bytes], { type: "image/jpeg" }), "cover.jpg");
+        } catch (_) { }
+      };
+      // After an export: the cover beside the video. A cover that fails never fails the export.
+      const saveCoverBeside = async (jpegPromise, outputPath, label) => {
+        if (!jpegPromise || !outputPath) return;
+        try {
+          const where = await window.coverMaker.save(await jpegPromise, { outputPath });
+          showToast(`Cover saved: ${String(where).split(/[\\/]/).pop()}`, "success");
+        } catch (e) {
+          showToast(`${label ? `"${label}": ` : ""}the cover was not saved - ${e.message}`, "warning");
+        }
+      };
 
       // --- Custom Render Success Modal Logic ---
       const modalRenderSuccess = document.getElementById("modal-render-success");
@@ -25327,6 +26535,10 @@
           }
         }
 
+        // Intro & Outro joins onto the picture: not for an Audio Only export.
+        document.getElementById("render-branding-row")?.classList.toggle("hidden", isAudio);
+        document.getElementById("render-cover-row")?.classList.toggle("hidden", isAudio); // a cover goes with a video
+
         // Show/hide blur background row — only hide when Audio Only
         const blurRow = document.getElementById("render-bg-blur-row");
         if (blurRow) {
@@ -25430,6 +26642,7 @@
 
         const defaultExt = isSrtOnly ? ".mp3" : ".mp4";
         renderFilenameInput.value = `${baseName}_${langSuffix}_Dubbed${defaultExt}`;
+        refreshCoverRow();
 
         // Show audio format dropdown immediately if SRT Only
         if (isSrtOnly) {
@@ -25464,6 +26677,7 @@
         }
 
         modalRenderConfig.classList.remove("hidden");
+        window.introOutro?.load(); // Intro & Outro preset (js/intro-outro.js)
         setTimeout(() => {
           modalRenderConfig.classList.add("opacity-100");
           renderConfigPanel.classList.add("scale-100");
@@ -25589,14 +26803,14 @@
         // STEP 1: Render button clicked
         btnRender.addEventListener("click", async () => {
           if (!exportPath || exportPath.trim() === "") {
-            showToast("Please set the 'Save Path' in Settings first.", "error");
+            showToast("Please choose a 'Video save folder' in Settings ➔ Export first.", "error");
             document.getElementById("btn-open-settings").click(); // Auto-open settings for them
             return; // Stop execution
           }
 
           const _exportPathCheck = await window.electronAPI.checkPathExists(exportPath);
           if (!_exportPathCheck.exists) {
-            showToast("Your 'Save Path' no longer exists. Please update it in Settings.", "error");
+            showToast("Your 'Video save folder' no longer exists. Please choose it again in Settings ➔ Export.", "error");
             highlightSettingsField("setting-export-path");
             return;
           }
@@ -25656,7 +26870,7 @@
 
             const _renderPathCheck = await window.electronAPI.checkPathExists(activeRenderExportPath);
             if (!_renderPathCheck.exists) {
-              showToast("Your 'Save Path' no longer exists. Please update it in Settings.", "error");
+              showToast("Your 'Video save folder' no longer exists. Please choose it again in Settings ➔ Export.", "error");
               highlightSettingsField("setting-export-path");
               return;
             }
@@ -25926,6 +27140,9 @@
             });
             (targetProject._pollers = targetProject._pollers || []).push(renderProgressInterval);
 
+            // The cover is drawn now, while this tab's video is in the player.
+            const coverJpeg = coverJpegFor(targetProject, configData.audioOnly);
+            if (coverFirstFrameOn()) await addCoverFrame(formData, coverJpeg);
             try {
               // A request lost to a network change waits for the server's render (sendRender).
               const data = await sendRender(formData, renderToken, targetProject.renderAbortController.signal, { waitIfBusy: false });
@@ -25935,6 +27152,8 @@
                 if (projects[activeProjectIndex] === targetProject) {
                   openRenderSuccessModal(activeRenderExportPath);
                 }
+                saveCoverBeside(coverJpeg, data.outputPath);
+                if (data.warning) showToast(data.warning, "warning"); // e.g. an intro/outro clip left out
               } else if (data.status === 409) {
                 showToast("Another project is already rendering. Use \"Add to Queue\" instead so this one starts automatically when it's done.", "error");
               } else {
@@ -26391,6 +27610,8 @@
               progress: 0,
               projectLabel: proj.file.name,
               ...snapshot,
+              _cover: coverJpegFor(proj, _isAudioQueue), // saved beside the video once it is exported
+              _coverFirstFrame: coverFirstFrameOn(), // and drawn as its first frames
             });
 
             closeRenderConfigModal();
@@ -26477,6 +27698,8 @@
                 progress: 0,
                 projectLabel: proj.file.name,
                 ...snapshot,
+                _cover: coverJpegFor(proj, _isAudioBatch), // saved beside the video once it is exported
+                _coverFirstFrame: coverFirstFrameOn(), // and drawn as its first frames
               });
               addedCount++;
             });
@@ -26673,7 +27896,7 @@
         async function requestTitleIdeas({ originalTitle = "", subtitlesContent = "", projectSubtitles = [] }) {
           const activeModel = localStorage.getItem("aiDubberModel") || "gemini-3.8-flash";
           const keys = JSON.parse(localStorage.getItem("aiDubberApiKeys") || "[]").filter(Boolean);
-          if (!keys.length && !window.textAi?.ready()) throw new Error("Please enter your Gemini API Key in Settings ➔ General.");
+          if (!keys.length && !window.textAi?.ready()) throw new Error("Please enter your Gemini API Key in Settings ➔ API Keys.");
           const res = await fetch("http://localhost:3001/api/suggest-movie-title", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -26855,7 +28078,7 @@
                 proj.titleIdeas = { status: "done", suggestions, synopsis, sig, auto: true, at: Date.now() };
                 if (projects[activeProjectIndex] === proj) {
                   if (titleDrawerOpen()) showTitleIdeasForActiveTab();
-                  else showToast(`✨ ${suggestions.length} title ideas are ready for "${projectTabName(proj)}" - Quick Tools › Movie Title Ideas`, "info");
+                  else showToast(`✨ ${suggestions.length} title ideas are ready for "${projectTabName(proj)}" - AI Dubbing › Title Ideas`, "info");
                 }
               } catch (err) {
                 proj.titleIdeas = { status: "failed", error: err.message || String(err), sig, auto: true };
@@ -27188,6 +28411,7 @@
               }
             });
 
+            if (item._coverFirstFrame) await addCoverFrame(formData, item._cover);
             // A request lost to a network change waits for the server's render (sendRender).
             const result = await sendRender(formData, renderToken, abortCtrl.signal);
             if (!result.success) throw new Error(result.error || "Render failed");
@@ -27197,6 +28421,8 @@
             item.progress = 100;
             updateQueueCard();
             showToast(`Queue: "${item.config.outputFileName}" done! ✅`, "success");
+            saveCoverBeside(item._cover, item.outputPath, item.config.outputFileName);
+            if (result.warning) showToast(`Queue: "${item.config.outputFileName}" - ${result.warning}`, "warning");
           } catch (err) {
             if (err.name === "AbortError") {
               item.status = "cancelled";
@@ -27270,15 +28496,12 @@
         // exports instead of rendering them again. onlyPaths: the part's own tabs (their video
         // files) - a tab opened for something else is never exported as part of the series.
         // exportDir: the series' own export folder (made when the first video is written there).
-        const queueAllTabsForSeries = (tag = null, onlyPaths = null, exportDir = null) => {
+        // logoCopies: each video tab also gets a logo-only copy, "<name>_Dubbed_logo.mp4" (its
+        // lineup { logoOnly: true }: the preset's logo, no banner or clips), right after it.
+        const queueAllTabsForSeries = (tag = null, onlyPaths = null, exportDir = null, logoCopies = false) => {
           saveCurrentProjectState();
           const items = new Set();
-          projects.forEach((proj) => {
-            if (!proj.file) return;
-            if (onlyPaths && !onlyPaths.includes(proj.videoFilePath)) return;
-            const audioOnly = !!proj.isAudioOnly || SERIES_AUDIO_FILE_RE.test(proj.videoFilePath || proj.file.name || "");
-            const baseName = (proj.file.name || "video").replace(/\.[^/.]+$/, "");
-            const fileName = `${baseName}_${proj.targetLanguage || targetLanguage || "Khmer"}_Dubbed.${audioOnly ? "mp3" : "mp4"}`;
+          const queue = (proj, fileName, audioOnly, logoOnly) => {
             // A waiting or running item of another series run (an earlier dub of the same files)
             // is not this part's export.
             const queued = renderQueue.find((i) => i.projectLabel === proj.file.name && i.config?.outputFileName === fileName &&
@@ -27289,8 +28512,18 @@
             }
             const item = { status: "pending", progress: 0, projectLabel: proj.file.name, seriesTag: tag, ...buildConfigSnapshot(proj, fileName, audioOnly, "mp3") };
             if (exportDir) item.config.exportPath = exportDir;
+            if (logoOnly) item.config.lineup = { logoOnly: true };
             renderQueue.push(item);
             items.add(item);
+          };
+          projects.forEach((proj) => {
+            if (!proj.file) return;
+            if (onlyPaths && !onlyPaths.includes(proj.videoFilePath)) return;
+            const audioOnly = !!proj.isAudioOnly || SERIES_AUDIO_FILE_RE.test(proj.videoFilePath || proj.file.name || "");
+            const baseName = (proj.file.name || "video").replace(/\.[^/.]+$/, "");
+            const stem = `${baseName}_${proj.targetLanguage || targetLanguage || "Khmer"}_Dubbed`;
+            queue(proj, `${stem}.${audioOnly ? "mp3" : "mp4"}`, audioOnly, false);
+            if (logoCopies && !audioOnly) queue(proj, `${stem}_logo.mp4`, false, true);
           });
           updateQueueBadge();
           renderQueueList();
@@ -27320,7 +28553,9 @@
             failed: items.filter((i) => i.status === "error").length,
             cancelled: items.filter((i) => i.status === "cancelled" || i.status === "pending").length,
             stopped: queueStops !== stopsBefore,
-            outputs: items.map((i) => (i.status === "done" && i.outputPath) || null), // in tab order
+            // In tab order; a tab's logo-only copy (Dub Whole Series) apart from its export.
+            outputs: items.filter((i) => !i.config?.lineup?.logoOnly).map((i) => (i.status === "done" && i.outputPath) || null),
+            logoOutputs: items.filter((i) => i.config?.lineup?.logoOnly).map((i) => (i.status === "done" && i.outputPath) || null),
           };
         };
         // Dub Whole Series' Stop: only the series' own exports stop. The user's own queue items keep
@@ -27349,8 +28584,13 @@
             if (!proj) return;
             const audioOnly = /\.mp3$/i.test(item.config?.outputFileName || "");
             const exportDir = item.config.exportPath; // the series' own folder
+            // Its place in a joined video and the series cover it opens with (setIntroOutroPlaces).
+            const { introOutro, lineup, coverFrameStash } = item.config;
             Object.assign(item, buildConfigSnapshot(proj, item.config.outputFileName, audioOnly, "mp3"));
             if (exportDir) item.config.exportPath = exportDir;
+            if (coverFrameStash) item.config.coverFrameStash = coverFrameStash;
+            if (lineup) item.config.lineup = lineup;
+            else if (introOutro) item.config.introOutro = introOutro;
             refreshed++;
           });
           return refreshed;
@@ -27382,7 +28622,18 @@
           renderQueueList();
           return items;
         };
-        window.seriesRenderApi = { queueAllTabs: queueAllTabsForSeries, renderItems: renderSeriesItems, stop: stopRenderQueue, stopItems: stopSeriesItems, refreshItems: refreshSeriesItems, restoreItems: restoreSeriesItems, stops: () => queueStops };
+        // Clear All Data / Clear all old work: the whole export list goes (not while it renders -
+        // the caller refuses then). The exported files stay on disk.
+        const clearRenderQueue = () => {
+          if (queueRunning) return false;
+          renderQueue = [];
+          queueWanted.clear();
+          renderQueueList();
+          updateQueueBadge();
+          hideQueueCard();
+          return true;
+        };
+        window.seriesRenderApi = { queueAllTabs: queueAllTabsForSeries, renderItems: renderSeriesItems, stop: stopRenderQueue, stopItems: stopSeriesItems, refreshItems: refreshSeriesItems, restoreItems: restoreSeriesItems, stops: () => queueStops, isRunning: () => queueRunning, clear: clearRenderQueue };
 
         // Initial render of empty queue UI
         renderQueueList();
@@ -28114,14 +29365,43 @@
       }
 
       // ── STEP 2: Release all blob URLs for this project ──
+      // The tab on screen: let go of its video and BGM first. A player still pointing at a
+      // revoked blob reads it again and fails with ERR_FILE_NOT_FOUND. The next tab's restore
+      // sets both again.
+      const onScreen = index === activeProjectIndex;
+      if (onScreen) {
+        mainVideo.pause();
+        mainVideo.removeAttribute("src");
+        mainVideo.load();
+        if (typeof bgmAudio !== "undefined" && bgmAudio) {
+          bgmAudio.pause();
+          bgmAudio.removeAttribute("src");
+          bgmAudio.load();
+        }
+      }
+      // What the closed tab holds. The tab on screen lives in the globals: its p.* copies are from
+      // the last tab switch (blobs made since are only in the globals), and its p.pastStates keeps
+      // undo steps the global history has dropped since (maxPastStates) - both are swept, or
+      // their blobs stay allocated until the app restarts. (Revoking a blob twice is harmless.)
+      const closedSubs = onScreen ? [...(p.subtitles || []), ...subtitles] : p.subtitles || [];
+      const closedDetached = onScreen ? [...(p.detachedAudios || []), ...detachedAudios] : p.detachedAudios || [];
+      const closedBgms = onScreen ? [p.bgmTrack, bgmTrack] : [p.bgmTrack];
+      // The closed tab's own undo history. The global pastStates belongs to the tab on screen:
+      // sweeping it when a background tab closes revoked the on-screen tab's BGM blob (every
+      // snapshot holds a copy of bgmTrack), so its BGM failed with ERR_FILE_NOT_FOUND - as when
+      // hands-free closes a finished part's tabs.
+      const closedHistory = [...new Set(onScreen ? [...pastStates, ...(p.pastStates || [])] : p.pastStates || [])];
+
       if (p.blobUrl && p.blobUrl.startsWith("blob:")) {
         URL.revokeObjectURL(p.blobUrl);
       }
-      if (p.bgmTrack && p.bgmTrack.src && p.bgmTrack.src.startsWith("blob:")) {
-        URL.revokeObjectURL(p.bgmTrack.src);
-      }
+      closedBgms.forEach((bgm) => {
+        if (bgm && bgm.src && bgm.src.startsWith("blob:")) {
+          URL.revokeObjectURL(bgm.src);
+        }
+      });
       // Release A1 audio blob URLs held by each subtitle row
-      (p.subtitles || []).forEach((sub) => {
+      closedSubs.forEach((sub) => {
         if (sub.audioUrl && sub.audioUrl.startsWith("blob:")) {
           URL.revokeObjectURL(sub.audioUrl);
         }
@@ -28130,7 +29410,7 @@
         }
       });
       // Split/detached clips hold blob URLs too — same cleanup as subtitles
-      (p.detachedAudios || []).forEach((a) => {
+      closedDetached.forEach((a) => {
         if (a.url && a.url.startsWith("blob:")) {
           URL.revokeObjectURL(a.url);
         }
@@ -28138,8 +29418,9 @@
           URL.revokeObjectURL(a.file);
         }
       });
+
       // Also revoke any A1 blobs frozen in undo history for this project
-      pastStates.forEach((state) => {
+      closedHistory.forEach((state) => {
         (state.subs || []).forEach((sub) => {
           if (sub.audioUrl && sub.audioUrl.startsWith("blob:")) {
             URL.revokeObjectURL(sub.audioUrl);
@@ -28151,7 +29432,7 @@
       // Also sweep pastStates snapshots — they may reference subtitle IDs from this
       // project that no longer exist, and their audioUrls point to server files
       // that will be cleaned up by cache-clear or server restart.
-      const closedSubIds = new Set([...(p.subtitles || []).map((s) => s.id), ...(p.detachedAudios || []).map((a) => a.id)]);
+      const closedSubIds = new Set([...closedSubs.map((s) => s.id), ...closedDetached.map((a) => a.id)]);
 
       // Destroy live Audio elements for current subtitles
       closedSubIds.forEach((id) => {
@@ -28167,7 +29448,7 @@
 
       // Also destroy any Audio elements that were cached for undo-snapshot subtitles
       // (pastStates may hold subtitle IDs not in the current subtitles array)
-      pastStates.forEach((state) => {
+      closedHistory.forEach((state) => {
         (state.subs || []).forEach((sub) => {
           if (!closedSubIds.has(sub.id)) return; // only clean up this project's subs
           const audio = activeAudios[sub.id];
@@ -28186,8 +29467,9 @@
         }
       });
 
-      // Clear undo history — it belongs to the closed project, not the next one
-      pastStates = [];
+      // Clear the closed tab's undo history (the tab on screen keeps its own)
+      if (onScreen) pastStates = [];
+      p.pastStates = [];
 
       // ── STEP 4: Remove from array ──
       projects.splice(index, 1);

@@ -13,7 +13,7 @@ const { createPreviewService } = require('./media_preview');
 const { createAudioRepair } = require('./audio_repair');
 const { createEpisodeJoiner } = require('./episode_joiner');
 const { createVideoSplitter } = require('./video_splitter');
-const { renderVideo, cancelRender, getRenderProgress, renderingCount, renderingOutputs, setSearchBusy, isSearchBusy, detectAvailableEncoders } = require('./render_service');
+const { renderVideo, cancelRender, getRenderProgress, renderingCount, renderingOutputs, setSearchBusy, isSearchBusy, detectAvailableEncoders, probeMediaFile } = require('./render_service');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -86,7 +86,7 @@ pcProfile.readSlowFacts().then(() => {
 const { memoryGuard } = require('./lib/memory-guard');
 // Which Gemini keys are resting (refused, or over a limit) - kept on disk across restarts.
 // Shared with the other copy of the app (installed / repo), so one doesn't re-ask keys the other found resting.
-const { KEY_REST_FILE, KEY_REST_LEGACY_FILES } = require('./lib/paths');
+const { KEY_REST_FILE, KEY_REST_LEGACY_FILES, EDGE_ROUTE_FILE, BRANDING_FILE } = require('./lib/paths');
 const keyRest = require('./lib/key-rest').createKeyRest({ file: KEY_REST_FILE, legacyFiles: KEY_REST_LEGACY_FILES });
 process.on('exit', () => keyRest.save());
 const { createTtsWorker } = require('./lib/tts-worker');
@@ -771,8 +771,15 @@ const bgmChildren = new Map(); // jobId -> running separator process, so Stop ca
 // (MVSEP-CDX23, needs the Demucs Python), takes the music out of the finished BGM and keeps
 // the sound effects. Its result is cached on its own key, so turning the setting on reuses
 // a tab's earlier voice/BGM split. The model is downloaded to <storage>/models (kept across
-// app updates).
+// app updates). "Keep: Music only" (bgmKeep 'music') runs the same pass but keeps the music
+// stem and drops the effects; it has its own cache key.
 const NO_MUSIC_MODEL = '+nomusic:cdx23-dbb4db15';
+const MUSIC_ONLY_MODEL = '+musiconly:cdx23-dbb4db15';
+const BGM_KEEP_CHOICES = ['sfx', 'music'];
+// What the app is told about a BGM that went through the music pass.
+function musicPassResult(keep) {
+    return keep === 'music' ? { musicOnly: true, bgmKeep: 'music' } : { musicRemoved: true, bgmKeep: 'sfx' };
+}
 const MUSIC_MODEL_DIR = path.join(STORAGE_BASE, 'models');
 const bgmMusicJobs = new Map(); // jobId -> what the music pass needs, until it starts
 
@@ -856,7 +863,7 @@ async function removeMusicFromBgm(jobId, bgmPath, vocalPath, extra, music) {
     const workDir = path.join(SEPARATED_DIR, 'bgm-work', `${String(jobId).replace(/[^\w.-]/g, '_')}_nomusic`);
     try { fs.mkdirSync(workDir, { recursive: true }); } catch (e) {}
     const pyArgs = ['--remove-music', '--input', bgmPath, '--output', workDir, '--model-dir', MUSIC_MODEL_DIR,
-        '--threads', String(pickSeparatorThreads(os.cpus().length, music.parallelJobs))];
+        '--keep', music.keep, '--threads', String(pickSeparatorThreads(os.cpus().length, music.parallelJobs))];
     if (music.demucsFolder) pyArgs.push('--demucs-folder', music.demucsFolder);
     if (!music.useGPU || await lendVoxCpmGpu(music.voxServerUrl) === 'cpu') pyArgs.push('--device', 'cpu');
     await waitForBgmMemory(jobId, 'music');
@@ -919,8 +926,8 @@ async function removeMusicFromBgm(jobId, bgmPath, vocalPath, extra, music) {
             }
         } catch (e) {}
     }
-    console.log(`[Remove Music] Job ${jobId}: music removed from the BGM (${data.device || 'cpu'}).`);
-    bgmJobs.set(jobId, bgmDoneJob(outBgm, outVocal, { ...extra, musicRemoved: true }));
+    console.log(`[Remove Music] Job ${jobId}: ${music.keep === 'music' ? 'sound effects removed, music kept' : 'music removed from the BGM'} (${data.device || 'cpu'}).`);
+    bgmJobs.set(jobId, bgmDoneJob(outBgm, outVocal, { ...extra, ...musicPassResult(music.keep) }));
 }
 
 // Cached stems not used for 14 days, work folders left by a crash or Stop, and the FFmpeg
@@ -1079,17 +1086,20 @@ app.post('/api/remove-vocals', upload.any(), async (req, res) => {
     if (!BGM_ENGINES.includes(engine)) engine = DEFAULT_BGM_ENGINE;
     const cacheKey = (sourcePath && engine !== 'ffmpeg') ? cacheKeyForFile(sourcePath, engine, bgmEngineModel(engine)) : null;
     const removeMusic = req.body.removeMusic === true || req.body.removeMusic === 'true';
-    const noMusicKey = (removeMusic && sourcePath && engine !== 'ffmpeg') ? cacheKeyForFile(sourcePath, engine, bgmEngineModel(engine) + NO_MUSIC_MODEL) : null;
+    const bgmKeep = BGM_KEEP_CHOICES.includes(req.body.bgmKeep) ? req.body.bgmKeep : 'sfx';
+    const musicPassModel = bgmKeep === 'music' ? MUSIC_ONLY_MODEL : NO_MUSIC_MODEL;
+    const noMusicKey = (removeMusic && sourcePath && engine !== 'ffmpeg') ? cacheKeyForFile(sourcePath, engine, bgmEngineModel(engine) + musicPassModel) : null;
 
     const cachedNoMusic = lookupCachedStems(SEPARATED_DIR, noMusicKey);
     if (cachedNoMusic) {
-        console.log(`[Vocal Separator] Job ${jobId}: reusing cached ${engine} stems without music for ${path.basename(sourcePath)}`);
-        bgmJobs.set(jobId, bgmDoneJob(cachedNoMusic.bgm, cachedNoMusic.vocal, { method: cachedNoMusic.method || engine, requestedEngine: engine, cached: true, musicRemoved: true }));
+        console.log(`[Vocal Separator] Job ${jobId}: reusing cached ${engine} stems (${bgmKeep === 'music' ? 'music only' : 'without music'}) for ${path.basename(sourcePath)}`);
+        bgmJobs.set(jobId, bgmDoneJob(cachedNoMusic.bgm, cachedNoMusic.vocal, { method: cachedNoMusic.method || engine, requestedEngine: engine, cached: true, ...musicPassResult(bgmKeep) }));
         return res.json({ success: true, jobId: jobId, status: 'processing' });
     }
     if (removeMusic) {
         bgmMusicJobs.set(jobId, {
             engine,
+            keep: bgmKeep,
             cacheKey: noMusicKey,
             sourcePath,
             useGPU: req.body.useGPU === true || req.body.useGPU === 'true',
@@ -1476,16 +1486,20 @@ function queueTtsTask(task) {
 // 5: Kept moderate to prevent Microsoft from turning lines away with "No audio was received" (rate-limiting).
 const TTS_LINES_AT_ONCE = 5;
 let ttsTrimNotesShown = 0;
+// As in v1.19.3: the worker gets as many lines as the generator voices at once, and a refused
+// line keeps its place while it is tried again, so fewer requests go out while Microsoft refuses.
+// (v1.20.0 handed it 10 and let waiting lines give their place away; Generate was slower.)
 const ttsWorker = createTtsWorker({
     maxInFlight: TTS_LINES_AT_ONCE,
     // Only for a stuck generator. A line answers well before this there: Microsoft's refusals
-    // come back within seconds (up to 10 tries, ~30 s of waits between them), and a try that
-    // hangs (30 s limit each) ends the line on the 3rd.
+    // come back within seconds (5 rounds, each server once per round, ~9 s of waits between
+    // them), and a try that hangs (30 s limit each) ends the line by the 3rd round (180 s at most).
     timeoutMs: 240000,
     spawnWorker: () => {
         if (!PYTHON_CMD) throw new Error('No Python');
         const child = spawn(PYTHON_CMD, [getPythonScriptPath('tts_generator.py'), '--serve', '--concurrency', String(TTS_LINES_AT_ONCE)], {
-            env: { ...PYTHON_ENV, DR_FFMPEG_PATH: getFFmpegBinary() }, // FFmpeg trims each clip's silence
+            // FFmpeg trims each clip's silence; the route file says which Microsoft server last worked.
+            env: { ...PYTHON_ENV, DR_FFMPEG_PATH: getFFmpegBinary(), DR_EDGE_ROUTE_FILE: EDGE_ROUTE_FILE },
             windowsHide: true,
         });
         trackProcess(child);
@@ -1493,6 +1507,7 @@ const ttsWorker = createTtsWorker({
     },
     // Same notes as logTtsTrimNotes, capped over the worker's life instead of per process.
     onLog: (line) => {
+        if (line.startsWith('[Edge-TTS]')) return console.log(line); // moved to Microsoft's other voice server
         if (!line.startsWith('[TTS trim]')) return;
         if (++ttsTrimNotesShown <= 50) console.warn(line);
         else if (ttsTrimNotesShown === 51) console.warn('[TTS trim] ...more clips kept their original padding (not logged)');
@@ -1617,7 +1632,7 @@ app.post('/api/generate-audio', (req, res) => {
 
         child = spawn(PYTHON_CMD, buildTtsArgv({
             script: pyScript, text, voice, rate: prosody.rate, pitch: prosody.pitch, volume: prosody.volume, output: outFile
-        }), { env: { ...PYTHON_ENV, DR_FFMPEG_PATH: getFFmpegBinary() } }); // FFmpeg trims each clip's silence
+        }), { env: { ...PYTHON_ENV, DR_FFMPEG_PATH: getFFmpegBinary(), DR_EDGE_ROUTE_FILE: EDGE_ROUTE_FILE } }); // as the worker's
         trackProcess(child);
 
         let output = '';
@@ -1900,6 +1915,12 @@ app.use('/api', require('./routes/render')({
     upload, renderVideo, cancelRender, getRenderProgress, renderingCount, renderingOutputs, searchBusy: isSearchBusy, audioRepair,
     maxRenders: () => pcProfile.limits().renders,
     memoryHold: () => memoryGuard.holdReason('render'),
+    branding: require('./lib/branding').createBranding({
+        file: BRANDING_FILE, probe: probeMediaFile,
+        ffmpeg: getFFmpegBinary, bannerDir: path.join(SEPARATED_DIR, 'sponsor-banners'),
+    }),
+    embedCover: (video, cover) => require('./lib/embed-cover').embedCover({ ffmpeg: getFFmpegBinary(), video, cover, trackProcess }),
+    coverHead: (video, cover, attach) => require('./lib/cover-frame').coverHead({ ffmpeg: getFFmpegBinary(), ffprobe: getFFprobeBinary(), video, cover, attach, trackProcess }),
 }));
 // On-screen subtitle detection (the render blurs them while they show).
 const textDetect = require('./text_detect_service').createTextDetectService({

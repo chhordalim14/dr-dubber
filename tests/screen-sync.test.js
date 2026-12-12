@@ -243,3 +243,87 @@ describe('no subtitle without a line, no line late', () => {
         assert.deepEqual(SS.uncoveredLines(shown, []).map((l) => l.text), ['她有律师函']);
     });
 });
+
+// Gemini Web joins short lines into long ones and guesses their times (2026-12-03, 6 parts: 63
+// of 935 "missing" on-screen lines were already said by a nearby line, so they were said twice).
+describe('a long line is not said again by the lines it already holds', () => {
+    // Real case: one transcribed line for three on-screen lines; its times covered only two.
+    const shown = [
+        { start: 34.003, end: 34.804, text: '不管你想干啥' },
+        { start: 34.804, end: 35.57, text: '我警告你' },
+        { start: 35.57, end: 36.67, text: '我对你没意思' },
+        { start: 36.67, end: 38.037, text: '还有我们俩对象都没处过' },
+        { start: 38.037, end: 38.971, text: '我怎么会嫁给你' },
+        { start: 38.971, end: 40.904, text: '如果你真想和我处对象' },
+    ];
+    const subs = [
+        sub(34.0, 34.8, '不管你想干啥，我警告你。'),
+        sub(34.8, 38.03, '我对你没意思。还有我们俩对象都没处过，我怎么会嫁给你？'),
+        sub(38.97, 40.9, '如果你真想和我处对象'),
+    ];
+    // What the app had decided: "我警告你" wrongly given to the long line, "我怎么会嫁给你" to no one.
+    const app = () => [
+        { start: 34.003, end: 34.804, parts: null },
+        { start: 34.804, end: 38.037, parts: [{ start: 34.804, end: 35.57, share: 0.2 }, { start: 35.57, end: 36.67, share: 0.3 }, { start: 36.67, end: 38.037, share: 0.5 }] },
+        { start: 38.971, end: 40.904, parts: null },
+    ];
+
+    test('the next on-screen line joins it as one more part; nothing is left to say again', () => {
+        const before = app();
+        assert.deepEqual(SS.uncoveredLines(shown, before).map((l) => l.text), ['我怎么会嫁给你']);
+        const m = SS.absorbContained(subs, shown, app());
+        near(m[1].end, 38.971, 'the long line now lasts through its last on-screen line');
+        assert.equal(m[1].parts.length, 4);
+        near(m[1].parts.reduce((a, p) => a + p.share, 0), 1, 'shares add up');
+        assert.deepEqual(SS.uncoveredLines(shown, m), []);
+        assert.deepEqual(m[2], app()[2], 'the next subtitle is untouched');
+    });
+
+    test('a line the subtitle does not hold, or has already shown, stays a line of its own', () => {
+        const other = [...shown.slice(0, 4), { start: 38.037, end: 38.971, text: '你们都饿了吧' }, shown[5]];
+        assert.deepEqual(SS.uncoveredLines(other, SS.absorbContained(subs, other, app())).map((l) => l.text), ['你们都饿了吧']);
+        // Said once more by the actor: the long line's letters are already all shown.
+        const again = [...shown.slice(0, 4), { start: 38.037, end: 38.971, text: '还有我们俩对象都没处过' }, shown[5]];
+        assert.deepEqual(SS.uncoveredLines(again, SS.absorbContained(subs, again, app())).map((l) => l.text), ['还有我们俩对象都没处过']);
+    });
+
+    test('a short call ("你") and a line far after it are left alone', () => {
+        const short = [...shown.slice(0, 4), { start: 38.037, end: 38.971, text: '你' }];
+        assert.equal(SS.absorbContained(subs, short, app())[1].end, 38.037);
+        const far = [...shown.slice(0, 4), { start: 42, end: 43, text: '我怎么会嫁给你' }];
+        assert.equal(SS.absorbContained(subs.slice(0, 2), far, app().slice(0, 2))[1].end, 38.037);
+    });
+});
+
+describe('a line Gemini Web put far from its words finds them', () => {
+    // Real case (2026-11-18): lines Gemini Web put at 116.5-117.5 s, shown from 118 s on.
+    const shown = [
+        { start: 110.98, end: 113.05, text: '嗯到菜园子来摘点菜' },
+        { start: 125.45, end: 127.69, text: '哎呀两位这么客气干啥' },
+        { start: 127.78, end: 128.65, text: '我帮你们摘' },
+        { start: 128.65, end: 130.15, text: '八两帮我摘几个西红柿' },
+        { start: 145.35, end: 146.52, text: '我说两位祖宗' },
+    ];
+    const subs = [
+        sub(110.98, 113.05, '嗯，到菜园子来摘点菜。'),
+        sub(116.81, 117.5, '哎呀，两位，这么客气干啥？我帮你们摘。'),
+        sub(145.35, 146.52, '我说两位祖宗'),
+    ];
+    const matched = () => [{ start: 110.98, end: 113.05, parts: null }, null, { start: 145.35, end: 146.52, parts: null }];
+
+    test('matched to the run of its own on-screen lines, between its neighbours', () => {
+        const m = SS.matchRuns(subs, shown, matched());
+        near(m[1].start, 125.45, 'starts with its first line');
+        near(m[1].end, 128.65, 'ends with its last');
+        assert.equal(m[1].parts.length, 2);
+        assert.deepEqual(SS.uncoveredLines(shown, m).map((l) => l.text), ['八两帮我摘几个西红柿'], 'the next line is not its words');
+    });
+
+    test('never past a matched neighbour, never further than 30 s, never only part of its words', () => {
+        const blocked = [{ start: 110.98, end: 113.05, parts: null }, null, { start: 120, end: 121, parts: null }];
+        assert.equal(SS.matchRuns(subs, shown, blocked)[1], null);
+        assert.equal(SS.matchRuns([subs[0], sub(80, 81, subs[1].text), subs[2]], shown, matched())[1], null);
+        const half = shown.filter((l) => l.text !== '我帮你们摘' && l.text !== '哎呀两位这么客气干啥').concat([{ start: 125.45, end: 127.69, text: '哎呀两位' }]);
+        assert.equal(SS.matchRuns(subs, half, matched())[1], null);
+    });
+});

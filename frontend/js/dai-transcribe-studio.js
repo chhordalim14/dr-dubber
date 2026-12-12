@@ -618,7 +618,12 @@
   function updateOutputFolderDisplay() {
     const folder = state.outputFolder || localStorage.getItem('aiDubberAutoSaveSrtCustomPath') || 'Desktop ➔ transcribe output';
     const el = $('dai-output-folder-text');
-    if (el) el.textContent = folder;
+    if (el) {
+      // Shown from the end (the folder's own name stays in view); the mark keeps the path's
+      // first character in place in that right-to-left box.
+      el.textContent = '\u200E' + folder;
+      el.title = folder;
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -1165,7 +1170,7 @@
     await refreshRouterKeys(); // the Router's ready Gmails, as of now
     const apiKeys = getActiveApiKeys('transcribe');
     if (apiKeys.length === 0) {
-      showToast('Please add at least one Gemini API Key in Settings ➔ General, or sign in a Gmail in the Gemini Web Router.', 'error');
+      showToast('Please add at least one Gemini API Key in Settings ➔ API Keys, or sign in a Gmail in the Gemini Web Router.', 'error');
       document.getElementById('btn-open-settings')?.click();
       return;
     }
@@ -1549,12 +1554,25 @@
   }
 
   // A result with holes: lines left without Khmer, a missed-dialogue check that failed or was
-  // cut short, a quota error, or pieces from a fallback model (they split lines differently).
-  // Never reused from disk - it is transcribed again - and the app never saves one itself.
-  function isIncompleteResult(result) {
+  // cut short, or a quota error. Never reused from disk - it is transcribed again.
+  // Incomplete: holes, or pieces from a fallback model (they split lines differently). The app
+  // never saves an incomplete result itself.
+  function hasHoles(result) {
     const repair = (result && result.repair) || {};
-    return repair.stillUntranslated > 0 || !!repair.translateError || !!repair.quotaError || !!repair.gapsFailed || !!repair.gapsSkippedForTime ||
-      ((result && result.fallbackModels) || []).length > 0;
+    return repair.stillUntranslated > 0 || !!repair.translateError || !!repair.quotaError || !!repair.gapsFailed || !!repair.gapsSkippedForTime;
+  }
+  function isIncompleteResult(result) {
+    return hasHoles(result) || ((result && result.fallbackModels) || []).length > 0;
+  }
+
+  // An early transcript (Dub Whole Series, the next part) from a fallback model is reused: Google
+  // falls back when the asked model is busy, and asking again while it is busy falls back the same
+  // way - on 2026-12-02 all 13 early tabs were thrown away for that and sent to Gemini again (about
+  // an hour, twice the requests). The part's own Transcribe step keeps fallback results too; its
+  // note names the tabs (item.fallbackModels), so they can be re-transcribed by hand.
+  function isReusableSavedResult(result) {
+    if (!result || !Array.isArray(result.data) || !result.data.length) return false;
+    return result.early ? !hasHoles(result) : !isIncompleteResult(result);
   }
 
   async function loadSavedBatchResult(backendBase, filePath, signal) {
@@ -1567,8 +1585,8 @@
       });
       const data = await res.json();
       // The server keeps an early transcript (Dub Whole Series, the next part) as it came, holes
-      // and all: reusing that one would keep its holes for good, as the batch never asks again.
-      return data.found && data.result && Array.isArray(data.result.data) && data.result.data.length && !isIncompleteResult(data.result)
+      // and all: reusing one with holes would keep them for good, as the batch never asks again.
+      return data.found && isReusableSavedResult(data.result)
         ? { success: true, ...data.result }
         : null;
     } catch (e) {
@@ -1701,6 +1719,7 @@
         });
 
         transcribeResult = await transcribeRes.json();
+        window.reportNameClashes?.(transcribeResult);
       } finally {
         clearInterval(pollInterval);
       }
@@ -2247,7 +2266,7 @@
     // No Gemini key but CodeCraft set up (Settings → API): the server translates with CodeCraft.
     const apiKeys = getActiveApiKeys('translate').length ? getActiveApiKeys('translate') : (window.textAi?.ready() ? [''] : []);
     if (apiKeys.length === 0) {
-      showToast('Please add your Gemini API Key in Settings ➔ General.', 'error');
+      showToast('Please add your Gemini API Key in Settings ➔ API Keys.', 'error');
       document.getElementById('btn-open-settings')?.click();
       return;
     }
@@ -2312,6 +2331,7 @@
             signal: state.translator.abortController.signal
           });
           const data = await res.json();
+          window.reportNameClashes?.(data);
           if (data.error === 'CANCELLED') throw Object.assign(new Error('stopped'), { name: 'AbortError' });
           if (!data.success || !Array.isArray(data.data)) {
             throw Object.assign(new Error(data.message || data.error || 'Translation failed'), { code: data.error, status: data.status });
@@ -2402,7 +2422,7 @@
 
     const apiKeys = getActiveApiKeys().length ? getActiveApiKeys() : (window.textAi?.ready() ? [''] : []);
     if (apiKeys.length === 0) {
-      showToast('Please add your Gemini API Key in Settings ➔ General.', 'error');
+      showToast('Please add your Gemini API Key in Settings ➔ API Keys.', 'error');
       document.getElementById('btn-open-settings')?.click();
       return;
     }
@@ -2517,6 +2537,27 @@
     if (progressBox) progressBox.classList.add('hidden');
   }
 
+  // "Clear All Data" (header) and Dub Whole Series' "Clear all old work": the work of the last
+  // series is gone from this window too - the batch list, the translator (file and All Project
+  // Tabs list) and the character names, which every transcription and translation is told to use,
+  // so an old series' names no longer leak into the next one. Running jobs are stopped first.
+  function clearAllWork() {
+    if (state.isBatchRunning) stopBatch();
+    if (state.translator.isRunning) stopSubtitleTranslation();
+    state.queue = [];
+    state.selectedPreviewItem = null;
+    renderQueueTable();
+    clearSubtitleTranslator();
+    Object.assign(state.translator, { fileName: '', sourceCues: [], tabJobs: [], progress: { done: 0, total: 0 } });
+    renderTabJobs();
+    state.glossary = [];
+    try {
+      localStorage.removeItem('aiDubberGlossary');
+      localStorage.removeItem('aiDubberDramaGlossary');
+    } catch (e) { }
+    renderGlossaryTable();
+  }
+
   function updateTranslatorButtons() {
     const btnStart = $('dai-trans-btn-start');
     const btnStop = $('dai-trans-btn-stop');
@@ -2538,7 +2579,7 @@
 
     if (!container || !tableBody) return;
     container.classList.remove('hidden');
-    if (countBadge) countBadge.textContent = `${cues.length} Cues Translated`;
+    if (countBadge) countBadge.textContent = `${cues.length} line${cues.length === 1 ? '' : 's'}`;
 
     tableBody.innerHTML = cues.map((cue, idx) => {
       const startStr = formatSrtTimestamp(cue.textStart || cue.start || 0);
@@ -2624,7 +2665,19 @@
     }
 
     loadGlossaryFromStorage(); // don't overwrite names saved elsewhere since the modal opened
-    state.glossary.push({ original, khmer });
+    // A name already in the glossary gets the new spelling: adding it again left the old entry
+    // in place, and "Make names consistent" reads the first one, so the fix never stuck.
+    const same = state.glossary.filter((g) => String(g?.original ?? g?.from ?? '').trim() === original);
+    if (same.length) {
+      same[0].original = original;
+      same[0].khmer = khmer;
+      delete same[0].from;
+      delete same[0].to;
+      state.glossary = state.glossary.filter((g) => !same.slice(1).includes(g));
+      showToast(`Updated: ${original} = ${khmer}`, 'success');
+    } else {
+      state.glossary.push({ original, khmer });
+    }
     saveGlossaryToStorage();
     renderGlossaryTable();
 
@@ -2866,6 +2919,7 @@
       if (!$('dai-glossary-modal')?.classList.contains('hidden')) renderGlossaryTable();
     },
     removeGlossaryItem,
+    clearAllWork,
     // The key badge (index.html calls it by this name) - opens Settings → API.
     openApiKeyModal: openApiKeySettings,
     // Settings → API's key list asks for each key's quota state.

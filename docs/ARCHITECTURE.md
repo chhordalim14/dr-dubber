@@ -173,7 +173,7 @@ sequenceDiagram
 | Script | Role |
 | --- | --- |
 | `tts_generator.py` | Edge TTS: one line, or a worker serving many (`--serve`) |
-| `vocal_separator.py`, `onnx_separator.py`, `music_remover.py` | Isolate BGM: MDX-Net, Demucs, Spleeter, plus an optional pass that removes the music too |
+| `vocal_separator.py`, `onnx_separator.py`, `music_remover.py` | Isolate BGM: MDX-Net, Demucs, Spleeter, plus an optional pass that removes the music too (or, with Keep: Music only, the sound effects) |
 | `text_detector.py` | RapidOCR burned-in subtitle detection |
 | `voxcpm2_server.py`, `voxcpm2_speakers.py`, `voxcpm2_fetch_model.py` | VoxCPM2 server (copied to `app.py`), speaker voice prints, model download |
 | `pronunciation_checker.py` | Compares Edge's Khmer to Google's reading |
@@ -233,7 +233,7 @@ API keys and settings live in the window's localStorage, not in a file. The main
 | `aiDubberModel`, `aiDubberApiSaver`, `aiDubberReviewPass` | Gemini model and options |
 | `aiDubberTextProvider`, `aiDubberCodecraftKeys`, `aiDubberCodecraftModel`, `aiDubberCodecraftBackup` | CodeCraft text provider |
 | `aiDubberTranscriptionEngine`, `aiDubberWhisperFolder` | Transcription engine |
-| `aiDubberVocalEngine`, `aiDubberUseGPU`, `aiDubberDemucsSegment`, `aiDubberRemoveMusic` | Isolate BGM |
+| `aiDubberVocalEngine`, `aiDubberUseGPU`, `aiDubberDemucsSegment`, `aiDubberRemoveMusic`, `aiDubberRemoveMusicKeep` (`sfx` or `music`) | Isolate BGM |
 | `aiDubberRenderEngine`, `aiDubberNormalizeLoudness`, `aiDubberDialogueMastering`, `drDubberDuckingEnabled`, `drDubberDuckingDepth`, `aiDubberBgmVolume` | Render and mix |
 | `aiDubberConcurrentAudio`, `aiDubberExportPath`, `aiDubberTempPath` | Voices and output folders |
 | `aiDubberAutoSaveSrt*` | Auto-save subtitles |
@@ -651,7 +651,7 @@ In a series run, this happens without the user:
 
 ```mermaid
 flowchart TD
-    A["Isolate BGM / Isolate All<br/>(2 tabs at once; 1 with 16 GB of RAM or less)"] --> B["POST /api/remove-vocals<br/>engine, GPU/CPU, removeMusic"]
+    A["Isolate BGM / Isolate All<br/>(2 tabs at once; 1 with 16 GB of RAM or less)"] --> B["POST /api/remove-vocals<br/>engine, GPU/CPU, removeMusic, bgmKeep"]
     B --> C{"Stems cached?<br/>sha1(path, size, mtime, engine, model)"}
     C -- yes --> DONE
     C -- no --> R["Repair broken source audio"]
@@ -669,7 +669,7 @@ flowchart TD
 ```
 
 - **Engines.** MDX-Net (`UVR-MDX-NET-Voc_FT`, ONNX) is the default. Demucs runs `htdemucs` with two stems, and Spleeter runs 2 stems. MDX-Net uses DirectML on Windows and Core ML on a Mac, and moves to the CPU if the GPU fails or gives back invalid numbers (`MDX_DEVICE=cpu`, set by **Hardware Acceleration → CPU**, keeps it there). Only the Windows setup puts the model in `backend/models`; elsewhere it is downloaded once (64 MB, sha256-checked) into `storage/models`. Without it every tab fell back to Spleeter.
-- **Remove music** (`music_remover.py`, CDX23) runs in the Demucs Python, on NVIDIA's GPU, else Apple's (MPS), else the CPU; a GPU failure or NaN output redoes it on the CPU.
+- **Remove music** (`music_remover.py`, CDX23) keeps the sound effects stem, or the music stem with Keep: Music only (`--keep music`, cached on its own key). It runs in the Demucs Python, on NVIDIA's GPU, else Apple's (MPS), else the CPU; a GPU failure or NaN output redoes it on the CPU.
 - **Memory.** Measured on a 10-minute tab (M4, 16 GB); the stems are the same bit for bit as before these changes:
 
   | Step | Peak RAM | How it is kept down |
@@ -735,7 +735,9 @@ flowchart TD
 ```
 
 - **Encoder choice.** The render engine setting defaults to GPU (Auto) (`renderEngineSetting` in `studio-main.js`); a saved CPU choice is kept. Auto uses the first hardware encoder that passes its test, and `libx264` when none does, so a PC with no usable GPU exports exactly as with CPU. Until 2026-11-17 the default was CPU. Test: `tests/render-engine-default.test.js`.
-- **Bitrate.** 6500k at 720p and above, otherwise 4500k. libx264 uses `veryfast -crf 20`; audio is AAC 192k.
+- **Size.** An export with no aspect ratio picked is 1080p in the picture's own shape, for Facebook and Telegram (`hd1080Size`): 720x1280 becomes 1080x1920, 4K becomes 1920x1080, a wide film 1920 wide; a phone video's rotation and the crop box count. Until 2026-12-11 it kept the source's size, so a 720p drama went out at 720p. The MP4 is written with its index first (`+faststart`), so it plays while still downloading. Test: `tests/export-video-settings.test.js`.
+- **Bitrate.** Follows the source (`backend/export_video_settings.js`): 2.5x the source video bitrate, times the square root of any upscale, rounded up to a step of 1000/1500/2000/3000/3500/4500/6500k. At least 4500k at 1080p (a real 1080p HEVC source at 0.4 Mbps: 3500k VMAF 95.1, 4500k 95.6), 2000k at 720p and 1500k below (HD whatever the source; Quick Sync VMAF on upscaled 720p drama with Khmer subtitles: 2000k 96, 3000k 98, 6500k 99); at most 6500k (720p and above) or 4500k, the old fixed values, which are also used when the source bitrate is unknown. Until 2026-11-25 it was always the fixed value: a 3 h series of 0.3 Mbps 720p episodes came out at 9 GB (about 5 GB now). Fixed steps because the bitrate is written into the H.264 header, and parts must match to be joined without re-encoding. libx264 uses `veryfast -crf 20`; audio is AAC 192k. Test: `tests/export-video-settings.test.js`.
+- **Frame rate.** Kept from the source, unless the source reports at least 1.5x the rate its frames really come at (a split piece said 50 fps for 25): then the nearest standard rate to the real one.
 - **GPU decoding.** NVIDIA cards also decode on the GPU, and a Mac decodes with VideoToolbox (the same frames bit for bit, a little less CPU). If that fails, the render retries once without it, and the rest of the session decodes on the CPU. An export takes about 0.25–0.35 GB (720p, measured on a Mac). Test: `tests/render-hw-decode-mac.test.js`.
 - **Subtitles.** Burned in as ASS with the bundled fonts. HarfBuzz shaping is needed for Khmer. If FFmpeg has no subtitle filter, the subtitles are added as a soft track instead.
 - **Colour.** The colour presets ("Drama LUT") only set slider values. No `.cube` files are used.
@@ -750,7 +752,8 @@ flowchart TD
 2. **Group** into parts in the window (`planEpisodeParts`). A part closes when the next episode would take it over the target × 1.08. A last part under 35% of the target joins the one before.
 3. **Join each part:**
    - **Audio.** Each episode is decoded, resampled to 48 kHz, padded or trimmed to its exact length, then encoded once to AAC.
-   - **Video.** Stream copy when every episode's codec headers match. If at least 75% match, only the odd episodes are re-encoded. Otherwise everything is encoded to the most common size and frame rate.
+   - **Video.** Stream copy when every episode's codec headers match. If at least half match, only the odd episodes are re-encoded, with the export's own hardware encoder (read from the encoder tag) and its bitrate step (found by a 1 s test encode per step), and kept only if the headers then match. A full conversion uses 1.1x the episodes' average bitrate for H.264 episodes (it was 1.3x the highest); HEVC and other episodes get 2.5x, at least 5000k at 1080p and 3000k at 720p (1080p HEVC was joined at 1500k: joined then exported VMAF 90.9, now 96.2). Otherwise everything is encoded to the most common size and frame rate. Every joined part, copied or converted, carries its episodes' average video bitrate in its description tag (kept by the split), so all pieces of a part export at the same bitrate step (until 2026-12-11 only converted parts did; a copied part's pieces were each sized on their own stretch). Measured on 3 real 1080p HEVC episodes (Quick Sync, VMAF against them): exported from a copied part 97.0, from a converted part (5000k) 95.8 (8000k: 96.5, 60% bigger part), and both exports have identical H.264 headers, so a series mixing copied and converted parts is still joined without re-encoding.
+   - **Unreadable video.** An episode whose video codec FFmpeg doesn't know (ffprobe `unknown`; ByteDance BVC2 from Douyin / Hongguo, tag `bvc2`) is marked unreadable by the scan, with a warning to download it again as H.264 or HEVC, and fails its part if it is sent anyway. Until 2026-11-25 such a part failed only at video conversion, and the job then sat at 0%: an audio decoder started after the stop wrote to the stopped encoder forever. The audio half now stops when its encoder has gone.
    - **Output.** `<series>_partNN.mp4` and `_episodes.txt` (each episode's start time). The file is written as `.part.mp4` and renamed when complete. A part is reused if its episodes have not changed.
 
 ### Split (`video_splitter.js`)

@@ -30,9 +30,9 @@ test('busy, rate limits, network and lines that failed for those reasons continu
 
 test('anything a person has to fix still waits for Continue', () => {
     for (const m of [
-        "Set the 'Generated Audio Temp Path' in Settings.",
+        "Choose a 'Temporary voice folder' in Settings ➔ Voice.",
         'Start the VoxCPM2 server first.',
-        'Tab 1, 2: MDX-Net could not run (model missing). Fix it or switch engine in Settings, then press Continue.',
+        'Tab 1, 2: MDX-Net could not run (model missing). Fix it, or pick another option in Settings ➔ Voice removal, then press Continue.',
         'Tab 3: the subtitles could not be found (no video). Fix it, or switch "Blur subtitles" off, then press Continue.',
         'The open tabs were not closed.',
         'No tab could be joined for some unknown reason'
@@ -56,14 +56,18 @@ test('another job running is checked again later (counted), a missing setting is
     assert.match(source, /if \(!\(await preflight\(\)\)\) return; \/\/ a setting is missing/);
 });
 
-test('Reset and Start over hold the countdown while their confirm is open', () => {
-    assert.equal((source.match(/const resume = holdAutoResume\(\);/g) || []).length, 2);
+test('Reset, Start over and Clear all old work hold the countdown while their confirm is open', () => {
+    assert.equal((source.match(/const resume = holdAutoResume\(\);/g) || []).length, 3);
     assert.equal((source.match(/if \(!ok\) return resume\(\);\n\s+if \(seriesRun\) return;/g) || []).length, 2);
+    // Clear all old work: the countdown comes back when the clear was refused or answered no,
+    // and the clear itself checks again for a series run after its confirm.
+    assert.match(source, /const ok = await clearAllWorkspace\(\);\n\s+if \(!ok\) resume\(\);/);
+    assert.match(source, /if \(!confirmed \|\| seriesRun \|\| window\.seriesRenderApi\?\.isRunning\?\.\(\)\) return false;/);
 });
 
 test('hands-free export: only the part\'s own tabs, tagged with this series run, and Stop only stops series exports', () => {
     assert.match(source, /plan\.lastDone = \{ index: i, steps: plan\.stepState, pieces: plan\.pieces \};/);
-    assert.match(source, /queueAllTabs\(`\$\{plan\.outDir\}\|\$\{plan\.id \|\| ""\}\|part\$\{i \+ 1\}`, pieces \|\| null, seriesExportDir\(\) \|\| null\)/);
+    assert.match(source, /queueAllTabs\(`\$\{plan\.outDir\}\|\$\{plan\.id \|\| ""\}\|part\$\{i \+ 1\}`, pieces \|\| null, seriesExportDir\(\) \|\| null, logoCopyWanted\(\)\)/);
     assert.match(source, /if \(onlyPaths && !onlyPaths\.includes\(proj\.videoFilePath\)\) return;/);
     assert.match(source, /if \(job\.rendering\) window\.seriesRenderApi\?\.stopItems\(job\.items\);/);
 });

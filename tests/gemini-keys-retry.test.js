@@ -224,6 +224,17 @@ describe('Shortening engine (Shorten rushed lines, Ultra-Short, a row\'s Shorten
     assert.doesNotMatch(engine, /for \(const k of keyPool\)/);
   });
 
+  test('Shorten rushed lines answers in the shape the app reads: results of { id, condensedText }', () => {
+    // 2026-11-05..12-03 it answered { subtitles, condensedCount }: every shortened line was dropped.
+    const r = route('condense-fast-subtitles');
+    assert.match(r, /condensedText: r\.text/);
+    assert.match(r, /res\.json\(\{ success: true, results\b/);
+    const app = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'studio-main.js'), 'utf8');
+    const reader = app.slice(app.indexOf('    async function requestFastCondense('), app.indexOf('    function cancelFastCondenseRequests('));
+    assert.match(reader, /Array\.isArray\(data\.results\)/);
+    assert.match(app, /String\(r\.condensedText \|\| ""\)/);
+  });
+
   test('all three shortening tools use it: fit for rushed lines, shorter for Ultra-Short and a row', () => {
     assert.match(route('condense-fast-subtitles'), /shortenLines\(\{[\s\S]*strength: 'fit'/);
     assert.match(route('refactor-subtitles-batch'), /mode === 'shorten'[\s\S]*shortenLines\(\{[\s\S]*strength: 'shorter'/);

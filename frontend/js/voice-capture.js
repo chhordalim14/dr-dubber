@@ -272,7 +272,7 @@
 
   async function open() {
     const data = loadVox();
-    if (!data.enabled) return toast("Turn on VoxCPM2 AI in Settings first.", "warning");
+    if (!data.enabled) return toast("Turn on VoxCPM2 in Settings ➔ VoxCPM2 first.", "warning");
     const proj = typeof projects !== "undefined" ? projects[activeProjectIndex] : null;
     const filePath = sourcePath(proj);
     if (!proj || !filePath) return toast("Open a video from your PC first — the voice is cut out of its audio.", "warning");
@@ -752,7 +752,7 @@
             (p) => `<div class="vcx-saved-row"><span class="vox-group-dot" style="background:${esc(p.color)}"></span><span class="${p.gender === "Male" ? "text-blue-400" : "text-pink-400"}">${p.gender === "Male" ? "♂" : "♀"}</span><span class="truncate flex-1 font-khmer">${esc(p.label)}</span><button type="button" class="vcx-zbtn" data-play-saved="${esc(p.id)}" title="Play the saved clip"><i data-lucide="play" class="w-3 h-3"></i></button></div>`,
           )
           .join("")
-      : `<div class="vcx-muted vcx-small">Nothing yet — each save becomes a voice in Settings → VoxCPM2 AI.</div>`;
+      : `<div class="vcx-muted vcx-small">Nothing yet. Each save becomes a voice in Settings ➔ VoxCPM2.</div>`;
     icons($("vcx-saved"));
   }
 

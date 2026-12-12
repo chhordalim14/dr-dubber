@@ -82,6 +82,32 @@ describe('episode joiner', { skip }, () => {
         assert.ok(fs.existsSync(path.join(out, 'S_Dubbed_full_episodes.txt')));
     });
 
+    // 2026-12-10: the logo-only full video of a 2 h series ran out of disk on its last step and
+    // said only "could not combine audio and video: Conversion failed!", after 13 minutes.
+    test('not enough disk space: said before the join starts, with what it needs', async (t) => {
+        t.mock.method(fs, 'statfsSync', () => ({ bavail: 10, bsize: 4096 })); // 40 KB free
+        const files = [path.join(vdir, 'E01.mp4'), path.join(vdir, 'E02.mp4')];
+        const id = await joiner.start({ parts: [files], partNumbers: [1], outDir: out, seriesName: 'S_Dubbed', fileName: 'S_Dubbed_nospace' });
+        const st = await waitJob(() => joiner.status(id));
+        assert.equal(st.parts[0].status, 'error');
+        assert.match(st.parts[0].error, /^not enough free disk space - joining needs about [\d.]+ GB free, 0\.0 GB is\. Free some space and try again\.$/);
+        assert.ok(!fs.existsSync(path.join(out, 'S_Dubbed_nospace.mp4')));
+        assert.ok(!fs.readdirSync(out).some((n) => n.startsWith('.join_tmp_')), 'no work folder made');
+    });
+
+    test('the disk filling up during the join is said as that, not "Conversion failed!"', async () => {
+        if (process.platform === 'win32') return; // the stand-in FFmpeg is a shell script
+        const fake = path.join(root, 'ff-full.sh');
+        fs.writeFileSync(fake, `#!/bin/sh\nfor a in "$@"; do [ "$a" = "-shortest" ] && { echo "Error writing trailer: No space left on device" >&2; echo "Conversion failed!" >&2; exit 1; }; done\nexec "${FF}" "$@"\n`);
+        fs.chmodSync(fake, 0o755);
+        const full = createEpisodeJoiner({ getFFmpegBinary: () => fake, getFFprobeBinary: () => FP, trackProcess: null, detectAvailableEncoders: async () => ({}), audioRepair: null });
+        const id = await full.start({ parts: [[path.join(vdir, 'E01.mp4'), path.join(vdir, 'E02.mp4')]], partNumbers: [1], outDir: out, seriesName: 'S_Dubbed', fileName: 'S_Dubbed_full2' });
+        const st = await waitJob(() => full.status(id));
+        assert.equal(st.parts[0].status, 'error');
+        assert.match(st.parts[0].error, /^not enough free disk space - joining needs about [\d.]+ GB free, [\d.]+ GB is \(could not combine audio and video: Conversion failed!\)\. Free some space and try again\.$/);
+        assert.ok(!fs.existsSync(path.join(out, 'S_Dubbed_full2.mp4')));
+    });
+
     test('a file written after the part was joined (a part dubbed again) rebuilds it', async () => {
         const src = path.join(root, 'redub.mp4');
         fs.copyFileSync(path.join(vdir, 'E01.mp4'), src);
@@ -105,6 +131,40 @@ describe('episode joiner', { skip }, () => {
         assert.ok(!fs.existsSync(path.join(out, 'S_part05.mp4')));
     });
 
+    // ByteDance's BVC2 (Douyin / Hongguo downloads) has no decoder anywhere. Made here by renaming
+    // an H.264 track's 'avc1' to 'bvc2': ffprobe then says codec "unknown", tag "bvc2", like the
+    // real files (2026-11-25: 28 of a 79-episode series; the join sat at 0%).
+    test('an episode in a video codec nothing can decode is flagged by the scan and fails its part', async () => {
+        const dir = path.join(root, 'bvc');
+        fs.mkdirSync(dir);
+        fs.copyFileSync(path.join(vdir, 'E01.mp4'), path.join(dir, 'E01.mp4'));
+        const b = fs.readFileSync(path.join(vdir, 'E02.mp4'));
+        for (let i; (i = b.indexOf('avc1')) >= 0;) b.write('bvc2', i);
+        fs.writeFileSync(path.join(dir, 'E02.mp4'), b);
+        const r = await joiner.scan(dir);
+        assert.equal(r.files[0].error, null);
+        assert.match(r.files[1].error, /can't be read \(codec "bvc2", ByteDance BVC\)/);
+        assert.ok(r.warnings.some((w) => /1 episode\(s\) are in ByteDance's BVC video format/.test(w)), r.warnings.join(' | '));
+        const st = await join([[path.join(dir, 'E01.mp4'), path.join(dir, 'E02.mp4')]], [1], 'Bvc');
+        assert.equal(st.parts[0].status, 'error');
+        assert.match(st.parts[0].error, /E02\.mp4 \(its video can't be read/);
+    });
+
+    test('stop while an episode\'s audio is being checked ends the job (it used to sit at 0% forever)', async () => {
+        const slow = createEpisodeJoiner({
+            getFFmpegBinary: () => FF, getFFprobeBinary: () => FP, trackProcess: null, detectAvailableEncoders: async () => ({}),
+            audioRepair: {
+                getAudioSource: async (p) => { await new Promise((r) => setTimeout(r, 1500)); return { path: p, repaired: false }; },
+                defaultAudioMap: async () => '0:a:0',
+            },
+        });
+        const id = await slow.start({ parts: [['E01.mp4', 'E03.avi'].map((n) => path.join(vdir, n))], partNumbers: [1], outDir: out, seriesName: 'Slow' });
+        await new Promise((r) => setTimeout(r, 700)); // files read, first audio check under way
+        slow.cancel(id);
+        const st = await Promise.race([waitJob(() => slow.status(id)), new Promise((r) => setTimeout(() => r({ status: 'still running after 15 s' }), 15000))]);
+        assert.equal(st.status, 'cancelled');
+    });
+
     test('mixed formats and sizes join into one playable part of the right length', async () => {
         const files = ['E01.mp4', 'E02.mp4', 'E03.avi', 'E04.wmv'].map((n) => path.join(vdir, n));
         const st = await join([files], [4]);
@@ -118,6 +178,9 @@ describe('episode joiner', { skip }, () => {
         assert.equal(st.parts[0].status, 'done', st.parts[0].error);
         assert.equal(st.parts[0].videoMode, 'copied');
         assert.ok(Math.abs(duration(st.parts[0].outPath) - 4) < 0.25);
+        // A copied part carries its episodes' bitrate too, so all its pieces export alike.
+        const tag = execFileSync(FP, ['-v', 'error', '-show_entries', 'format_tags=description', '-of', 'csv=p=0', st.parts[0].outPath], { encoding: 'utf8' }).trim();
+        assert.match(tag, /^DR Dubber source video \d+k$/);
     });
 
     test('an audio-only episode in a video part gets black frames', async () => {

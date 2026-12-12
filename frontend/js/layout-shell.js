@@ -62,9 +62,11 @@
         if (e.target.closest("[data-rail-close], [data-click]")) setOpen(null);
       });
 
-      // Close on a click anywhere else, or Escape.
+      // Close on Escape; on narrow screens where the drawer floats over the preview,
+      // also close on a click outside the drawer and rail.
       document.addEventListener("mousedown", (e) => {
-        if (openPanel && !drawer.contains(e.target) && !rail.contains(e.target)) setOpen(null);
+        if (!openPanel || window.innerWidth > 1180) return;
+        if (!drawer.contains(e.target) && !rail.contains(e.target)) setOpen(null);
       });
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape" && openPanel) setOpen(null);
@@ -326,7 +328,11 @@
           if (!pane) return;
           const page = clean(tab.textContent);
           entries.push({ tab, page, title: page, text: page.toLowerCase(), section: null });
-          Array.from(pane.children).forEach((section) => {
+          // A card (General) holds several settings: each one is its own result.
+          const sections = Array.from(pane.children).flatMap((el) =>
+            el.classList.contains("set-card") ? Array.from(el.children).filter((row) => !row.classList.contains("set-card__head")) : [el],
+          );
+          sections.forEach((section) => {
             const text = clean(section.textContent);
             if (!text) return;
             const head = section.matches("label") ? section.querySelector(TITLE) || section : section.querySelector(TITLE);
@@ -415,6 +421,48 @@
       });
 
       input.addEventListener("blur", () => setTimeout(hide, 120));
+    })();
+
+    // Settings › API Keys: the Router's state next to the API keys (backend/routes/gemini-web.js
+    // /summary reads saved settings only, so this starts nothing). Read when the page opens and
+    // when the Router's window closes.
+    (function () {
+      const state = document.getElementById("api-way-router");
+      if (!state) return;
+      const MODE = { split: "Smart Split", first: "Gmails first", shared: "Share the work", only: "Gmails only" };
+      const show = async () => {
+        try {
+          const r = await (await fetch("/api/gemini-web/summary")).json();
+          if (!r.success) throw new Error(r.error);
+          let text = "Not set up";
+          if (r.on) text = r.known ? `On · ${MODE[r.mode] || "On"} · ${r.ready} of ${r.gmails} Gmails ready` : `On · ${MODE[r.mode] || "On"} · ${r.gmails} Gmails`;
+          else if (r.installed && r.gmails) text = `Off · ${r.gmails} Gmails set up`;
+          else if (r.installed) text = "Off";
+          state.textContent = text;
+          state.classList.toggle("is-on", !!r.on);
+        } catch (e) {
+          state.textContent = "";
+        }
+      };
+      document.querySelector('.settings-tab-btn[data-target="settings-api"]')?.addEventListener("click", show);
+      document.getElementById("btn-open-settings")?.addEventListener("click", () => {
+        if (!document.getElementById("settings-api")?.classList.contains("hidden")) show();
+      });
+      document.addEventListener("gemini-web-closed", show);
+    })();
+
+    // Settings: the round button at the bottom scrolls the page down, and
+    // fades out once the end is in sight (or the page fits the window).
+    (function () {
+      const button = document.querySelector("#settings-panel .set-scroll");
+      const scroller = button?.closest(".overflow-y-auto");
+      if (!button || !scroller) return;
+      const sync = () => button.classList.toggle("is-end", scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 48);
+      button.addEventListener("click", () => scroller.scrollBy({ top: scroller.clientHeight * 0.8, behavior: "smooth" }));
+      scroller.addEventListener("scroll", sync, { passive: true });
+      const sizes = new ResizeObserver(sync);
+      sizes.observe(scroller);
+      scroller.querySelectorAll(".settings-content-pane").forEach((pane) => sizes.observe(pane));
     })();
 
     // About page: fills Details from the running app and What's new from the
@@ -509,6 +557,18 @@
         set("about-detail-model", document.getElementById("gemini-model-label")?.textContent.trim());
         loadNotes();
       };
+
+      // The menu's app badge shows the same version as About.
+      const navVersion = document.getElementById("settings-nav-version");
+      const about = document.getElementById("about-app-version");
+      if (navVersion && about) {
+        const showVersion = () => {
+          const v = version();
+          navVersion.textContent = /\d/.test(v) ? `v${v}` : "";
+        };
+        showVersion();
+        new MutationObserver(showVersion).observe(about, { childList: true, characterData: true, subtree: true });
+      }
 
       document.querySelector('.settings-tab-btn[data-target="settings-about"]')?.addEventListener("click", fill);
       document.getElementById("btn-open-settings")?.addEventListener("click", () => {

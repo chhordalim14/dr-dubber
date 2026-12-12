@@ -1,6 +1,6 @@
 {
   "name": "dr-dubber-pro",
-  "version": "1.19.2",
+  "version": "1.27.0",
   "description": "DR Dubber Pro - Khmer Edition AI Dubbing Studio",
   "main": "main.js",
   "scripts": {
@@ -10,12 +10,13 @@
     "test": "node --test",
     "build:css": "tailwindcss -c tailwind.config.js -i frontend/css/tailwind-src.css -o frontend/css/tailwind-built.css --minify || true",
     "watch:css": "tailwindcss -c tailwind.config.js -i frontend/css/tailwind-src.css -o frontend/css/tailwind-built.css --watch",
+    "protect": "node scripts/protect-build.js",
     "predist": "npm run build:css",
-    "pack": "electron-builder --dir",
-    "dist": "electron-builder",
-    "dist:mac": "electron-builder --mac",
+    "pack": "npm run protect && electron-builder --dir",
+    "dist": "npm run protect && electron-builder",
+    "dist:mac": "npm run build:css && npm run protect && electron-builder --mac",
     "predist:win": "node -e \"require('fs').existsSync('backend/models/UVR-MDX-NET-Voc_FT.onnx') || (console.error('Missing backend/models/UVR-MDX-NET-Voc_FT.onnx (the Isolate BGM model): run setup_python_env.bat first.'), process.exit(1))\"",
-    "dist:win": "electron-builder --win"
+    "dist:win": "npm run protect && electron-builder --win"
   },
   "build": {
     "appId": "com.drdubber.pro",
@@ -24,25 +25,39 @@
       "output": "release"
     },
     "files": [
-      "main.js",
-      "preload.js",
-      "backend/**/*",
-      "!backend/demucs-env/**/*",
-      "!backend/spleeter-env/**/*",
-      "frontend/**/*",
+      "package.json",
+      {
+        "from": "build/protected",
+        "to": ".",
+        "filter": [
+          "**/*",
+          "!package.json",
+          "!.protected.json"
+        ]
+      },
+      "backend/bin/**/*",
+      "backend/python_env/**/*",
+      "backend/models/**/*",
+      "backend/pretrained_models/**/*",
       "assets/**/*",
-      "!assets/**/*.{mp4,mkv,mov,avi,webm,ts,flv,wmv}",
-      "whisper_engine/**/*",
-      "!whisper_engine/venv/**/*",
-      "package.json"
+      "!assets/**/*.{mp4,mkv,mov,avi,webm,ts,flv,wmv}"
     ],
+    "beforePack": "scripts/check-protected.js",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "resetAdHocDarwinSignature": true
+    },
     "asarUnpack": [
       "backend/bin/**/*",
       "backend/python_env/**/*",
-      "backend/python/**/*",
-      "backend/pretrained_models/**/*",
       "backend/models/**/*",
-      "whisper_engine/**/*"
+      "backend/pretrained_models/**/*",
+      "build/protected/backend/python/**/*",
+      "build/protected/whisper_engine/**/*"
     ],
     "mac": {
       "icon": "assets/logo.png",
@@ -74,9 +89,10 @@
     "demucs",
     "ffmpeg"
   ],
-  "author": "AI Studio",
-  "license": "MIT",
+  "author": "Lim Chhorda",
+  "license": "UNLICENSED",
   "dependencies": {
+    "bytenode": "^1.7.0",
     "express": "^4.18.2",
     "multer": "^1.4.5-lts.1",
     "undici": "^7.30.2"
@@ -84,6 +100,7 @@
   "devDependencies": {
     "electron": "^44.5.1",
     "electron-builder": "^26.15.3",
+    "javascript-obfuscator": "^4.2.2",
     "tailwindcss": "^3.4.17"
   },
   "productName": "DR Dubber Pro"

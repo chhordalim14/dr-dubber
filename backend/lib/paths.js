@@ -15,6 +15,11 @@ const SHARED_DIR = process.env.APP_SHARED_DIR || STORAGE_BASE;
 // Which Gemini keys are resting (key-rest.js), shared; the per-app file from before is read in too.
 const KEY_REST_FILE = path.join(SHARED_DIR, 'gemini_key_rest.json');
 const KEY_REST_LEGACY_FILES = SHARED_DIR === STORAGE_BASE ? [] : [path.join(STORAGE_BASE, 'gemini_key_rest.json')];
+// Which of Microsoft's two voice servers last worked (tts_generator.py), shared, so the next
+// session starts there instead of being refused once by a server Microsoft is blocking.
+const EDGE_ROUTE_FILE = path.join(SHARED_DIR, 'edge_tts_route.json');
+// The intro and outro clips joined onto every video export (lib/branding.js), shared.
+const BRANDING_FILE = path.join(SHARED_DIR, 'branding.json');
 const UPLOADS_DIR = path.join(STORAGE_BASE, 'uploads');
 const AUDIO_CACHE_DIR = path.join(STORAGE_BASE, 'audio_cache');
 const SEPARATED_DIR = path.join(STORAGE_BASE, 'separated');
@@ -147,6 +152,8 @@ module.exports = {
     SHARED_DIR,
     KEY_REST_FILE,
     KEY_REST_LEGACY_FILES,
+    EDGE_ROUTE_FILE,
+    BRANDING_FILE,
     UPLOADS_DIR,
     AUDIO_CACHE_DIR,
     SEPARATED_DIR,

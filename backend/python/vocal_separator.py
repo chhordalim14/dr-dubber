@@ -338,6 +338,36 @@ def thread_env(threads):
             env[var] = str(threads)
     return env
 
+
+_isolated_ok = {}  # Demucs Python -> works without the user's own packages
+
+
+def demucs_env(py_path, threads):
+    """thread_env for running the Demucs Python, without the user's own packages
+    (%APPDATA%\\Python\\PythonXY\\site-packages) when it works without them.
+
+    Python reads that folder before an install's own packages, so a torch put there by
+    something else replaces the one the Demucs install came with. On 2026-11-28 a torch 2.14
+    there replaced the Demucs bundle's torch 2.5.1, and the bundle's torchaudio 2.5.1 then
+    failed to load ("Could not load this library: ...libtorchaudio.pyd"): Remove music and
+    Demucs could not run at all. A Python that needs that folder (its Demucs is installed
+    there) runs as before."""
+    env = thread_env(threads)
+    if py_path not in _isolated_ok:
+        try:
+            res = subprocess.run(
+                [py_path, "-c", "import demucs.apply, torchaudio"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120,
+                env={**env, "PYTHONNOUSERSITE": "1"},
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            _isolated_ok[py_path] = res.returncode == 0
+        except Exception:
+            _isolated_ok[py_path] = False
+    if _isolated_ok[py_path]:
+        env["PYTHONNOUSERSITE"] = "1"
+    return env
+
 def separate_demucs(input_audio, output_dir, demucs_folder=None, segment=None, device=None, threads=None):
     """
     High-fidelity ML-based separation via Demucs (htdemucs model). Produces a
@@ -372,7 +402,7 @@ def separate_demucs(input_audio, output_dir, demucs_folder=None, segment=None, d
             cmd += ["--segment", str(segment)]
         cmd.append(input_audio)
 
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=thread_env(threads))
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=demucs_env(demucs_python, threads))
 
         base_name = os.path.splitext(os.path.basename(input_audio))[0]
         stem_dir = os.path.join(job_dir, DEMUCS_MODEL, base_name)
@@ -621,11 +651,12 @@ def separate_ffmpeg(input_audio, output_dir):
         sys.stderr.write(f"[FFmpeg] exception: {e}\n")
         return None
 
-def remove_music(bgm_path, output_dir, model_dir, demucs_folder=None, device=None, threads=None):
+def remove_music(bgm_path, output_dir, model_dir, demucs_folder=None, device=None, threads=None, keep="sfx"):
     """
     Second pass for "Remove music from BGM": music_remover.py takes the music
-    out of a finished BGM stem and keeps the sound effects. It needs torch, so
-    it runs in the Demucs Python; its "[music] n/N" progress is passed on.
+    out of a finished BGM stem and keeps the sound effects (keep="music": keeps
+    only the music instead). It needs torch, so it runs in the Demucs Python;
+    its "[music] n/N" progress is passed on.
     """
     demucs_python = find_demucs_python(demucs_folder)
     if not demucs_python:
@@ -638,6 +669,7 @@ def remove_music(bgm_path, output_dir, model_dir, demucs_folder=None, device=Non
         "--output", os.path.join(job_dir, "accompaniment.wav"),
         "--model-dir", model_dir,
         "--ffmpeg", get_ffmpeg_executable(),
+        "--keep", keep,
     ]
     if device == "cpu":
         cmd += ["--device", "cpu"]
@@ -647,7 +679,7 @@ def remove_music(bgm_path, output_dir, model_dir, demucs_folder=None, device=Non
     # and Isolate BGM All runs two tabs at once - two of them together filled a 16 GB Mac.
     with one_at_a_time("music", "[Remove music] waiting for another tab's Remove music to finish (one at a time: each needs several GB of RAM)"):
         try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=thread_env(threads))
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=demucs_env(demucs_python, threads))
         except Exception as e:
             return {"success": False, "error": f"Remove music could not start ({e})"}
         other = []
@@ -723,12 +755,13 @@ def main():
         parser.add_argument("--spleeter-python", default=None, help="Optional direct path to Spleeter Python binary")
         parser.add_argument("--threads", default=None, type=int, help="CPU threads the separator may use (its share when several tabs separate at once)")
         parser.add_argument("--remove-music", action="store_true", help="Take the music out of the BGM stem given as --input, keep the sound effects")
+        parser.add_argument("--keep", default="sfx", choices=("sfx", "music"), help="With --remove-music: sfx keeps the sound effects (default), music keeps only the music")
         parser.add_argument("--model-dir", default=None, help="Where downloaded models are kept: the music model, and MDX-Net's when backend/models has none (downloaded there the first time)")
 
         args = parser.parse_args()
         if args.remove_music:
             model_dir = args.model_dir or os.path.join(_SCRIPT_DIR, "..", "models")
-            print(json.dumps(remove_music(args.input, args.output, model_dir, args.demucs_folder, args.device, args.threads)))
+            print(json.dumps(remove_music(args.input, args.output, model_dir, args.demucs_folder, args.device, args.threads, args.keep)))
             return
         result = separate(
             args.input,

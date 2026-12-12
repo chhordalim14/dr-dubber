@@ -16,6 +16,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
+const { EXPORT_BITRATES_K, hwEncoderArgs, HW_ENCODER_KEY, hwEncoderFromTag, sourceKbpsTag } = require('./export_video_settings');
 
 const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.mov', '.m4v', '.avi', '.wmv', '.flv', '.ts', '.m2ts', '.mts', '.webm', '.mpg', '.mpeg', '.3gp', '.3g2', '.vob', '.rmvb', '.rm', '.asf', '.f4v', '.ogv', '.divx', '.mxf', '.dv', '.mpe', '.m2v', '.mjpeg', '.qt']);
 // Audio-only series (audio dramas, radio plays): used when the folder has no video at all.
@@ -74,10 +75,17 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
             video: v ? {
                 codec: v.codec_name, width: v.width, height: v.height, fps: v.r_frame_rate, pixFmt: v.pix_fmt,
                 bitRate: parseInt(v.bit_rate || (info.format && info.format.bit_rate) || 0, 10) || 0,
+                encoderTag: (v.tags && v.tags.encoder) || '',
                 // Stream copy is only safe when the codec headers match exactly.
                 signature: crypto.createHash('sha1').update(`${v.codec_name}|${v.codec_tag_string}|${v.profile}|${v.width}x${v.height}|${v.r_frame_rate}|${v.pix_fmt}|${String(v.extradata || '').replace(/\s+/g, '')}`).digest('hex'),
             } : null,
             audio: a ? { index: a.index, codec: a.codec_name, sampleRate: parseInt(a.sample_rate, 10), channels: a.channels } : null,
+            // A picture no FFmpeg can decode: Douyin / Hongguo episodes in ByteDance's own codec
+            // (tag "bvc2", 28 of 79 in one series on 2026-11-25). Joining one used to fail only
+            // when its picture was converted, and the join then stayed at 0%.
+            undecodable: v && (!v.codec_name || v.codec_name === 'unknown' || v.codec_name === 'none')
+                ? `its video can't be read (codec "${v.codec_tag_string || 'unknown'}"${/^bvc/i.test(v.codec_tag_string || '') ? ', ByteDance BVC' : ''}) - download it again as H.264 or HEVC`
+                : null,
         };
     }
 
@@ -103,6 +111,7 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                 Object.assign(f, describe(info));
                 if (!f.video && !f.audio) f.error = 'no audio or video';
                 else if (!(f.duration > 0)) f.error = 'unknown duration';
+                else if (f.undecodable) f.error = f.undecodable;
             }
         }));
 
@@ -123,6 +132,8 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
         if (unnumbered && files.filter(f => !f.error).length > 1) warnings.push(`${unnumbered} file(s) have no episode number and were sorted by name.`);
         const broken = files.filter(f => f.error);
         if (broken.length) warnings.push(`${broken.length} file(s) can't be read and will be skipped: ${broken.slice(0, 5).map(f => f.name).join(', ')}${broken.length > 5 ? '…' : ''}`);
+        const bvc = broken.filter(f => /ByteDance BVC/.test(f.error));
+        if (bvc.length) warnings.push(`${bvc.length} episode(s) are in ByteDance's BVC video format, which no video tool can read: download them again as H.264 or HEVC (often called "compatible" or "MP4/H.264" in the downloader).`);
 
         // A folder of parts this app already joined ("DR Dubber Joined"): every video is a
         // "<series>_partNN.mp4" with its "_episodes.txt". Those are ready parts, not episodes.
@@ -160,6 +171,29 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
     // Stop this part's work: the job was cancelled, or the other half of the part failed.
     const aborted = (job) => job.cancelled || !!job.partFailed;
 
+    // Disk space where the join writes (its work folder and the finished file are both in outDir).
+    // A joined video needs about twice its size free: video.mp4 and the finished file exist
+    // together for its last step (measured 2026-12-10: 15 GB at the peak for a 6.4 GB video, its
+    // episodes converted). Run out, and FFmpeg only says "Conversion failed!" after the whole join.
+    const GB = 1024 ** 3;
+    const fmtGB = (b) => `${(b / GB).toFixed(1)} GB`;
+    function freeBytes(dir) {
+        try { const s = fs.statfsSync(dir); return s.bavail * s.bsize; } catch (e) { return null; }
+    }
+    function sizeOf(file) { try { return fs.statSync(file).size; } catch (e) { return 0; } }
+    const spaceNeeded = (part) => part.episodes.reduce((s, e) => s + sizeOf(e.path), 0) * (part.audioOnly ? 1.1 : 2.1);
+    function noSpaceError(part, outDir, cause) {
+        const need = spaceNeeded(part);
+        const free = freeBytes(outDir);
+        return new Error(`not enough free disk space - joining needs about ${fmtGB(need)} free${free !== null ? `, ${fmtGB(free)} is` : ''}${cause ? ` (${cause})` : ''}. Free some space and try again.`);
+    }
+    // A failed step that was the disk filling up (or left it all but full).
+    function diskFull(outDir, tail) {
+        if (/no space left|disk full|ENOSPC/i.test(String(tail || ''))) return true;
+        const free = freeBytes(outDir);
+        return free !== null && free < 512 * 1024 ** 2;
+    }
+
     function runFFmpeg(job, args, { onProgressSec } = {}) {
         return new Promise((resolve) => {
             const proc = track(job, spawn(getFFmpegBinary(), args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
@@ -176,10 +210,21 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
 
     const lastLine = (t) => String(t || '').split('\n').map(l => l.trim()).filter(Boolean).pop() || '';
 
-    async function videoEncoderArgs(bitRate) {
+    // bitRate: the episodes' average video bitrate (bps). H.264 episodes (dubbed parts): a little
+    // over it, not more: until 2026-11-25 this was 1.3x the highest episode's, so a converted
+    // series grew (a 3 h series of 5.6 Mbps dubbed parts was joined at 7 Mbps: 9 GB).
+    // HEVC and other episodes (downloaded sources) are joined to be exported again: H.264 needs
+    // ~2.5x HEVC's bitrate, and a second generation loses more, so they get 2.5x and an HD
+    // minimum. Until 2026-12-11 1080p HEVC at 0.5 Mbps was joined at 1500k: measured (Quick Sync,
+    // VMAF against the episode) join 92.5 -> 1500k, 96.6 -> 3500k; joined then exported 90.9 at
+    // 1500k, 96.2 at 5000k.
+    async function videoEncoderArgs(bitRate, { codec, width, height } = {}) {
         let enc = {};
         try { enc = await detectAvailableEncoders(); } catch (e) { }
-        const kbps = Math.round(Math.min(12000, Math.max(2500, (bitRate || 5000000) * 1.3 / 1000)));
+        const px = (width || 0) * (height || 0);
+        const h264 = !codec || codec === 'h264';
+        const floor = h264 ? 1500 : px >= 1920 * 1080 * 0.9 ? 5000 : px >= 1280 * 720 * 0.9 ? 3000 : 1500;
+        const kbps = Math.round(Math.min(12000, Math.max(floor, (bitRate || 5000000) * (h264 ? 1.1 : 2.5) / 1000)));
         if (enc.videotoolbox) return ['-c:v', 'h264_videotoolbox', '-b:v', `${kbps}k`, '-allow_sw', '1'];
         if (enc.nvenc) return ['-c:v', 'h264_nvenc', '-preset', 'p5', '-b:v', `${kbps}k`];
         if (enc.qsv) return ['-c:v', 'h264_qsv', '-b:v', `${kbps}k`];
@@ -189,30 +234,52 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
     const fitFilter = (W, H, fps) => `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},format=yuv420p`;
 
     // Most episodes identical, a few not (2026-11-08: 137 dubbed episodes at 25 fps, 7 at 30
-    // because their sources were): only the odd ones are encoded, with the export's own NVENC
-    // settings at the others' size and frame rate, and kept only if their codec headers then
-    // match the others byte for byte - the whole part is then joined without re-encoding (that
-    // series: 20 min of converting all 144 -> ~9 s per odd episode). Any mismatch: false, and
-    // the part is converted as before. eps' pieces are replaced in place on success.
+    // because their sources were): only the odd ones are encoded, with the export's own
+    // hardware encoder settings at the others' size and frame rate, and kept only if their codec
+    // headers then match the others byte for byte - the whole part is then joined without
+    // re-encoding (that series: 20 min of converting all 144 -> ~9 s per odd episode). Any
+    // mismatch: false, and the part is converted as before. eps' pieces are replaced in place
+    // on success.
+    // The bitrate is in the header, and an export's depends on its source: it is found by
+    // encoding one second at each of the export's steps, nearest the others' bitrate first.
+    // Until 2026-11-25 this was NVENC only: on Intel Quick Sync one odd part of 23 (a source
+    // misread as 50 fps) made a 3 h series be converted whole.
     async function matchOddEpisodes(job, eps, pieces, workDir, progress) {
         const counts = new Map();
         eps.forEach(e => counts.set(e.video.signature, (counts.get(e.video.signature) || 0) + 1));
         const [sig, n] = [...counts].sort((a, b) => b[1] - a[1])[0];
-        if (n < eps.length * 0.75) return false;
+        // Converting the odd ones is less work than converting all, while they are fewer.
+        if (n < eps.length * 0.5) return false;
         const ref = eps.find(e => e.video.signature === sig).video;
         if (ref.codec !== 'h264') return false;
         let enc = {};
         try { enc = await detectAvailableEncoders(); } catch (e) { }
-        if (!enc.nvenc) return false;
-        const bitrate = ref.width * ref.height >= 1280 * 720 ? '6500k' : '4500k'; // render_service's applyEncoderSettings
+        // The export's encoder, from its tag. No tag: NVENC, as before the tag was read.
+        const codec = hwEncoderFromTag(ref.encoderTag) || (ref.encoderTag ? null : 'h264_nvenc');
+        if (!codec || !enc[HW_ENCODER_KEY[codec]]) return false;
+        const odd = eps.map((e, i) => i).filter(i => eps[i].video.signature !== sig);
+        const encodeOdd = (i, kbps, out, seconds) => runFFmpeg(job, ['-hide_banner', '-nostdin', '-y', '-i', eps[i].path, '-map', '0:v:0', '-an', '-sn', '-dn',
+            '-vf', fitFilter(ref.width, ref.height, ref.fps), '-threads', '8', ...hwEncoderArgs(codec, kbps),
+            '-pix_fmt', 'yuv420p', '-t', seconds.toFixed(6), out]);
+        const refKbps = ref.bitRate / 1000;
+        let kbps = null;
+        for (const k of [...EXPORT_BITRATES_K].sort((a, b) => Math.abs(a - refKbps) - Math.abs(b - refKbps))) {
+            if (aborted(job)) throw new Error('cancelled');
+            const sample = path.join(workDir, `bitrate_${k}.mp4`);
+            const r = await encodeOdd(odd[0], k, sample, Math.min(1, eps[odd[0]].duration));
+            if (r.code !== 0) return false;
+            const got = describe(await probe(sample));
+            if (got.video && got.video.signature === sig) { kbps = k; break; }
+        }
+        if (!kbps) {
+            console.log(`[Join] ${eps[odd[0]].name}: no ${codec} bitrate gives the other episodes' video headers - converting the whole part`);
+            return false;
+        }
         const replaced = [];
-        for (let i = 0; i < eps.length; i++) {
-            if (eps[i].video.signature === sig) continue;
+        for (const i of odd) {
             if (aborted(job)) throw new Error('cancelled');
             const out = path.join(workDir, `odd${String(i).padStart(4, '0')}.mp4`);
-            const r = await runFFmpeg(job, ['-hide_banner', '-nostdin', '-y', '-i', eps[i].path, '-map', '0:v:0', '-an', '-sn', '-dn',
-                '-vf', fitFilter(ref.width, ref.height, ref.fps), '-threads', '8', '-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq', '-b:v', bitrate,
-                '-pix_fmt', 'yuv420p', '-t', eps[i].duration.toFixed(6), out]);
+            const r = await encodeOdd(i, kbps, out, eps[i].duration);
             if (r.code !== 0) return false;
             const got = describe(await probe(out));
             if (!got.video || got.video.signature !== sig) {
@@ -236,7 +303,13 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
         let encTail = '';
         encoder.stderr.on('data', (d) => { encTail = (encTail + d).slice(-2000); });
         encoder.stdin.on('error', () => { });
-        const encoderDone = new Promise((resolve) => { encoder.on('close', resolve); encoder.on('error', () => resolve(-1)); });
+        // A decoder writing to an encoder that has gone (killed because the video half failed)
+        // waits for 'drain' forever: the join then sat at 0% with one FFmpeg left (2026-11-25).
+        let encoderGone = false, dec = null;
+        const encoderDone = new Promise((resolve) => {
+            const gone = (code) => { encoderGone = true; if (dec) { try { dec.kill('SIGKILL'); } catch (e) { } } resolve(code); };
+            encoder.on('close', gone); encoder.on('error', () => gone(-1));
+        });
         try {
             for (const ep of part.episodes) {
                 if (aborted(job)) throw new Error('cancelled');
@@ -244,20 +317,25 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                 if (audioRepair && ep.audio) src = await audioRepair.getAudioSource(ep.path).catch(() => src);
                 if (src.repaired) job.repairedEpisodes.push(ep.name);
                 const map = !ep.audio ? null : src.repaired ? '0:a:0' : (await audioRepair?.defaultAudioMap(ep.path)) || '0:a:0';
+                // Stopped while the audio above was being looked at: killAll has already run.
+                if (aborted(job)) throw new Error('cancelled');
+                if (encoderGone) throw new Error(`audio encoding failed: ${lastLine(encTail)}`);
                 const d = ep.duration.toFixed(6);
                 // aresample=async pads a delayed audio start so each episode stays aligned to its video.
                 const args = ['-hide_banner', '-nostdin', '-max_error_rate', '1'];
                 if (map) args.push('-i', src.path, '-map', map, '-af', `aresample=${AUDIO_RATE}:async=1:first_pts=0,aformat=sample_fmts=s16:channel_layouts=stereo,apad,atrim=end=${d}`);
                 else args.push('-f', 'lavfi', '-i', `anullsrc=r=${AUDIO_RATE}:cl=stereo`, '-af', `atrim=end=${d}`);
                 args.push('-f', 's16le', '-ar', String(AUDIO_RATE), '-ac', '2', 'pipe:1');
-                const dec = track(job, spawn(getFFmpegBinary(), args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }));
+                const proc = dec = track(job, spawn(getFFmpegBinary(), args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }));
                 await new Promise((resolve, reject) => {
-                    dec.stdout.on('data', (chunk) => {
-                        if (!encoder.stdin.write(chunk)) { dec.stdout.pause(); encoder.stdin.once('drain', () => dec.stdout.resume()); }
+                    proc.stdout.on('data', (chunk) => {
+                        if (!encoder.stdin.write(chunk)) { proc.stdout.pause(); encoder.stdin.once('drain', () => proc.stdout.resume()); }
                     });
-                    dec.on('error', reject);
-                    dec.on('close', (code) => (code === 0 || aborted(job)) ? resolve() : reject(new Error(`audio of ${ep.name} could not be decoded (exit ${code})`)));
+                    proc.on('error', reject);
+                    proc.on('close', (code) => (code === 0 || aborted(job)) ? resolve()
+                        : reject(new Error(encoderGone ? `audio encoding failed: ${lastLine(encTail)}` : `audio of ${ep.name} could not be decoded (exit ${code})`)));
                 });
+                dec = null;
                 progress(ep.duration);
             }
         } finally {
@@ -281,6 +359,7 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
             job.oddConverted = true;
         }
         const copyable = sameVideo && ['h264', 'hevc'].includes(eps[0].video.codec);
+        job.sourceKbps = 0;
         if (!copyable) {
             job.videoMode = 'converted';
             // Encode every episode with identical settings, so the pieces can then be joined
@@ -296,7 +375,15 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
             const H = h0 % 2 ? h0 + 1 : h0;
             const fpsCommon = mostCommon(e => e.video.fps || '30');
             const fps = fpsCommon && fpsCommon !== '0/0' ? fpsCommon : '30';
-            const enc = await videoEncoderArgs(Math.max(...withVideo.map(e => e.video.bitRate || 0)));
+            const timed = withVideo.filter(e => e.video.bitRate > 0);
+            const secs = timed.reduce((s, e) => s + e.duration, 0);
+            const codec = mostCommon(e => e.video.codec);
+            const avgBitRate = secs > 0 ? timed.reduce((s, e) => s + e.video.bitRate * e.duration, 0) / secs : 0;
+            const enc = await videoEncoderArgs(avgBitRate, { codec, width: W, height: H });
+            // Converted HEVC (etc.) episodes are joined well over their own bitrate; the export
+            // must size itself on the episodes, not on this copy, or this part is exported at
+            // another bitrate than a part joined as is (and the parts can't be joined after).
+            if (codec !== 'h264' && avgBitRate > 0) job.sourceKbps = Math.round(avgBitRate / 1000);
             // A hardware encoder is held back by feeding it frames, not by its own speed: three
             // episodes at once is ~1.7x faster (measured on Intel QSV). libx264 already uses every
             // core, so running two at once is slower. (GPU decoding was tried: slower than CPU.)
@@ -324,6 +411,11 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
             }));
         } else {
             job.videoMode = 'copied';
+            // Its episodes' average too: each piece split from it is exported at the bitrate of
+            // the whole part, not of its own stretch: a busier piece could get another step, and
+            // the series' pieces could then not be joined without re-encoding it.
+            const secs = eps.reduce((s, e) => s + (e.video.bitRate > 0 ? e.duration : 0), 0);
+            if (secs > 0) job.sourceKbps = Math.round(eps.reduce((s, e) => s + (e.video.bitRate > 0 ? e.video.bitRate * e.duration : 0), 0) / secs / 1000);
         }
         // Each episode occupies exactly its own duration on the timeline (matches the audio).
         const listFile = path.join(workDir, 'concat.txt');
@@ -331,7 +423,7 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
         fs.writeFileSync(listFile, pieces.map((pc) => `file ${quote(pc.file)}\nduration ${pc.duration.toFixed(6)}`).join('\n') + '\n');
         const r = await runFFmpeg(job, ['-hide_banner', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-i', listFile,
             '-map', '0:v:0', '-c', 'copy', ...(copyable && eps[0].video.codec === 'hevc' ? ['-tag:v', 'hvc1'] : []), '-an', '-sn', '-dn', outPath]);
-        if (r.code !== 0) throw new Error(`could not join video: ${lastLine(r.tail)}`);
+        if (r.code !== 0) throw Object.assign(new Error(`could not join video: ${lastLine(r.tail)}`), { tail: r.tail });
     }
 
     // Episode start times: handy for YouTube chapters and for finding an episode. Also how a
@@ -374,8 +466,8 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                     info = await probe(file);
                 }
                 const d = info.error ? null : describe(info);
-                if (!d || (!d.video && !d.audio) || !(d.duration > 0)) {
-                    (part.unreadable = part.unreadable || []).push(`${path.basename(file)} (${info.error || 'no audio or video'})`);
+                if (!d || (!d.video && !d.audio) || !(d.duration > 0) || d.undecodable) {
+                    (part.unreadable = part.unreadable || []).push(`${path.basename(file)} (${info.error || (d && d.undecodable) || 'no audio or video'})`);
                     continue;
                 }
                 part.found[i] = { path: file, name: path.basename(file), episode: episodeNumber(path.basename(file)), ...d };
@@ -407,6 +499,13 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                 if (await alreadyJoined(part, partDur)) {
                     Object.assign(part, { status: 'done', percent: 100, reused: true });
                     console.log(`[Join] ${path.basename(part.outPath)}: already joined, reused`);
+                    continue;
+                }
+                // Not enough space for it: said now, not after the whole join has run.
+                const free = freeBytes(job.outDir);
+                if (free !== null && free < spaceNeeded(part)) {
+                    Object.assign(part, { status: 'error', error: noSpaceError(part, job.outDir).message });
+                    console.warn(`[Join] Part ${p + 1}:`, part.error);
                     continue;
                 }
                 const workDir = path.join(job.outDir, `.join_tmp_${job.id.slice(0, 8)}_${p}`);
@@ -447,8 +546,9 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                     part.videoMode = job.videoMode;
                     const partial = partialPath(job, part); // each job its own: two jobs on one part never delete each other's
                     const r = await runFFmpeg(job, ['-hide_banner', '-nostdin', '-y', '-i', videoPath, '-i', audioPath, '-map', '0:v:0', '-map', '1:a:0',
-                        '-c', 'copy', '-movflags', '+faststart', '-shortest', partial]);
-                    if (r.code !== 0) throw new Error(`could not combine audio and video: ${lastLine(r.tail)}`);
+                        '-c', 'copy', ...(job.sourceKbps ? ['-metadata', `description=${sourceKbpsTag(job.sourceKbps)}`] : []),
+                        '-movflags', '+faststart', '-shortest', partial]);
+                    if (r.code !== 0) throw Object.assign(new Error(`could not combine audio and video: ${lastLine(r.tail)}`), { tail: r.tail });
                     fs.renameSync(partial, part.outPath);
                     fs.writeFileSync(episodesListPath(part), episodesListText(part));
                     part.status = 'done';
@@ -457,8 +557,9 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                 } catch (e) {
                     if (job.cancelled) { part.status = 'cancelled'; break; }
                     part.status = 'error';
-                    part.error = e.message;
-                    console.warn(`[Join] Part ${p + 1} failed:`, e.message);
+                    // Checked before its temporary files are removed (finally), while the disk is still full.
+                    part.error = diskFull(job.outDir, e.tail || e.message) ? noSpaceError(part, job.outDir, e.message).message : e.message;
+                    console.warn(`[Join] Part ${p + 1} failed:`, part.error);
                 } finally {
                     // Retried: on Windows an FFmpeg that is still exiting keeps its files locked (EBUSY).
                     fs.rm(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 1000 }, () => { });

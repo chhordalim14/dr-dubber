@@ -34,10 +34,24 @@ const isWin = process.platform === 'win32';
 const PROFILE_DIR = path.join(ENV_DIR, 'profiles');
 const VENV_PY = path.join(ENV_DIR, 'venv', isWin ? 'Scripts\\python.exe' : 'bin/python');
 const SERVER_SCRIPT = path.join(__dirname, '..', 'python', 'gemini_web_server.py').replace('app.asar', 'app.asar.unpacked');
-// When the PC has no Python 3.10+, the app's own Python is used (backend/python_env: the embeddable
+// gemini_webapi 2.1.0 and later need Python 3.11+ (2.0.0 was the last for 3.10): a PC with only
+// Python 3.10 made a 3.10 venv and pip found no 2.1.1 for it, so Install always failed there
+// (2026-11-28). The PC's Python is used only from 3.11 on.
+const MIN_PY = [3, 11];
+// When the PC has no Python 3.11+, the app's own Python is used (backend/python_env: the embeddable
 // Python 3.11 the installer ships). It has no venv module, so the library goes into LIB_DIR with
 // pip --target, and LIB_DIR is put first on sys.path when the Router's Python runs.
-const BUNDLED_PY = path.join(__dirname, '..', 'python_env', isWin ? 'python.exe' : 'bin/python3').replace('app.asar', 'app.asar.unpacked');
+// A copy run from its source folder (npm start) has no backend/python_env until
+// setup_python_env.bat is run, and Install then failed on a PC with only Python 3.10 (2026-12-10):
+// it uses the installed DR Dubber's Python instead - the same embeddable 3.11 - and the library
+// folder that copy already filled. Only read from there; the library always goes into LIB_DIR.
+const BUNDLED_PY = (() => {
+    const own = path.join(__dirname, '..', 'python_env', isWin ? 'python.exe' : 'bin/python3').replace('app.asar', 'app.asar.unpacked');
+    if (!isWin || fs.existsSync(own)) return own;
+    const bases = [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'), process.env.ProgramFiles].filter(Boolean);
+    const installed = bases.flatMap(b => ['DR Dubber Pro', 'DR Dubber'].map(n => path.join(b, n, 'resources', 'app.asar.unpacked', 'backend', 'python_env', 'python.exe')));
+    return installed.find(f => fs.existsSync(f)) || own;
+})();
 const LIB_DIR = path.join(ENV_DIR, 'lib');
 const LIB_VERSION = '2.1.1';
 const SERVICE_PORT = 8790;
@@ -45,6 +59,18 @@ const SIGNIN_TIMEOUT_MS = 6 * 60 * 1000;
 const KEEPER_MS = 10 * 60 * 1000;           // how often sign-ins are checked
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// Google cookies from Chrome, by name. Some names exist once per Google site (OSID: one for
+// gemini.google.com, others for mail/myaccount...): gemini.google.com's copy wins, then
+// .google.com's. Since 2026-11-24 Gemini needs SID and its own OSID besides __Secure-1PSID(TS).
+function googleCookieJar(cookies) {
+    const rank = (d) => (/(^|\.)gemini\.google\.com$/.test(d) ? 2 : (d === '.google.com' || d === 'google.com') ? 1 : 0);
+    const jar = {};
+    cookies.filter(c => /(^|\.)google\.com$/.test(c.domain))
+        .sort((a, b) => rank(a.domain) - rank(b.domain))
+        .forEach(c => { jar[c.name] = c.value; });
+    return jar;
+}
 const abortError = () => Object.assign(new Error('Aborted'), { name: 'AbortError' });
 const QUOTA_WAIT_DEFAULT_MS = 30 * 60 * 1000; // out of credits and Google gave no reset time
 const CANCEL_SETTLE_MS = 10000; // how long a stopped request may take to let go of its Gmail
@@ -290,6 +316,16 @@ class GeminiWebRouter {
             .sort((a, b) => (b.lastOk || 0) - (a.lastOk || 0))
             .map(e => e.url);
     }
+    recentlyFailedFreeKeys() {
+        const h = this.proxyHistory();
+        const cutoff = Date.now() - 10 * 60 * 1000;
+        const dead = new Set();
+        for (const [k, e] of Object.entries(h)) {
+            if (!e || this.isOwnProxy(e.url)) continue;
+            if ((e.lastFail || 0) > cutoff && (e.lastFail || 0) > (e.lastOk || 0)) dead.add(k);
+        }
+        return dead;
+    }
 
     async fetchPublicProxyCandidates() {
         if (this.publicProxyCache.list.length && Date.now() - this.publicProxyCache.at < 3 * 60 * 1000) {
@@ -362,15 +398,16 @@ class GeminiWebRouter {
         if (results.length >= need || ownOnly || this.settings().freeProxies === false) return results;
 
         const seen = new Set();
+        const recentlyFailed = this.recentlyFailedFreeKeys();
         const free = [];
         for (const u of [...this.provenFreeProxies(), ...(await this.fetchPublicProxyCandidates())]) {
             const k = this.proxyKey(u);
-            if (seen.has(k) || usedKeys.has(k)) continue;
+            if (seen.has(k) || usedKeys.has(k) || recentlyFailed.has(k)) continue;
             seen.add(k);
             free.push(u);
         }
-        // Free ones must be quick both times: the slow ones are the ones that die next.
-        take(await this.testProxies(free.slice(0, 360), { accountId, avoidIps: [...usedIps], need: need - results.length + 2, timeoutSec: 5, maxMs: 5000 }), 'free');
+        // Free ones must be quick both times: return as soon as enough fast ones pass.
+        take(await this.testProxies(free.slice(0, 360), { accountId, avoidIps: [...usedIps], need: need - results.length, timeoutSec: 4, maxMs: 4000 }), 'free');
         return results;
     }
 
@@ -423,7 +460,14 @@ class GeminiWebRouter {
     // "Give each Gmail its own address": Gmails that share an address, have none, or whose proxy
     // is dead get one; a Gmail on a free proxy moves to one of your own when one is spare; a
     // working Gmail with its own address is left alone. One Gmail may keep this PC's address.
+    // One run at a time: the button and the keeper's retry (fixSharedAddresses) share it.
     async autoAssignAllProxies() {
+        if (this.proxyFixing) throw new Error('Already giving each Gmail its own address: wait for it to finish.');
+        this.proxyFixing = true;
+        try { return await this.assignAllProxiesOnce(); } finally { this.proxyFixing = false; }
+    }
+
+    async assignAllProxiesOnce() {
         const list = this.accounts().filter(a => a.enabled);
         if (!list.length) throw new Error('No Gmail accounts in the router yet.');
         if (!(await this.ensureService())) throw new Error(this.serviceError || 'Gemini Web Router service is not running.');
@@ -638,21 +682,45 @@ class GeminiWebRouter {
         const say = (l) => { this.install.lines.push(l); if (this.install.lines.length > 200) this.install.lines.shift(); };
         try {
             fs.mkdirSync(ENV_DIR, { recursive: true });
+            const newEnough = `import sys; print(sys.version_info[:2] >= (${MIN_PY.join(', ')}))`;
+            // A venv from an older Python (an Install that failed for that reason) or whose Python
+            // is gone: the library can't go into it, so it is made again.
+            if (fs.existsSync(VENV_PY)) {
+                const v = await run(VENV_PY, ['-c', newEnough]);
+                if (v.code !== 0 || !/True/.test(v.out)) {
+                    say(`The private Python environment's Python is older than ${MIN_PY.join('.')} (gemini_webapi needs ${MIN_PY.join('.')}+): making it again.`);
+                    fs.rmSync(path.join(ENV_DIR, 'venv'), { recursive: true, force: true });
+                }
+            }
             if (!this.pyEnv()) {
-                const tries = isWin ? [['py', ['-3.12']], ['py', ['-3.11']], ['py', ['-3.10']], ['python', []]] : [['python3', []], ['python', []]];
+                const tries = isWin ? [['py', ['-3.13']], ['py', ['-3.12']], ['py', ['-3.11']], ['python', []]] : [['python3', []], ['python', []]];
+                // Every Python the py launcher knows, newest first (3.14 and later too).
+                if (isWin) {
+                    const listed = await run('py', ['-0p']);
+                    const found = [];
+                    for (const line of String(listed.out || '').split(/\r?\n/)) {
+                        const m = line.match(/-(?:V:)?(\d+)\.(\d+)\S*\s+\*?\s*(\S.*\.exe)\s*$/i);
+                        if (m && (+m[1] > MIN_PY[0] || (+m[1] === MIN_PY[0] && +m[2] >= MIN_PY[1]))) found.push([+m[1] * 100 + +m[2], m[3].trim()]);
+                    }
+                    found.sort((a, b) => b[0] - a[0]);
+                    tries.unshift(...found.map(([, exe]) => [exe, []]));
+                }
                 let made = false;
                 for (const [cmd, pre] of tries) {
-                    const v = await run(cmd, [...pre, '-c', 'import sys; print(sys.version_info[:2] >= (3, 10))']);
+                    const v = await run(cmd, [...pre, '-c', newEnough]);
                     if (v.code !== 0 || !/True/.test(v.out)) continue;
                     say(`Creating a private Python environment with ${cmd} ${pre.join(' ')}`);
                     const r = await run(cmd, [...pre, '-m', 'venv', path.join(ENV_DIR, 'venv')], say);
                     if (r.code === 0) { made = true; break; }
                 }
                 if (!made) {
-                    if (!fs.existsSync(BUNDLED_PY)) throw new Error('Python 3.10 or newer was not found on this PC. Install it from python.org, then try again.');
+                    if (!fs.existsSync(BUNDLED_PY)) {
+                        throw new Error(`Python ${MIN_PY.join('.')} or newer was not found on this PC, and this copy of DR Dubber has no Python of its own (backend/python_env). `
+                            + 'Install Python 3.11+ from python.org (tick "Add to PATH"), or install DR Dubber Pro, or run setup_python_env.bat in this folder, then try again.');
+                    }
                     // A half-made venv from a failed try above would be picked before LIB_DIR.
                     fs.rmSync(path.join(ENV_DIR, 'venv'), { recursive: true, force: true });
-                    say('No Python 3.10 or newer on this PC: using the Python that comes with DR Dubber.');
+                    say(`No Python ${MIN_PY.join('.')} or newer on this PC: using the Python that comes with DR Dubber.`);
                     fs.mkdirSync(LIB_DIR, { recursive: true });
                 }
             }
@@ -926,7 +994,7 @@ class GeminiWebRouter {
                         this.reload().catch(() => {});
                         continue;
                     }
-                    if (Date.now() - since >= 3 * 60 * 1000 && Date.now() - (this.proxyRotateTried.get(acc.id) || 0) >= 10 * 60 * 1000) {
+                    if (Date.now() - since >= 60 * 1000 && Date.now() - (this.proxyRotateTried.get(acc.id) || 0) >= 2 * 60 * 1000) {
                         this.proxyRotateTried.set(acc.id, Date.now());
                         if (this.proxySourceOf(acc) === 'free') this.noteProxy(acc.proxy, false);
                         try {
@@ -951,7 +1019,33 @@ class GeminiWebRouter {
                 if (ok) this.refreshFailed.delete(acc.id); else this.refreshFailed.add(acc.id);
                 console.log(`[GeminiWeb] ${acc.email}: ${ok ? 'signed in again from its Chrome profile' : 'still signed out - its Chrome profile could not bring it back: sign in again'}`);
             }
+            await this.fixSharedAddresses(st.accounts);
         } finally { this.keeping = false; }
+    }
+
+    // Gmails that share an address (most often this PC's, after their free proxy died or none was
+    // found at sign-in) get their own again, as "Give each Gmail its own address" does. Free
+    // proxies come and go, so it is tried again later rather than once: at most every 30 minutes,
+    // and not while a Gmail is answering or signing in (a new proxy restarts it).
+    async fixSharedAddresses(liveList) {
+        if (Date.now() - (this.shareFixTried || 0) < 30 * 60 * 1000 || this.proxyFixing) return;
+        const enabled = new Set(this.accounts().filter(a => a.enabled).map(a => a.id));
+        const perIp = new Map();
+        for (const live of liveList) {
+            if (enabled.has(live.id) && live.ip) perIp.set(live.ip, (perIp.get(live.ip) || 0) + 1);
+        }
+        if (![...perIp.values()].some(n => n > 1)) return;
+        if ([...this.inFlight.values()].some(n => n > 0)) return;
+        if ([...this.signIns.values()].some(s => s.state !== 'done' && s.state !== 'failed')) return;
+        this.shareFixTried = Date.now();
+        try {
+            const r = await this.autoAssignAllProxies();
+            const moved = [...r.assigned, ...r.upgraded].map(x => `${x.email} -> ${x.source} proxy (IP ${x.ip || '?'})`);
+            if (moved.length) console.log(`[GeminiWeb] shared addresses: ${moved.join('; ')}`);
+            if (r.failed.length) console.log(`[GeminiWeb] shared addresses: ${r.failed.length} Gmail(s) still share one, tried again in 30 min: ${r.failed.map(x => x.email).join(', ')}`);
+        } catch (e) {
+            console.warn(`[GeminiWeb] shared addresses could not be fixed: ${e.message}`);
+        }
     }
 
     // Opens the Gmail's sign-in Chrome profile hidden; if Gemini there is signed in as that
@@ -1000,8 +1094,7 @@ class GeminiWebRouter {
                 const who = await session.account();
                 if (!who.signedIn || (who.email && who.email.toLowerCase() !== acc.email.toLowerCase())) return false;
                 const { cookies } = await session.cdp.send('Storage.getCookies');
-                const jar = {};
-                for (const c of cookies.filter((c) => /(^|\.)google\.com$/.test(c.domain))) jar[c.name] = c.value;
+                const jar = googleCookieJar(cookies);
                 if (!jar['__Secure-1PSID']) return false;
                 writeJson(path.join(COOKIE_DIR, `${id}.json`), jar);
                 this.saveAccounts(this.accounts().map((a) => (a.id === id ? { ...a, refreshedAt: Date.now() } : a)));
@@ -1056,6 +1149,8 @@ class GeminiWebRouter {
                 ...a,
                 proxySource: this.proxySourceOf(a),
                 ...(live.get(a.id) || { state: fs.existsSync(path.join(COOKIE_DIR, `${a.id}.json`)) ? 'starting' : 'signed_out' }),
+                // Its proxy does not answer: the page offers "Another proxy" / "Use this PC" on the line.
+                proxyDead: !!a.proxy && this.proxyDead(live.get(a.id)),
                 proxy: maskProxy(a.proxy), // never the password
                 signIn: this.signInInfo(a.id)
             }))
@@ -1201,7 +1296,7 @@ class GeminiWebRouter {
     // ---- Add Gmail: sign in in a hidden Chrome --------------------------------------------
     signInInfo(id) {
         const s = this.signIns.get(id);
-        return s ? { state: s.state, message: s.message, detail: s.detail || null, visible: !!s.visible } : null;
+        return s ? { state: s.state, message: s.message, detail: s.detail || null, visible: !!s.visible, proxyFailed: !!s.proxyFailed } : null;
     }
 
     cancelSignIn(id) {
@@ -1217,6 +1312,24 @@ class GeminiWebRouter {
         try { if (s.session) s.session.close(); } catch (e) { }
         setTimeout(() => { try { if (s.chrome && s.chrome.exitCode === null) s.chrome.kill(); } catch (e) { } }, 3000);
         s.session = null;
+    }
+
+    // "Sign in again" on a Gmail's own line, with where Google should see it from:
+    // keep: its proxy as it is; pc: no proxy (this PC's address); auto: another proxy no other
+    // Gmail uses - one of your own before the sign-in, else from this PC and a proxy right after.
+    // Saves the choice first, so a dead proxy is not tried again by the sign-in.
+    async signInAgain(id, password, address = 'keep') {
+        const acc = this.accounts().find(a => a.id === id);
+        if (!acc) throw new Error('Unknown account.');
+        if (!String(password || '')) throw new Error('Type the password.');
+        if (address === 'pc' || address === 'auto') {
+            this.saveAccounts(this.accounts().map(a => (a.id === id
+                ? { ...a, proxy: null, autoProxy: address === 'auto', proxySource: null }
+                : a)));
+            this.proxyDeadSince.delete(id);
+            if (address === 'auto') await this.prepareAutoProxyForSignIn(id);
+        }
+        return this.startSignIn(id, password);
     }
 
     async startSignIn(id, password) {
@@ -1306,6 +1419,15 @@ class GeminiWebRouter {
         };
         const done = { email: false, password: false, code: null };
         const until = Date.now() + SIGNIN_TIMEOUT_MS;
+        // A proxy that does not answer: Chrome shows its own error page (or never reaches Google).
+        // Say so in about a minute instead of waiting out the 6 minutes.
+        const openedAt = Date.now();
+        let reachedGoogle = false;
+        let proxyErrors = 0;
+        const proxyFail = () => {
+            s.proxyFailed = true;
+            return new Error(`Its proxy (${proxy.host}) is not working, so Google's page did not open. Sign in from this PC's address or another proxy.`);
+        };
         while (Date.now() < until) {
             if (s.cancelled) return;
             await sleep(700);
@@ -1323,9 +1445,24 @@ class GeminiWebRouter {
                         heading: (($q('h1') || {}).innerText || '').trim(),
                         text: (document.body ? document.body.innerText : '').slice(0, 1500)
                     };`);
-            } catch (e) { continue; } // page in the middle of loading
+            } catch (e) {
+                if (proxy && !reachedGoogle && Date.now() - openedAt > 90000) throw proxyFail();
+                continue; // page in the middle of loading
+            }
             if (st.gemini) break;
             const text = st.text || '';
+            if (/(^|\.)google\.com$/.test((String(st.url || '').match(/^https?:\/\/([^/:]+)/) || [])[1] || '')) reachedGoogle = true;
+            if (proxy && !reachedGoogle) {
+                const broken = /^chrome-error:/.test(st.url || '') || /ERR_(PROXY|TUNNEL)_|ERR_TIMED_OUT|ERR_CONNECTION_(RESET|CLOSED|REFUSED|TIMED_OUT)|ERR_EMPTY_RESPONSE|ERR_NO_SUPPORTED_PROXIES/.test(text);
+                if (broken && ++proxyErrors === 1) {
+                    // One more try: a proxy can drop a single connection.
+                    s.message = `The proxy ${proxy.host} did not answer. Trying once more…`;
+                    await page.cdp.send('Page.navigate', { url: `https://accounts.google.com/ServiceLogin?hl=en&continue=${encodeURIComponent('https://gemini.google.com/app')}` }, page.sid).catch(() => {});
+                    await sleep(3000);
+                    continue;
+                }
+                if ((broken && proxyErrors > 1) || Date.now() - openedAt > 90000) throw proxyFail();
+            }
             if (/couldn.t sign you in|browser or app may not be secure|this browser.*not be secure/i.test(text)) {
                 s.state = 'need_window';
                 s.message = 'Google did not allow the hidden sign-in. Click "Show window" and sign in there once.';
@@ -1378,8 +1515,7 @@ class GeminiWebRouter {
         s.message = 'Signed in. Saving…';
         await sleep(1500);
         const { cookies } = await page.cdp.send('Storage.getCookies');
-        const jar = {};
-        for (const c of cookies.filter(c => /(^|\.)google\.com$/.test(c.domain))) jar[c.name] = c.value;
+        const jar = googleCookieJar(cookies);
         if (!jar['__Secure-1PSID']) throw new Error('Signed in, but Google gave no sign-in cookie. Try again.');
         writeJson(path.join(COOKIE_DIR, `${id}.json`), jar);
         await this.closeChrome(s);

@@ -46,16 +46,16 @@
     return `
       <div class="vg-card${p.isNew ? " is-new" : ""}" data-vox-profile-id="${id}">
         <div class="vg-card-top">
-          <input type="color" class="vg-color" value="${esc(p.color || "#6366f1")}" data-vox-field="color" title="Voice colour — used in dropdowns and A1 audio items" />
+          <input type="color" class="vg-color" value="${esc(p.color || "#6366f1")}" data-vox-field="color" title="Voice color, shown in menus and on A1 audio clips" />
           <input type="text" class="vg-name font-khmer" value="${esc(p.label)}" data-vox-field="label" placeholder="Profile name" spellcheck="false" />
           <button type="button" class="vg-gtog" data-g="${g}" data-vox-action="gender" title="${g} — click to switch">${g === "Male" ? "♂" : "♀"}</button>
         </div>
-        <textarea rows="1" class="vg-ins" data-vox-field="instruction" placeholder="Control instruction, e.g. calm, deep tone…">${esc(p.instruction)}</textarea>
+        <textarea rows="1" class="vg-ins" data-vox-field="instruction" placeholder="Describe the voice, e.g. calm, deep…">${esc(p.instruction)}</textarea>
         <div class="vg-badges">${groupBadges(data, p)}</div>
         <div class="vg-card-foot">
           <span class="vg-file" id="voxcpm2-audio-name-${id}" title="${esc(p.audioPath || "")}">${esc(p.audioName || "No audio yet")}</span>
-          <button type="button" id="voxcmp2-play-btn-${id}" data-vox-action="play" class="vg-ib" ${p.audioPath ? "" : "disabled"} title="Preview the reference voice"><i data-lucide="circle-play" class="w-3.5 h-3.5"></i></button>
-          <button type="button" data-vox-action="browse" class="vg-ib" title="Choose the reference audio"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i></button>
+          <button type="button" id="voxcmp2-play-btn-${id}" data-vox-action="play" class="vg-ib" ${p.audioPath ? "" : "disabled"} title="Play this voice's sample"><i data-lucide="circle-play" class="w-3.5 h-3.5"></i></button>
+          <button type="button" data-vox-action="browse" class="vg-ib" title="Choose the sample audio"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i></button>
           <button type="button" data-vox-action="delete" class="vg-ib vg-del" title="Delete this voice"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
         </div>
       </div>`;

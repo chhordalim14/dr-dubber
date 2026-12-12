@@ -10,7 +10,7 @@
 //   punctuation  ... and dashes are pauses, quotes and brackets are not read, a closing ? or !
 //                is kept (it carries the question / the shout), anything else closes with ។
 //   tags         [Female:female-default] and the like are dropped
-//   pronunciation  words the voice misreads as written, respelled: ម្ចាស់ -> ម៉ាចាស់, ម្នាក់ -> ម៉ានាក់
+//   pronunciation  words the voice misreads as written, respelled: សមមុខ -> សម មុខ, ម្តង -> ម្ដង
 //                (see SAY_AS, RESPELL)
 //
 // Loaded by the browser as a classic script (window.KhmerSpeech) and by Node (tests).
@@ -148,21 +148,19 @@
   // Parts of words respelled wherever they appear, also inside a compound the segmenter splits
   // differently (ព្រះអង្គម្ចាស់, លោកម្ចាស់, ខ្ញុំម្ចាស់).
   //
-  // A leading ម្ before another consonant: both Khmer voices say the ម so short that the word is
-  // heard without it - ព្រះអង្គម្ចាស់ came out ព្រះអង្គចាស់ ("old"). Measured inside a sentence,
-  // both voices, +0% and +20%: of the length ម៉ា adds, the written ម gets only 20-75%. Respelled
-  // here only where the word without its ម is another word, so the line says something else:
-  // ម្ចាស់/ចាស់ (old), ម្នាង/នាង (អ្នកម្នាង -> អ្នកនាង), ម្ហូប/ហូប (eat), ម្ដង/ដង (times),
-  // ម្ខាង/ខាង (side), ម្នាក់/នាក់ (ម្នាក់ឯង -> នាក់ឯង). The others (ម្ដាយ, ម្សិលមិញ, ម្ភៃ ...) are
-  // still understood, and a short ម is how people say them.
+  // A leading ម្ before another consonant (ម្ដង, ម្ចាស់, ម្នាក់, ម្ហូប, ម្ខាង, ម្នាង) is read as
+  // written: the dictionary gives a bare initial m with no vowel of its own - ម្ដង /mɗɑːŋ/,
+  // ម្ចាស់ /mcah/, ម្នាក់ /mnĕəʔ/ (Wiktionary, 2026-11-30). They were once respelled ម៉ា-, which
+  // adds a long "maa" syllable the word does not have (ម៉ាដង is wrong), so that was removed.
   const RESPELL = [
     // [written, said]  (not after a subscript sign, so it never cuts into another cluster)
-    ['ម្ចាស់', 'ម៉ាចាស់'],
-    ['ម្នាង', 'ម៉ានាង'],
-    ['ម្ហូប', 'ម៉ាហូប'],
-    ['ម្[ដត]ង', 'ម៉ាដង'], // ម្ដង and the look-alike spelling ម្តង
-    ['ម្ខាង', 'ម៉ាខាង'],
-    ['ម្នាក់', 'ម៉ានាក់'],
+    // ម្តង is a common look-alike typing of ម្ដង (subscript ត for ដ): use the dictionary spelling.
+    ['ម្តង', 'ម្ដង'],
+    // ម្ចាស់ after another syllable (ព្រះអង្គម្ចាស់, លោកម្ចាស់, ខ្ញុំម្ចាស់): a hidden word break
+    // (zero-width space) before it, so the voice starts a word on the ម and does not swallow it
+    // into the syllable before (ព្រះអង្គចាស់, "old"). Chosen by ear over a space, មៈ, ម៉ៈ and ម៉ា,
+    // both voices, word alone and in a sentence, 2026-11-30. tts_generator.py keeps this one.
+    ['(?<=[ក-៓])ម្ចាស់', '\u200bម្ចាស់'], // \u200b = zero-width space
     // សមមុខ at the start of a line: both voices said សំម៉ាមុខ (the second ម read twice). Heard
     // back in 2 real lines x 2 voices, 2026-10-30: as written 4 of 4 had the extra syllable,
     // សម មុខ 1 of 4 (សំមុខ, សម្មុខ and a hidden word break did not help).
@@ -258,7 +256,7 @@
     let s = String(text == null ? '' : text)
       .replace(/^\s*\[[^\]]*:[^\]]*\]\s*/, '') // [Female:female-default] speaker tags
       .replace(/<[^>]+>/g, '')
-      .replace(/[​-‍﻿]/g, '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '') // zero-width characters (one is put back before ម្ចាស់ below)
       .replace(/\r?\n/g, ' ');
     if (!KHMER_RE.test(s)) return s.replace(/\s+/g, ' ').trim();
     s = expandRepeat(s);

@@ -230,6 +230,27 @@ describe('GET /api/gemini-web/dubber-keys', () => {
         assert.deepEqual(j, { success: true, keys: ['gweb:g1'], routerFirst: true, gmailOnly: true });
     });
 
+    test('the summary for Settings › API Keys: on, the mode, Gmails set up and ready', async () => {
+        const gw = setup();
+        fs.mkdirSync(path.join(process.env.APP_STORAGE_DIR, 'gemini_web'), { recursive: true });
+        fs.writeFileSync(path.join(process.env.APP_STORAGE_DIR, 'gemini_web', 'settings.json'), JSON.stringify({ useForDubbing: true, taskSplit: true }));
+        fs.writeFileSync(path.join(process.env.APP_STORAGE_DIR, 'gemini_web', 'accounts.json'), JSON.stringify([{ id: 'g1', enabled: true }, { id: 'g2', enabled: true }, { id: 'g3', enabled: false }]));
+        gw._settings = null;
+        gw.statusCache = { at: Date.now(), accounts: [{ id: 'g1', state: 'ready' }, { id: 'g2', state: 'limited' }, { id: 'g3', state: 'ready' }] };
+        const app = express();
+        app.use('/api/gemini-web', createRoutes());
+        const srv = app.listen(0, '127.0.0.1');
+        await new Promise(r => srv.once('listening', r));
+        try {
+            const j = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/gemini-web/summary`)).json();
+            assert.equal(j.on, true);
+            assert.equal(j.mode, 'split');
+            assert.equal(j.gmails, 2); // g3 is turned off
+            assert.equal(j.ready, 1);
+            assert.equal(j.known, true);
+        } finally { srv.close(); }
+    });
+
     test('Router off: no Gmails, and neither setting reported as on', async () => {
         const j = await get({ useForDubbing: false, routerFirst: true, gmailOnly: true }, [{ id: 'g1', enabled: true, state: 'ready' }]);
         assert.deepEqual(j, { success: true, keys: [], routerFirst: false, gmailOnly: false });

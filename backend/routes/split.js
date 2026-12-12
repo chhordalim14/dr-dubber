@@ -2,8 +2,11 @@
 // its own project. Thin wrapper around video_splitter.js's already-isolated
 // service object. Extracted verbatim out of server.js.
 const express = require('express');
+const path = require('path');
 const { resolveLocalFilePath } = require('../lib/paths');
 const { isNetworkPath } = require('../lib/security');
+
+const isLogoOnlyVideo = (file) => /_logo\.(?:mp4|mov|mkv|m4v)$/i.test(path.basename(String(file || '')));
 
 module.exports = function createSplitRouter({ videoSplitter }) {
     const router = express.Router();
@@ -31,6 +34,23 @@ module.exports = function createSplitRouter({ videoSplitter }) {
         }
     });
 
+    // Dub Whole Series' logo-only full video over 4 GB: split into pieces under it, at episode
+    // starts, beside it. deleteOriginal: the video goes once its pieces are checked.
+    router.post('/under-size', async (req, res) => {
+        const { file, deleteOriginal } = req.body || {};
+        const src = resolveLocalFilePath(file);
+        if (!src || isNetworkPath(src)) return res.json({ success: false, error: 'File not found' });
+        // Only the logo-only full video (Name_Dubbed_full_logo.mp4, Title_logo.mp4 once named
+        // after the title): the main full video, with its banner and sponsors, stays one file.
+        if (!isLogoOnlyVideo(src)) return res.json({ success: false, error: 'Only the logo-only full video is split by size.' });
+        try {
+            const jobId = await videoSplitter.startUnderSize({ file: src, deleteOriginal: deleteOriginal === true });
+            res.json({ success: true, jobId });
+        } catch (e) {
+            res.json({ success: false, error: e.message });
+        }
+    });
+
     router.get('/status', (req, res) => {
         const st = videoSplitter.status(String(req.query.jobId || ''));
         res.json(st ? { success: true, ...st } : { success: false, error: 'Unknown job' });
@@ -42,3 +62,4 @@ module.exports = function createSplitRouter({ videoSplitter }) {
 
     return router;
 };
+module.exports.isLogoOnlyVideo = isLogoOnlyVideo;

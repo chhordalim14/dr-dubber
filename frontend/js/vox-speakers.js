@@ -444,7 +444,7 @@
   async function open() {
     const proj = activeTab();
     const data = load();
-    if (!data.enabled) return toast("Turn on VoxCPM2 AI in Settings first.", "warning");
+    if (!data.enabled) return toast("Turn on VoxCPM2 in Settings ➔ VoxCPM2 first.", "warning");
     if (!proj || !sourcePath(proj)) return toast("Open a video from your PC first — the voices are cloned from its audio.", "warning");
     if (!liveSubs(proj).some(speakable)) return toast("Transcribe the video first: speakers are found line by line.", "warning");
     build();

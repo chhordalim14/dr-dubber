@@ -7,6 +7,13 @@ const os = require('os');
 const { getFFmpegBinary, getFFprobeBinary } = require('./ffmpeg_env');
 const { buildTextBlurFilters, probeDisplaySize } = require('./lib/text-blur');
 const { buildColorFilters } = require('./lib/video-color');
+const { exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, exportFrameRate, sourceVideoKbps, displaySize, hd1080Size } = require('./export_video_settings');
+// The cover as an export's first frames (Telegram, phones and Reels show the first frame).
+const { COVER_FRAMES, coverFrameFilters } = require('./lib/cover-frame');
+const sponsorBanner = require('./lib/sponsor-banner');
+const { SEPARATED_DIR } = require('./lib/paths');
+// Keyed sponsor-banner copies (lib/sponsor-banner.js), shared with the page's previews.
+const SPONSOR_BANNER_DIR = path.join(SEPARATED_DIR, 'sponsor-banners');
 
 
 function escapeFfmpegFilterPath(p) {
@@ -187,6 +194,8 @@ async function probeMediaFile(videoPath) {
         const info = {
             duration,
             dimensions,
+            formatBitRate: parseInt(format.bit_rate, 10) || 0,
+            formatTags: format.tags || {}, // sourceVideoKbps: a converted joined part's episode bitrate
             hasAudio: !!audioStream,
             videoStream,
             audioStream
@@ -230,6 +239,12 @@ function parseTimeToSeconds(timeStr) {
     }
     const val = parseFloat(timeStr);
     return isNaN(val) ? 0 : val;
+}
+
+// "5:03" / "1:02:03" for a clip's place in a note.
+function fmtClipTime(sec) {
+    const t = Math.max(0, Math.round(sec)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), r = t % 60;
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
 }
 
 function formatSrtTimestamp(seconds) {
@@ -823,6 +838,25 @@ function freeTextEvents(t, ctx) {
     return lines;
 }
 
+// The Intro & Outro preset's logo in the export's frame: its width (even) as a share of the
+// frame's width, its margin from the corner as a share of the frame's shorter side (0-25 %,
+// default 10), its opacity.
+// Returns the scale width and the overlay x/y expressions (overlay_w/h: the scaled logo).
+function logoGeometry(logo, canvasW, canvasH) {
+    const size = Math.min(40, Math.max(4, +logo.size || 12));
+    const opacity = Math.min(100, Math.max(10, +logo.opacity || 85));
+    const w = Math.max(2, Math.round((canvasW * size) / 100 / 2) * 2);
+    const margin = logo.margin != null && logo.margin !== '' && Number.isFinite(+logo.margin) ? Math.min(25, Math.max(0, +logo.margin)) : 10;
+    const m = Math.round((Math.min(canvasW, canvasH) * margin) / 100);
+    const corner = ['tl', 'tr', 'bl', 'br'].includes(logo.corner) ? logo.corner : 'tr';
+    return {
+        w,
+        alpha: +(opacity / 100).toFixed(2),
+        x: corner[1] === 'l' ? String(m) : `main_w-overlay_w-${m}`,
+        y: corner[0] === 't' ? String(m) : `main_h-overlay_h-${m}`,
+    };
+}
+
 function buildFreeTextAssFile(freeTexts, canvasW, canvasH, videoDuration, tempDir) {
     const w = canvasW || 1920;
     const h = canvasH || 1080;
@@ -1214,7 +1248,8 @@ function resolveTargetDimensions(options) {
     return { targetW, targetH, fit, useBgBlur, bgBlurRadius };
 }
 
-async function applyEncoderSettings(args, encoderPreference, targetW, targetH) {
+// outW/outH: the exported picture's size. source: probeMediaFile() of the video, for its bitrate.
+async function applyEncoderSettings(args, encoderPreference, outW, outH, source) {
     const encoders = await detectAvailableEncoders();
     let chosen = encoderPreference || 'auto';
 
@@ -1230,19 +1265,13 @@ async function applyEncoderSettings(args, encoderPreference, targetW, targetH) {
     const renderThreads = Math.max(2, Math.min(cpuCores - 1, 8));
     args.push('-threads', String(renderThreads));
 
-    const isHighRes = (!targetW || !targetH || (targetW * targetH >= 1280 * 720));
-    const bitrate = isHighRes ? '6500k' : '4500k';
+    const vs = source && source.videoStream;
+    const kbps = exportBitrateK({ outW, outH, srcW: vs && vs.width, srcH: vs && vs.height, srcKbps: sourceVideoKbps(source) });
 
-    if (chosen === 'h264_nvenc' && encoders.nvenc) {
-        args.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'hq', '-b:v', bitrate);
-    } else if (chosen === 'h264_qsv' && encoders.qsv) {
-        args.push('-c:v', 'h264_qsv', '-preset', 'veryfast', '-b:v', bitrate);
-    } else if (chosen === 'h264_amf' && encoders.amf) {
-        args.push('-c:v', 'h264_amf', '-usage', 'transcoding', '-quality', 'speed', '-b:v', bitrate);
-    } else if (chosen === 'h264_mf' && encoders.mf) {
-        args.push('-c:v', 'h264_mf', '-b:v', bitrate);
-    } else if (chosen === 'h264_videotoolbox' && encoders.videotoolbox) {
-        args.push('-c:v', 'h264_videotoolbox', '-b:v', bitrate);
+    const hw = encoders[HW_ENCODER_KEY[chosen]] ? hwEncoderArgs(chosen, kbps) : null;
+    if (hw) {
+        args.push(...hw);
+        console.log(`[Render] Video bitrate ${kbps}k (source ${Math.round(sourceVideoKbps(source)) || '?'}k${vs ? ` at ${vs.width}x${vs.height}` : ''}, output ${outW}x${outH})`);
     } else {
         chosen = 'libx264';
         args.push('-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'fastdecode', '-crf', '20');
@@ -1317,8 +1346,27 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         videoPan,
         videoZoom = 1,
         videoScaleX = 1,
-        videoScaleY
+        videoScaleY,
+        // Intro & Outro clips joined before/after the export (lib/branding.js; the route sets
+        // these from the saved setting, never from the page). Video exports only.
+        introPath = null,
+        outroPath = null,
+        // The Intro & Outro lineup (lib/branding.js forRender, set by the route from the saved
+        // presets): { before: [path], inserts: [{ at, path }], after: [path], partOfJoin }.
+        // 'at' is seconds of this export's own video; partOfJoin: a tab of a joined video, whose
+        // other tabs take the inserts outside it.
+        brandLineup = null,
+        // The preset's logo (lib/branding.js forRender, set by the route): { path, corner, size,
+        // opacity, margin } drawn over the dubbed video, not over the clips joined in. Video exports only.
+        brandLogo = null,
+        // The preset's sponsor banner (lib/sponsor-banner.js cleanBanner, set by the route) plus
+        // `at`: where this export starts in a joined video (s). Loops over the whole dubbed video.
+        brandBanner = null,
+        // { path } of a JPEG drawn over the first frames (coverFrameFilters), or null. Video exports only.
+        coverFrame = null
     } = options;
+    // Notes for the page about a finished export (a clip that had to be left out).
+    const exportWarnings = [...(options._warnings || [])];
 
     // This export's own job (two exports can run at once): status, progress, its FFmpeg. The
     // page's token names it - a page that lost its request (Wi-Fi switched off or on drops it,
@@ -1578,6 +1626,51 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             dialogueInputIndex = nextInputIndex++;
         }
 
+        // Intro & Outro: each clip checked now (a clip that can't be read is left out, the export
+        // goes on), joined in after the main picture and mix are finished (see below).
+        const lineupIn = {
+            before: [...(introPath ? [introPath] : []), ...((brandLineup && brandLineup.before) || [])],
+            inserts: (brandLineup && brandLineup.inserts) || [],
+            after: [...((brandLineup && brandLineup.after) || []), ...(outroPath ? [outroPath] : [])],
+        };
+        const clipInfo = new Map();
+        const readClip = async (clipPath) => {
+            if (!clipInfo.has(clipPath)) {
+                const info = fs.existsSync(clipPath) ? await probeMediaFile(clipPath) : null;
+                clipInfo.set(clipPath, info && info.videoStream && info.duration > 0 ? { duration: info.duration, hasAudio: info.hasAudio } : null);
+                if (!clipInfo.get(clipPath)) {
+                    console.warn(`[Render] The clip can't be read, exported without it: ${clipPath}`);
+                    exportWarnings.push(`Exported without "${path.basename(clipPath)}": it could not be read.`);
+                }
+            }
+            return clipInfo.get(clipPath);
+        };
+        const brandClips = []; // { slot: 'before'|'at'|'after', path, duration, hasAudio, at }
+        for (const slot of ['before', 'after']) {
+            for (const clipPath of lineupIn[slot]) {
+                const info = typeof clipPath === 'string' ? await readClip(clipPath) : null;
+                if (info) brandClips.push({ slot, path: clipPath, ...info });
+            }
+        }
+        // Inside the video: only where it has a picture to cut (a tab of a joined video leaves the
+        // others' times to them; a whole video names a time past its end).
+        const mainLenKnown = effectiveVideoDuration && effectiveVideoDuration > 0 ? effectiveVideoDuration : null;
+        for (const ins of lineupIn.inserts) {
+            const at = +(ins && ins.at);
+            if (!ins || typeof ins.path !== 'string' || !(at >= 0)) continue;
+            if (mainLenKnown && at >= mainLenKnown - 0.05) {
+                if (!(brandLineup && brandLineup.partOfJoin)) {
+                    exportWarnings.push(`"${path.basename(ins.path)}" was not joined in: it is placed at ${fmtClipTime(at)}, after the video ends (${fmtClipTime(mainLenKnown)}).`);
+                }
+                continue;
+            }
+            const info = await readClip(ins.path);
+            if (info) brandClips.push({ slot: 'at', path: ins.path, at: Math.max(0, at), ...info });
+        }
+        const beforeLen = brandClips.filter((c) => c.slot === 'before').reduce((n, c) => n + c.duration, 0);
+        // A time of the video -> its time in the export (after the clips before it).
+        const exportTimeOf = (t) => t + beforeLen + brandClips.filter((c) => c.slot === 'at' && c.at <= t).reduce((n, c) => n + c.duration, 0);
+
         // 3. Build Filter Graph for Audio & Video
         const filterComplex = [];
 
@@ -1722,12 +1815,15 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         }
 
         // User Crop Box (cropConfig)
+        const cropKept = { w: 1, h: 1 }; // the share of the picture the crop keeps, for the 1080p size below
         if (cropConfig && (cropConfig.active || (cropConfig.w !== undefined && (cropConfig.w < 100 || cropConfig.h < 100)))) {
             const cx = Math.max(0, parseFloat(cropConfig.x) || 0);
             const cy = Math.max(0, parseFloat(cropConfig.y) || 0);
             const cw = Math.max(1, Math.min(100 - cx, parseFloat(cropConfig.w) || 100));
             const ch = Math.max(1, Math.min(100 - cy, parseFloat(cropConfig.h) || 100));
             if (cw < 100 || ch < 100 || cx > 0 || cy > 0) {
+                cropKept.w = cw / 100;
+                cropKept.h = ch / 100;
                 vFilters.push(`crop=w=trunc(iw*${(cw / 100).toFixed(4)}/2)*2:h=trunc(ih*${(ch / 100).toFixed(4)}/2)*2:x=trunc(iw*${(cx / 100).toFixed(4)}/2)*2:y=trunc(ih*${(cy / 100).toFixed(4)}/2)*2`);
             }
         }
@@ -1739,13 +1835,25 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         }
 
         // Aspect ratio / Resolution scaling
-        const { targetW, targetH, fit, useBgBlur, bgBlurRadius } = resolveTargetDimensions({
+        let { targetW, targetH, fit, useBgBlur, bgBlurRadius } = resolveTargetDimensions({
             customAspectRatio,
             aspectRatio,
             resolution,
             bgBlur,
             blurStrength
         });
+        // No aspect ratio picked: the picture's own shape, always at 1080p (Facebook, Telegram).
+        if (!targetW || !targetH) {
+            const probed = await probeMediaFile(videoPath);
+            const shown = displaySize(probed && probed.videoStream);
+            const hd = shown && hd1080Size(shown.width * cropKept.w, shown.height * cropKept.h);
+            if (hd) {
+                targetW = hd.w;
+                targetH = hd.h;
+                fit = 'stretch'; // the same shape: no crop, no bars
+                console.log(`[Render] Exporting at 1080p: ${shown.width}x${shown.height} -> ${targetW}x${targetH}`);
+            }
+        }
 
         let canvasW = targetW;
         let canvasH = targetH;
@@ -1782,17 +1890,15 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         // intentionally unaffected by this, matching the editor's DOM layering)
         let currentVideoTag = scaledTag;
         {
-            const zoom = Math.max(0.05, parseFloat(videoZoom) || 1);
-            const stretchX = Math.max(0.05, parseFloat(videoScaleX) || 1);
-            const stretchY = Math.max(0.05, parseFloat(videoScaleY !== undefined ? videoScaleY : videoScaleX) || 1);
+            const scale = pictureScale({ videoZoom, videoScaleX, videoScaleY });
             const panXPct = (videoPan && videoPan.x !== undefined) ? (parseFloat(videoPan.x) || 0) : 0;
             const panYPct = (videoPan && videoPan.y !== undefined) ? (parseFloat(videoPan.y) || 0) : 0;
 
-            const hasPanZoom = Math.abs(zoom - 1) > 0.001 || Math.abs(stretchX - 1) > 0.001 || Math.abs(stretchY - 1) > 0.001 || Math.abs(panXPct) > 0.001 || Math.abs(panYPct) > 0.001;
+            const hasPanZoom = Math.abs(scale.x - 1) > 0.001 || Math.abs(scale.y - 1) > 0.001 || Math.abs(panXPct) > 0.001 || Math.abs(panYPct) > 0.001;
 
             if (hasPanZoom) {
-                const placedW = Math.max(2, Math.round(canvasW * zoom * stretchX / 2) * 2);
-                const placedH = Math.max(2, Math.round(canvasH * zoom * stretchY / 2) * 2);
+                const placedW = Math.max(2, Math.round(canvasW * scale.x / 2) * 2);
+                const placedH = Math.max(2, Math.round(canvasH * scale.y / 2) * 2);
 
                 const posX = Math.round((canvasW - placedW) / 2 + (canvasW * panXPct / 100));
                 const posY = Math.round((canvasH - placedH) / 2 + (canvasH * panYPct / 100));
@@ -1841,6 +1947,40 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             filterComplex.push(`[${mainTag}][${blurredTag}]overlay=${bx}:${by}[${outTag}]`);
             currentVideoTag = outTag;
         });
+
+        // Sponsor banner over the picture, under the subtitles and free text (they stay readable
+        // on it), looping to the end. The input is a copy keyed once at its size here and with its
+        // opacity (lib/sponsor-banner.js): the export only reads it and lays it over. In a joined
+        // video each tab starts the loop where the tab before left it.
+        if (brandBanner && typeof brandBanner.path === 'string' && fs.existsSync(brandBanner.path)) {
+            try {
+                const info = await probeMediaFile(brandBanner.path);
+                const dims = info && info.dimensions;
+                if (!dims) throw new Error('not a video the app can read');
+                const g = sponsorBanner.bannerGeometry(brandBanner, dims.width, dims.height, canvasW, canvasH);
+                const madeAt = Date.now();
+                const copy = await sponsorBanner.prepareForRender({
+                    ffmpeg: getFFmpegBinary(), dir: SPONSOR_BANNER_DIR, src: brandBanner.path,
+                    w: g.w, h: g.h, key: brandBanner.key, alpha: g.alpha,
+                });
+                stopIfCancelled();
+                const loopLen = Math.min(sponsorBanner.MAX_BANNER_SECONDS, info.duration || 0);
+                const phase = loopLen > 0.1 ? (Math.max(0, +brandBanner.at || 0) % loopLen) : 0;
+                const idx = nextInputIndex++;
+                args.push('-stream_loop', '-1', ...(phase > 0.02 ? ['-ss', phase.toFixed(3)] : []), '-i', copy);
+                // shortest: the banner loops for ever, the picture decides where it ends.
+                filterComplex.push(`[${currentVideoTag}][${idx}:v]overlay=x=${g.x}:y=${g.y}:shortest=1:format=auto[v_banner]`);
+                currentVideoTag = 'v_banner';
+                const k = sponsorBanner.cleanKey(brandBanner.key);
+                console.log(`[Render] Sponsor banner: ${path.basename(brandBanner.path)} ${g.w}x${g.h} at ${g.x},${g.y}, ${Math.round(g.alpha * 100)}%${k.on ? `, #${k.color} removed` : ''}${phase > 0.02 ? `, from ${phase.toFixed(1)} s` : ''} (copy ready in ${((Date.now() - madeAt) / 1000).toFixed(1)} s)`);
+            } catch (e) {
+                if (e && e.cancelled) throw e;
+                console.warn(`[Render] Sponsor banner left out: ${e.message}`);
+                exportWarnings.push(`Exported without the sponsor banner "${path.basename(brandBanner.path)}": ${e.message}.`);
+            }
+        } else if (brandBanner) {
+            exportWarnings.push(`Exported without the sponsor banner "${path.basename(String(brandBanner.path || ''))}": the video is not there any more.`);
+        }
 
         // Subtitles burning or soft muxing
         let softSrtInputIndex = -1;
@@ -1896,7 +2036,14 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             } else {
                 filterComplex.push(`[${currentVideoTag}]null[final_video]`);
                 softSrtInputIndex = nextInputIndex++;
-                args.push('-i', validSrtPath);
+                let softSrt = validSrtPath;
+                if (brandClips.some((c) => c.slot !== 'after')) {
+                    // The lines move with the video: after the clips before it and inside it.
+                    softSrt = path.join(tempDir, 'subtitles_soft.srt');
+                    const cues = parseSrtCues(fs.readFileSync(validSrtPath, 'utf8'));
+                    fs.writeFileSync(softSrt, cues.map((c, k) => `${k + 1}\n${formatSrtTimestamp(exportTimeOf(c.start))} --> ${formatSrtTimestamp(exportTimeOf(c.end - 0.001))}\n${c.text}\n`).join('\n'), 'utf8');
+                }
+                args.push('-i', softSrt);
             }
         } else {
             filterComplex.push(`[${currentVideoTag}]null[final_video]`);
@@ -1916,6 +2063,95 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             }
         }
 
+        // Logo over the dubbed video, in this same encode (so the Intro & Outro clips joined
+        // below don't get it). A still image: overlay keeps its one frame up to the end.
+        if (brandLogo && typeof brandLogo.path === 'string' && fs.existsSync(brandLogo.path)) {
+            const g = logoGeometry(brandLogo, canvasW, canvasH);
+            const idx = nextInputIndex++;
+            args.push('-i', brandLogo.path);
+            filterComplex.push(`[${idx}:v]scale=${g.w}:-2,format=rgba,colorchannelmixer=aa=${g.alpha}[logo_img]`);
+            filterComplex.push(`[${finalVideoTag}][logo_img]overlay=x=${g.x}:y=${g.y}:eof_action=repeat:format=auto[final_video_logo]`);
+            finalVideoTag = 'final_video_logo';
+            console.log(`[Render] Logo: ${path.basename(brandLogo.path)} ${brandLogo.corner || 'tr'}, ${g.w}px wide, ${Math.round(g.alpha * 100)}%`);
+        } else if (brandLogo) {
+            exportWarnings.push(`Exported without the logo "${path.basename(String(brandLogo.path || ''))}": the image is not there any more.`);
+        }
+
+        // Intro & Outro joined in: each clip fitted inside the export's frame (black bars when its
+        // shape differs), at the export's frame rate, its sound at the same loudness as the dub
+        // (or silence when it has none); the main part cut to its length here instead of by -t,
+        // and cut again at each time a clip plays inside it. In this same encode, so the picture
+        // settings match all through (Dub Whole Series copy-joins its tabs, which needs that).
+        let finalAudioTag = 'clean_audio';
+        let totalDuration = effectiveVideoDuration && effectiveVideoDuration > 0 ? effectiveVideoDuration : null;
+        if (brandClips.length) {
+            const mainInfo = await probeMediaFile(videoPath);
+            const vs = mainInfo && mainInfo.videoStream;
+            const rateNum = (r) => { const [n, d] = String(r).split('/').map(Number); return d ? n / d : n; };
+            const rateOk = (r) => typeof r === 'string' && /^\d+(\/\d+)?$/.test(r) && rateNum(r) > 5 && rateNum(r) <= 121;
+            const rate = exportFrameRate(vs) || (vs && rateOk(vs.avg_frame_rate) ? vs.avg_frame_rate : vs && rateOk(vs.r_frame_rate) ? vs.r_frame_rate : '30');
+            // Unknown length (no -t either way before): the main part's last piece is not cut.
+            const mainLen = totalDuration;
+            const inserts = brandClips.filter((c) => c.slot === 'at').sort((x, y) => x.at - y.at);
+            // Where the video is cut: each insert's time (two at one time play one after the other).
+            const cuts = [...new Set(inserts.map((c) => +c.at.toFixed(3)).filter((t) => t > 0.05))];
+            const pieces = [0, ...cuts].map((from, k) => ({ from, to: k < cuts.length ? cuts[k] : mainLen }));
+            const ts = (t) => t.toFixed(3);
+            const trimArgs = (pc) => [pc.from > 0 ? `start=${ts(pc.from)}` : '', pc.to ? `end=${ts(pc.to)}` : ''].filter(Boolean).join(':');
+            if (pieces.length === 1) {
+                const cut = (f) => (mainLen ? `${f}=duration=${mainLen.toFixed(3)},` : '');
+                filterComplex.push(`[${finalVideoTag}]${cut('trim')}setpts=PTS-STARTPTS[main_seg_v0]`);
+                filterComplex.push(`[clean_audio]${cut('atrim')}asetpts=PTS-STARTPTS[main_seg_a0]`);
+            } else {
+                filterComplex.push(`[${finalVideoTag}]split=${pieces.length}${pieces.map((_, k) => `[main_src_v${k}]`).join('')}`);
+                filterComplex.push(`[clean_audio]asplit=${pieces.length}${pieces.map((_, k) => `[main_src_a${k}]`).join('')}`);
+                pieces.forEach((pc, k) => {
+                    filterComplex.push(`[main_src_v${k}]trim=${trimArgs(pc)},setpts=PTS-STARTPTS[main_seg_v${k}]`);
+                    filterComplex.push(`[main_src_a${k}]atrim=${trimArgs(pc)},asetpts=PTS-STARTPTS[main_seg_a${k}]`);
+                });
+            }
+            // Each use of a clip is an input of its own: a clip played twice is read twice, never
+            // held in memory between its two places.
+            let segN = 0;
+            const seg = (clip) => {
+                const idx = nextInputIndex++;
+                args.push('-i', clip.path);
+                const d = clip.duration.toFixed(3);
+                const v = `brand_seg_v${segN}`, a = `brand_seg_a${segN}`;
+                segN++;
+                filterComplex.push(`[${idx}:v]scale=${canvasW}:${canvasH}:force_original_aspect_ratio=decrease,pad=${canvasW}:${canvasH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=${rate},format=yuv420p,trim=duration=${d},setpts=PTS-STARTPTS[${v}]`);
+                filterComplex.push(clip.hasAudio
+                    ? `[${idx}:a]${loudnessFilter}aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,apad,atrim=duration=${d},asetpts=PTS-STARTPTS[${a}]`
+                    : `anullsrc=r=44100:cl=stereo,atrim=duration=${d},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[${a}]`);
+                return `[${v}][${a}]`;
+            };
+            const order = [];
+            brandClips.filter((c) => c.slot === 'before').forEach((c) => order.push(seg(c)));
+            pieces.forEach((pc, k) => {
+                if (k > 0) inserts.filter((c) => +c.at.toFixed(3) === pc.from).forEach((c) => order.push(seg(c)));
+                else inserts.filter((c) => !(+c.at.toFixed(3) > 0.05)).forEach((c) => order.push(seg(c))); // at 0:00: before the video
+                order.push(`[main_seg_v${k}][main_seg_a${k}]`);
+            });
+            brandClips.filter((c) => c.slot === 'after').forEach((c) => order.push(seg(c)));
+            filterComplex.push(`${order.join('')}concat=n=${order.length}:v=1:a=1[branded_v][branded_a]`);
+            finalVideoTag = 'branded_v';
+            finalAudioTag = 'branded_a';
+            totalDuration = mainLen ? mainLen + brandClips.reduce((s, c) => s + c.duration, 0) : null;
+            console.log(`[Render] Intro & Outro: ${brandClips.map((c) => `${c.slot === 'at' ? `at ${fmtClipTime(c.at)}` : c.slot} ${path.basename(c.path)} (${c.duration.toFixed(1)} s)`).join(', ')} at ${canvasW}x${canvasH}, ${rate} fps`);
+        }
+
+        // The cover as the first frames, over the intro when there is one: what the video opens on.
+        if (coverFrame && typeof coverFrame.path === 'string' && fs.existsSync(coverFrame.path)) {
+            const idx = nextInputIndex++;
+            args.push('-i', coverFrame.path);
+            filterComplex.push(...coverFrameFilters(idx, finalVideoTag, 'final_video_cover', canvasW, canvasH));
+            finalVideoTag = 'final_video_cover';
+            console.log(`[Render] Cover as the first ${COVER_FRAMES} frames at ${canvasW}x${canvasH}`);
+        } else if (coverFrame) {
+            exportWarnings.push('Exported without the cover as its first frame: the cover picture is not there any more.');
+        }
+        const progressDuration = totalDuration || videoDuration;
+
         // A long graph (one blur per on-screen subtitle box) goes in a file: Windows cuts a
         // command line off at 32K characters.
         const filterGraph = filterComplex.join(';');
@@ -1927,14 +2163,20 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             args.push('-filter_complex', filterGraph);
         }
         args.push('-map', `[${finalVideoTag}]`);
-        args.push('-map', '[clean_audio]');
+        args.push('-map', `[${finalAudioTag}]`);
         if (softSrtInputIndex >= 0) {
             args.push('-map', `${softSrtInputIndex}:s?`);
             args.push('-c:s', 'mov_text');
         }
 
         // Hardware-Accelerated Video Encoder Configuration
-        const chosenEncoder = await applyEncoderSettings(args, encoder, targetW, targetH);
+        const sourceInfo = await probeMediaFile(videoPath);
+        const chosenEncoder = await applyEncoderSettings(args, encoder, canvasW, canvasH, sourceInfo);
+        const forcedRate = exportFrameRate(sourceInfo && sourceInfo.videoStream);
+        if (forcedRate) {
+            console.log(`[Render] Source says ${sourceInfo.videoStream.r_frame_rate} fps but its frames come at ${sourceInfo.videoStream.avg_frame_rate}: exporting at ${forcedRate}`);
+            args.push('-r', forcedRate);
+        }
 
         args.push('-c:a', 'aac');
         args.push('-b:a', '192k');
@@ -1942,9 +2184,11 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         args.push('-ac', '2');
         args.push('-channel_layout', 'stereo');
         args.push('-pix_fmt', 'yuv420p');
-        if (effectiveVideoDuration && effectiveVideoDuration > 0) {
-            args.push('-t', effectiveVideoDuration.toFixed(3));
+        if (totalDuration) {
+            args.push('-t', totalDuration.toFixed(3));
         }
+        // Index at the front: Telegram and Facebook start playing before the whole file is in.
+        if (/\.(mp4|m4v|mov)$/i.test(outputPath)) args.push('-movflags', '+faststart');
         args.push(outputPath);
 
         console.log(`[Render] Spawning FFmpeg to render (${chosenEncoder}${hwDecode ? `, ${hwDecoderLabel} decoding` : ''}): ${outputPath}`);
@@ -1969,10 +2213,10 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             const timeMatch = text.match(/time=(\d{2}):(\d{2}):(\d{2}\.\d{2})/);
             if (timeMatch) {
                 const currentSec = parseFloat(timeMatch[1]) * 3600 + parseFloat(timeMatch[2]) * 60 + parseFloat(timeMatch[3]);
-                const progressPct = Math.min(99, Math.max(1, Math.round((currentSec / videoDuration) * 100)));
+                const progressPct = Math.min(99, Math.max(1, Math.round((currentSec / progressDuration) * 100)));
                 const elapsedSec = (Date.now() - renderStartTime) / 1000;
                 const speed = currentSec / (elapsedSec || 0.001);
-                const etaSec = Math.max(0, Math.round((videoDuration - currentSec) / (speed || 1)));
+                const etaSec = Math.max(0, Math.round((progressDuration - currentSec) / (speed || 1)));
                 const etaStr = etaSec < 60 ? `${etaSec}s` : `${Math.floor(etaSec / 60)}m ${etaSec % 60}s`;
 
                 job.progress = progressPct;
@@ -1990,7 +2234,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                 job.status = 'done';
                 job.progress = 100;
                 job.eta = '0s';
-                if (onComplete) onComplete(outputPath);
+                if (onComplete) onComplete(outputPath, { warnings: exportWarnings });
             } else {
                 // Failed with NVIDIA decoding the video: once more with the CPU decoding it (and the
                 // same encoder - the decoder may be what broke).
@@ -2002,9 +2246,9 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                         _job: job,
                         _noHwDecode: true,
                         _outputPreexisted: outputPreexisted
-                    }, onProgress, (out) => {
+                    }, onProgress, (out, info) => {
                         _hwDecodeBroken = true;
-                        if (onComplete) onComplete(out);
+                        if (onComplete) onComplete(out, info);
                     }, onError);
                 }
                 // If a hardware encoder failed and this wasn't already a retry, and render was not cancelled,
@@ -2022,6 +2266,21 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                         _job: job,
                         encoder: 'libx264',
                         _isRetry: true,
+                        _outputPreexisted: outputPreexisted
+                    }, onProgress, onComplete, onError);
+                }
+                // Still failing with an intro/outro joined in: the dub matters more than the clip -
+                // export it once more without them, and say so.
+                if (brandClips.length && job.status !== 'cancelled') {
+                    console.warn(`[Render Auto-Fallback] FFmpeg failed (exit code ${code}) with the Intro & Outro clips joined in. Exporting without them...`);
+                    try { if (!outputPreexisted && fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch (e) { }
+                    return renderVideo({
+                        ...options,
+                        _job: job,
+                        introPath: null,
+                        outroPath: null,
+                        brandLineup: null,
+                        _warnings: [...exportWarnings, `Exported without the Intro & Outro clips: joining ${[...new Set(brandClips.map((c) => `"${path.basename(c.path)}"`))].join(' and ')} failed. Try another copy of the clip (an MP4 works best).`],
                         _outputPreexisted: outputPreexisted
                     }, onProgress, onComplete, onError);
                 }
@@ -2112,6 +2371,21 @@ function renderingOutputs() {
     return runningRenderJobs().map(j => j.outputFile).filter(Boolean);
 }
 
+// How much the picture is enlarged (x, y), as the editor shows it: by videoScaleX/Y, which the
+// zoom slider and the stretch handles set. The editor's videoZoom is only a copy of the slider,
+// so it counts only when no scale is sent. Multiplying the two exported a 120% zoom at 144%
+// (2026-12-09).
+function pictureScale({ videoZoom, videoScaleX, videoScaleY } = {}) {
+    const num = (v) => {
+        const n = parseFloat(v);
+        return Number.isFinite(n) && n > 0 ? n : null;
+    };
+    const sx = num(videoScaleX), sy = num(videoScaleY);
+    const zoom = num(videoZoom) || 1;
+    const x = sx ?? sy ?? zoom, y = sy ?? sx ?? zoom;
+    return { x: Math.max(0.05, x), y: Math.max(0.05, y) };
+}
+
 module.exports = {
     renderVideo,
     cancelRender,
@@ -2121,10 +2395,14 @@ module.exports = {
     setSearchBusy,
     isSearchBusy,
     detectAvailableEncoders,
+    probeMediaFile, // lib/branding.js checks an intro/outro clip with it
     // Exposed for tests (tests/subtitle-layout.test.js).
     _buildSubtitleAss: buildSubtitleAss,
     _resolveSubtitleFace: resolveSubtitleFace,
     _textMotionSegments: textMotionSegments,
     _buildFreeTextAssFile: buildFreeTextAssFile,
+    _logoGeometry: logoGeometry,
+    _coverFrameFilters: coverFrameFilters, // tests/cover-first-frame.test.js
+    _pictureScale: pictureScale, // tests/zoom-export.test.js
     _richTextToAss: richTextToAss
 };
