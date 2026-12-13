@@ -15,11 +15,11 @@
 
   // What drifts behind the panels for each festival.
   const SCENES = {
-    newyear: { colors: ["#f2b705", "#ffd34d", "#e23d28", "#22c55e", "#fb7185"], fall: 24 },
-    water: { colors: ["#fde68a", "#fbbf24", "#fb923c"], lantern: 12, fireworks: { n: 3, colors: ["#fbbf24", "#f472b6", "#38bdf8", "#fef3c7"] } },
-    pchumben: { colors: ["#f59e0b", "#fb923c", "#fde68a", "#fdba74"], ember: 26 },
-    visak: { colors: ["#fde68a", "#fef3c7", "#f9a8d4", "#e9d5ff"], firefly: 22 },
-    independence: { colors: ["#ffffff", "#bfdbfe", "#fecaca"], ember: 12, fireworks: { n: 4, colors: ["#e00025", "#ffffff", "#3b6cf6"] } },
+    newyear: { colors: ["#fbbf24", "#fde68a", "#fffbeb", "#fb923c", "#f472b6"], fall: 20, lantern: 10, ember: 14 },
+    water: { colors: ["#fde68a", "#fbbf24", "#fb923c"], lantern: 14, fireworks: { n: 3, colors: ["#fbbf24", "#f472b6", "#38bdf8", "#fef3c7"] } },
+    pchumben: { colors: ["#f59e0b", "#fb923c", "#fde68a", "#fdba74"], lantern: 7, ember: 24 },
+    visak: { colors: ["#fde68a", "#fef3c7", "#f9a8d4", "#e9d5ff"], lantern: 6, firefly: 24 },
+    independence: { colors: ["#ffffff", "#bfdbfe", "#fecaca", "#fde68a"], ember: 14, fireworks: { n: 4, colors: ["#e00025", "#ffffff", "#3b6cf6", "#fbbf24"] } },
   };
 
   let layer = null;

@@ -1223,6 +1223,7 @@
   <link rel="stylesheet" href="css/intro-outro.css" />
   <link rel="stylesheet" href="css/cover.css" />
   <link rel="stylesheet" href="css/festival.css" />
+  <link rel="stylesheet" href="css/festival-scenes.css" />
   <link rel="stylesheet" href="css/glass.css" />
   <script src="app.js"></script>
 
@@ -1280,6 +1281,18 @@
           <button id="btn-export-srt" type="button" class="hdr-menu__item" title="Export SRT Subtitles">
             <i data-lucide="file-up"></i><span>Export Subtitles (.SRT)</span>
           </button>
+        </div>
+      </div>
+      <!-- Cambodian Festival quick switcher -->
+      <div class="hdr-menu-wrap">
+        <button type="button" id="hdr-festival" class="hdr-fest-btn font-khmer" data-hdr-menu="hdr-festival-menu" aria-haspopup="true" aria-expanded="false" title="Khmer festivals">
+          <i data-lucide="party-popper" class="w-4 h-4 shrink-0"></i>
+          <span id="hdr-festival-label" data-i18n-skip>ចូលឆ្នាំខ្មែរ</span>
+          <i data-lucide="chevron-down" class="hdr-chevron"></i>
+        </button>
+        <div id="hdr-festival-menu" class="hdr-menu hdr-menu--right hdr-menu--fest" hidden>
+          <p class="hdr-menu__title">Khmer festivals</p>
+          <div id="hdr-festival-list" class="hdr-fest-list"></div>
         </div>
       </div>
       <!-- Interface language: English / Khmer (js/i18n.js) -->
@@ -6828,6 +6841,7 @@
 <script src="js/transcribe-stepper.js"></script>
 <script src="js/studio-main.js"></script>
 <script src="js/festival-fx.js"></script>
+<script src="js/festival-scenes.js"></script>
 <script src="js/intro-outro.js"></script>
 <script src="js/cover-maker.js"></script>
 <script src="js/series-cover.js"></script>

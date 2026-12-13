@@ -70,3 +70,45 @@ test('the page loads festival.css, has the festival grid, and the cards are wire
   // The attribute follows the saved colours: on start, on a card, after a hand-picked colour.
   assert.ok((main.match(/syncFestival\(\);/g) || []).length >= 3);
 });
+
+test('every festival has its own illustrated scene, drawn behind the controls', () => {
+  const js = read('js/festival-scenes.js');
+  const sceneCss = read('css/festival-scenes.css');
+  const scenes = js.slice(js.indexOf('const SCENES = {'));
+  for (const f of Object.values(festivals)) {
+    assert.match(scenes, new RegExp(`\\n    ${f.id}: \\{[\\s\\S]*?landmark: "\\w+"[\\s\\S]*?greet: "[\\u1780-\\u17FF ]+"[\\s\\S]*?char: \\{`), `${f.id} scene`);
+    assert.ok(sceneCss.includes(`:root[data-festival="${f.id}"] {`), `${f.id} sky colours`);
+  }
+  // The scene never goes inside the exported frame's video: the stage art sits in
+  // #preview-stage behind the frame, and the greeting hides once a video is loaded.
+  assert.match(js, /stage\.insertBefore\(buildStage\(sc\), stage\.firstChild\)/);
+  assert.match(sceneCss, /#video-placeholder\.hidden ~ \.fest-greet \{\s*display: none;/);
+  const rules = sceneCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '').replace(/@container[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '');
+  const safe = (sel) => /#fest-sky|\.fest-stage|\.fest-greet|\.fs-[\w-]+$|::(before|after)$/.test(sel);
+  for (const [, selectors, body] of rules.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
+    if (!/(^|[;\s])(transform|filter|backdrop-filter|container-type|will-change)\s*:/.test(body)) continue;
+    for (const sel of selectors.split(',').map((x) => x.trim())) assert.ok(safe(sel), `${sel} may not move or contain`);
+  }
+  for (const sel of ['#fest-sky {', '.fest-stage {\n  position: absolute;', '.fest-greet {\n  position: absolute;']) {
+    const at = rules.indexOf(sel);
+    assert.ok(at >= 0, sel);
+    assert.match(rules.slice(at, rules.indexOf('}', at)), /pointer-events: none/, sel);
+  }
+  assert.match(html, /<link rel="stylesheet" href="css\/festival-scenes\.css" \/>/);
+  assert.match(html, /<script src="js\/festival-fx\.js"><\/script>\r?\n<script src="js\/festival-scenes\.js"><\/script>/);
+});
+
+test('every festival ships its painted WebP landscape, floral corners, hostess, header switcher and scroll banner', () => {
+  const festDir = path.join(__dirname, '..', 'frontend', 'assets', 'festival');
+  for (const f of Object.values(festivals)) {
+    assert.ok(fs.existsSync(path.join(festDir, `${f.id}-scene.webp`)), `${f.id}-scene.webp exists`);
+  }
+  for (const asset of ['newyear-header.webp', 'newyear-character.webp', 'frangipani-corner.webp']) {
+    assert.ok(fs.existsSync(path.join(festDir, asset)), `${asset} exists`);
+  }
+  assert.match(html, /id="hdr-festival"/);
+  assert.match(html, /id="hdr-festival-menu"/);
+  const js = read('js/festival-scenes.js');
+  assert.match(js, /fs-scroll/);
+  assert.match(js, /fs-hero/);
+});
