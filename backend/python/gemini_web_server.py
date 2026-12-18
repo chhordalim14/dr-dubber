@@ -67,6 +67,7 @@ QUOTA_WAIT_MIN = 60
 QUOTA_WAIT_MAX = 24 * 3600  # a wrong reset time never parks a Gmail for days
 START_GAP_SEC = 2  # Gmails on one address start this far apart (see reload_accounts)
 START_GAP_MAX_SEC = 40  # the last one waits at most this long (the app waits 2 min for the service)
+QUOTA_CHECK_GAP_SEC = 1.5  # pause between Gmails when the credits are checked (see refresh_quota)
 
 
 def log(msg):
@@ -645,8 +646,13 @@ async def _generate(body):
 
 async def refresh_quota(wanted):
     targets = [accounts[wanted]] if wanted in accounts else list(accounts.values())
+    checked = 0
     for a in targets:
         if a.client and a.state in ("ready", "limited"):
+            # One Gmail after another with a pause, not 11 credit checks from one address in a burst.
+            if checked:
+                await asyncio.sleep(QUOTA_CHECK_GAP_SEC)
+            checked += 1
             try:
                 await a.client._fetch_quota()
                 a.read_quota()

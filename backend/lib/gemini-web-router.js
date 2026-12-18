@@ -193,6 +193,7 @@ class GeminiWebRouter {
         this.signIns = new Map(); // id -> { state, message, detail, chrome, session, password, code }
         this.inFlight = new Map(); // account id -> requests from this app being answered right now
         this.nextStartAt = new Map(); // outside address -> earliest time its next request may go (ms)
+        this.lastSentAt = new Map(); // outside address -> when its last request went (ms), for the log
         this.addressGapMs = ADDRESS_GAP_MS;
         this.addressJitterMs = ADDRESS_JITTER_MS;
         this.refreshTried = new Map(); // account id -> last refresh from its Chrome profile (ms)
@@ -1252,13 +1253,20 @@ class GeminiWebRouter {
         const now = Date.now();
         const at = Math.max(now, this.nextStartAt.get(addr) || 0);
         this.nextStartAt.set(addr, at + this.addressGapMs + Math.floor(Math.random() * this.addressJitterMs));
-        if (at <= now) return;
-        await new Promise((resolve, reject) => {
-            const done = () => { clearTimeout(t); if (signal) signal.removeEventListener('abort', onAbort); };
-            const onAbort = () => { done(); reject(abortError()); };
-            const t = setTimeout(() => { done(); resolve(); }, at - now);
-            if (signal) signal.addEventListener('abort', onAbort, { once: true });
-        });
+        if (at > now) {
+            await new Promise((resolve, reject) => {
+                const done = () => { clearTimeout(t); if (signal) signal.removeEventListener('abort', onAbort); };
+                const onAbort = () => { done(); reject(abortError()); };
+                const t = setTimeout(() => { done(); resolve(); }, at - now);
+                if (signal) signal.addEventListener('abort', onAbort, { once: true });
+            });
+        }
+        // One line per request, so the log shows the spacing Google sees from this address.
+        const sent = Date.now();
+        const last = this.lastSentAt.get(addr);
+        this.lastSentAt.set(addr, sent);
+        const where = addr === 'pc' ? "this PC's address" : 'its proxy';
+        console.log(`[GeminiWeb] ${acc.email}: request sent from ${where}${last ? `, ${((sent - last) / 1000).toFixed(1)} s after the last one` : ''}`);
     }
 
     async generateOnce(key, id, payload, signal, timeoutMs, noWait) {
