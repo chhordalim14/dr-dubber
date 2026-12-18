@@ -161,7 +161,7 @@ describe('Gemini Web Router: one address per Gmail', () => {
         assert.equal(gw.provenFreeProxies()[0], 'http://free2:2');
     });
 
-    test('a dead proxy is tried once more before the Gmail moves; other errors keep it', async () => {
+    test('a dead proxy is tried once more, then the Gmail goes back to this PC (not another free one); other errors keep it', async () => {
         const world = { 'http://free1:1': { dead: true }, 'http://free2:2': { ip: '2.0.0.2' }, 'http://free9:9': { ip: '2.0.0.9', error: 'Gemini says no' } };
         const { gw, byId } = setup({
             gmails: [
@@ -176,8 +176,51 @@ describe('Gemini Web Router: one address per Gmail', () => {
         assert.equal(byId('b').proxy, 'http://free1:1', 'first time: kept, only reconnected');
         gw.proxyDeadSince.set('b', Date.now() - 4 * 60 * 1000);
         await gw.keepSessionsAlive();
-        assert.equal(byId('b').proxy, 'http://free2:2', 'still dead minutes later: moved');
+        assert.equal(byId('b').proxy, null, 'still dead minutes later: back on this PC, not on free2');
+        assert.equal(byId('b').autoProxy, true, 'still Auto: a proxy of your own added later is given to it');
         assert.equal(byId('c').proxy, 'http://free9:9', 'not a proxy problem: not moved');
+    });
+
+    test('a dead proxy moves to a spare proxy of your own when there is one', async () => {
+        const world = { 'http://free1:1': { dead: true }, 'http://own1:1': { ip: '1.0.0.1' }, 'http://free2:2': { ip: '2.0.0.2' } };
+        const { gw, byId } = setup({
+            gmails: [{ id: 'a', email: 'a@gmail.com' }, { id: 'b', email: 'b@gmail.com', proxy: 'http://free1:1', autoProxy: true }],
+            own: ['http://own1:1'],
+            free: ['http://free2:2'],
+            world
+        });
+        await gw.keepSessionsAlive();
+        gw.proxyDeadSince.set('b', Date.now() - 4 * 60 * 1000);
+        await gw.keepSessionsAlive();
+        assert.equal(byId('b').proxy, 'http://own1:1');
+    });
+
+    test('the keeper never moves Gmails sharing this PC onto free proxies', async () => {
+        const world = { 'http://free1:1': { ip: '2.0.0.1' }, 'http://free2:2': { ip: '2.0.0.2' } };
+        const { gw, calls } = setup({
+            gmails: ['a', 'b', 'c'].map((id) => ({ id, email: `${id}@gmail.com` })),
+            free: ['http://free1:1', 'http://free2:2'],
+            world
+        });
+        gw.shareFixTried = 0;
+        await gw.keepSessionsAlive();
+        assert.equal(gw.accounts().filter((a) => !a.proxy).length, 3, 'all three stay on this PC');
+        assert.ok(!calls.some((c) => c.p === '/test-proxies'), 'no free proxy even tested');
+    });
+
+    test('the keeper gives Gmails sharing this PC your own spare proxies', async () => {
+        const world = { 'http://own1:1': { ip: '1.0.0.1' }, 'http://free1:1': { ip: '2.0.0.1' } };
+        const { gw } = setup({
+            gmails: ['a', 'b', 'c'].map((id) => ({ id, email: `${id}@gmail.com` })),
+            own: ['http://own1:1'],
+            free: ['http://free1:1'],
+            world
+        });
+        gw.shareFixTried = 0;
+        await gw.keepSessionsAlive();
+        const accs = gw.accounts();
+        assert.equal(accs.filter((a) => a.proxy === 'http://own1:1').length, 1);
+        assert.ok(!accs.some((a) => a.proxy === 'http://free1:1'), 'no free proxy');
     });
 
     test('a new Gmail set to Auto signs in through one of your own proxies', async () => {

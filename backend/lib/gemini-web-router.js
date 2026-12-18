@@ -461,13 +461,14 @@ class GeminiWebRouter {
     // is dead get one; a Gmail on a free proxy moves to one of your own when one is spare; a
     // working Gmail with its own address is left alone. One Gmail may keep this PC's address.
     // One run at a time: the button and the keeper's retry (fixSharedAddresses) share it.
-    async autoAssignAllProxies() {
+    // ownOnly: only your own proxies, never free ones (the keeper, which runs unasked).
+    async autoAssignAllProxies({ ownOnly = false } = {}) {
         if (this.proxyFixing) throw new Error('Already giving each Gmail its own address: wait for it to finish.');
         this.proxyFixing = true;
-        try { return await this.assignAllProxiesOnce(); } finally { this.proxyFixing = false; }
+        try { return await this.assignAllProxiesOnce({ ownOnly }); } finally { this.proxyFixing = false; }
     }
 
-    async assignAllProxiesOnce() {
+    async assignAllProxiesOnce({ ownOnly = false } = {}) {
         const list = this.accounts().filter(a => a.enabled);
         if (!list.length) throw new Error('No Gmail accounts in the router yet.');
         if (!(await this.ensureService())) throw new Error(this.serviceError || 'Gemini Web Router service is not running.');
@@ -548,7 +549,7 @@ class GeminiWebRouter {
 
         let pending = todo;
         for (let pass = 0; pass < 3 && pending.length; pass++) {
-            const { done, left } = await applyBatch(pending, {});
+            const { done, left } = await applyBatch(pending, { ownOnly });
             assigned.push(...done);
             if (!done.length) break;
             pending = left;
@@ -986,7 +987,12 @@ class GeminiWebRouter {
                 const acc = list.find((a) => a.id === live.id);
                 if (!acc || !acc.enabled || this.signIns.has(acc.id)) continue;
                 // A dead proxy: tried once more on the next check (a short drop), then the Gmail
-                // moves to another one - at most every 10 minutes. Any other error keeps the proxy.
+                // moves to a spare proxy of your own, or else back to this PC's address - never to
+                // another free one, unasked: free proxies die within minutes or Google refuses the
+                // Gmail through them (LOCATION_REJECTED), and each move restarts it from a new
+                // country (2026-12-18: 11 Gmails ready at 11:49, the keeper moved them through free
+                // proxies, and by 11:56 four were out; the page asked the user to pick for each).
+                // Any other error keeps the proxy.
                 if (acc.autoProxy && acc.proxy && this.proxyDead(live)) {
                     const since = this.proxyDeadSince.get(acc.id);
                     if (!since) {
@@ -998,11 +1004,15 @@ class GeminiWebRouter {
                         this.proxyRotateTried.set(acc.id, Date.now());
                         if (this.proxySourceOf(acc) === 'free') this.noteProxy(acc.proxy, false);
                         try {
-                            const r = await this.assignAutoProxy(acc.id);
+                            const r = await this.assignAutoProxy(acc.id, { ownOnly: true });
                             this.proxyDeadSince.delete(acc.id);
                             console.log(`[GeminiWeb] ${acc.email}: its proxy stopped working -> ${r.source} proxy ${r.proxy} (IP ${r.ip || '?'})`);
                         } catch (e) {
-                            console.warn(`[GeminiWeb] ${acc.email}: its proxy stopped working and no other was found: ${e.message}`);
+                            // autoProxy stays on: a proxy of your own added later is given to it.
+                            this.saveAccounts(this.accounts().map(a => (a.id === acc.id ? { ...a, proxy: null, proxySource: null } : a)));
+                            await this.reload().catch(() => {});
+                            this.proxyDeadSince.delete(acc.id);
+                            console.log(`[GeminiWeb] ${acc.email}: its proxy stopped working -> this PC's address`);
                         }
                     }
                     continue;
@@ -1027,8 +1037,11 @@ class GeminiWebRouter {
     // found at sign-in) get their own again, as "Give each Gmail its own address" does. Free
     // proxies come and go, so it is tried again later rather than once: at most every 30 minutes,
     // and not while a Gmail is answering or signing in (a new proxy restarts it).
+    // Only your own proxies: moving working Gmails onto free ones unasked took them out (see
+    // keepSessionsAlive). "Give each Gmail its own address" still uses free ones when it is on.
     async fixSharedAddresses(liveList) {
         if (Date.now() - (this.shareFixTried || 0) < 30 * 60 * 1000 || this.proxyFixing) return;
+        if (!this.ownProxies().length) return;
         const enabled = new Set(this.accounts().filter(a => a.enabled).map(a => a.id));
         const perIp = new Map();
         for (const live of liveList) {
@@ -1039,7 +1052,7 @@ class GeminiWebRouter {
         if ([...this.signIns.values()].some(s => s.state !== 'done' && s.state !== 'failed')) return;
         this.shareFixTried = Date.now();
         try {
-            const r = await this.autoAssignAllProxies();
+            const r = await this.autoAssignAllProxies({ ownOnly: true });
             const moved = [...r.assigned, ...r.upgraded].map(x => `${x.email} -> ${x.source} proxy (IP ${x.ip || '?'})`);
             if (moved.length) console.log(`[GeminiWeb] shared addresses: ${moved.join('; ')}`);
             if (r.failed.length) console.log(`[GeminiWeb] shared addresses: ${r.failed.length} Gmail(s) still share one, tried again in 30 min: ${r.failed.map(x => x.email).join(', ')}`);
