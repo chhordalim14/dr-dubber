@@ -74,6 +74,11 @@ function googleCookieJar(cookies) {
 const abortError = () => Object.assign(new Error('Aborted'), { name: 'AbortError' });
 const QUOTA_WAIT_DEFAULT_MS = 30 * 60 * 1000; // out of credits and Google gave no reset time
 const CANCEL_SETTLE_MS = 10000; // how long a stopped request may take to let go of its Gmail
+// Gmails that share one outside address (most often this PC's) send their requests at least this
+// far apart, plus a random part, so Google never sees a burst of Gmails from one address at the
+// same moment (8 tabs used to send 8 at once). A request takes 30 s to minutes, so it costs little.
+const ADDRESS_GAP_MS = 5000;
+const ADDRESS_JITTER_MS = 5000; // so 5-10 s apart
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } };
 function writeJson(f, data) {
     fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -187,6 +192,9 @@ class GeminiWebRouter {
         this.statusCache = { at: 0, accounts: [] };
         this.signIns = new Map(); // id -> { state, message, detail, chrome, session, password, code }
         this.inFlight = new Map(); // account id -> requests from this app being answered right now
+        this.nextStartAt = new Map(); // outside address -> earliest time its next request may go (ms)
+        this.addressGapMs = ADDRESS_GAP_MS;
+        this.addressJitterMs = ADDRESS_JITTER_MS;
         this.refreshTried = new Map(); // account id -> last refresh from its Chrome profile (ms)
         this.refreshFailed = new Set(); // Gmails whose Chrome profile is signed out too (need Sign in again)
         this.proxyRotateTried = new Map(); // account id -> last auto-proxy rotation (ms)
@@ -945,12 +953,14 @@ class GeminiWebRouter {
                 console.warn(`[GeminiWeb] ${this.serviceError}`);
             });
             this.proc = p;
-            for (let i = 0; i < 120; i++) {
+            // Up to 2 minutes: the service answers once every Gmail has started, and Gmails on one
+            // address start a few seconds apart (START_GAP_SEC in gemini_web_server.py).
+            for (let i = 0; i < 240; i++) {
                 await sleep(500);
                 if (!this.proc) return false;
                 try { const j = await this.call('/status', undefined, 1500); if (j && j.ok) { this.serviceError = null; this.startKeeper(); return true; } } catch (e) { }
             }
-            this.serviceError = 'Gemini Web service did not start in 60 s.';
+            this.serviceError = 'Gemini Web service did not start in 2 minutes.';
             return false;
         })();
         try { return await this.starting; } finally { this.starting = null; }
@@ -1221,8 +1231,34 @@ class GeminiWebRouter {
         }
         if (noWait) { const busy = this.busyResult(key); if (busy) return busy; }
         this.inFlight.set(id, (this.inFlight.get(id) || 0) + 1);
-        try { return await this.generateOnce(key, id, payload, signal, timeoutMs, noWait); }
+        try {
+            await this.waitForAddressTurn(id, signal); // counted as busy while it waits
+            return await this.generateOnce(key, id, payload, signal, timeoutMs, noWait);
+        }
         finally { this.inFlight.set(id, Math.max(0, (this.inFlight.get(id) || 1) - 1)); }
+    }
+
+    // The outside address a Gmail reaches Google from: its proxy, or this PC.
+    addressOf(acc) { return acc && acc.proxy ? this.proxyKey(acc.proxy) : 'pc'; }
+
+    // Waits for this Gmail's turn on its address (see ADDRESS_GAP_MS). Turns are handed out in
+    // order, one at a time. A Gmail alone on its address never waits: it sends one request at a time.
+    async waitForAddressTurn(id, signal) {
+        const list = this.accounts().filter(a => a.enabled);
+        const acc = list.find(a => a.id === id);
+        if (!acc) return;
+        const addr = this.addressOf(acc);
+        if (list.filter(a => this.addressOf(a) === addr).length < 2) return;
+        const now = Date.now();
+        const at = Math.max(now, this.nextStartAt.get(addr) || 0);
+        this.nextStartAt.set(addr, at + this.addressGapMs + Math.floor(Math.random() * this.addressJitterMs));
+        if (at <= now) return;
+        await new Promise((resolve, reject) => {
+            const done = () => { clearTimeout(t); if (signal) signal.removeEventListener('abort', onAbort); };
+            const onAbort = () => { done(); reject(abortError()); };
+            const t = setTimeout(() => { done(); resolve(); }, at - now);
+            if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        });
     }
 
     async generateOnce(key, id, payload, signal, timeoutMs, noWait) {
@@ -1335,6 +1371,10 @@ class GeminiWebRouter {
         const acc = this.accounts().find(a => a.id === id);
         if (!acc) throw new Error('Unknown account.');
         if (!String(password || '')) throw new Error('Type the password.');
+        // A free proxy is never kept through a sign-in: the sign-in Chrome cannot use it (it signs
+        // in from this PC), so the Gmail would then work from another country and Google would
+        // sign it out again (LOCATION_REJECTED). It goes as Auto: your own proxy, else this PC.
+        if (address === 'keep' && acc.proxy && this.proxySourceOf(acc) === 'free') address = 'auto';
         if (address === 'pc' || address === 'auto') {
             this.saveAccounts(this.accounts().map(a => (a.id === id
                 ? { ...a, proxy: null, autoProxy: address === 'auto', proxySource: null }
@@ -1534,21 +1574,29 @@ class GeminiWebRouter {
         await this.closeChrome(s);
         this.refreshFailed.delete(id);
         this.saveAccounts(this.accounts().map(a => (a.id === id ? { ...a, signedInAt: Date.now() } : a)));
+        await this.startAfterSignIn(id, s);
+        s.state = 'done';
+        s.message = 'Signed in';
+        setTimeout(() => { if (this.signIns.get(id) === s) this.signIns.delete(id); }, 60000);
+    }
+
+    // A Gmail just signed in starts from where it signed in: this PC, or (Auto) a proxy of your own.
+    async startAfterSignIn(id, s) {
         const freshAcc = this.accounts().find(a => a.id === id);
-        if (freshAcc && freshAcc.autoProxy && !freshAcc.proxy) {
+        // Only one of your own: a free proxy right after the sign-in shows Google the new session
+        // in another country minutes after it signed in here, and it refused it
+        // (2026-12-18: "Google did not accept this Gmail through them", then LOCATION_REJECTED).
+        if (freshAcc && freshAcc.autoProxy && !freshAcc.proxy && this.ownProxies().length) {
             s.message = 'Signed in. Giving it its own proxy address…';
             try {
-                await this.assignAutoProxy(id);
+                await this.assignAutoProxy(id, { ownOnly: true });
             } catch (e) {
-                console.warn(`[GeminiWeb] ${freshAcc.email}: no proxy after sign-in, it uses this PC's address: ${e.message}`);
+                console.warn(`[GeminiWeb] ${freshAcc.email}: no proxy of your own after sign-in, it uses this PC's address: ${e.message}`);
                 await this.reload();
             }
         } else {
             await this.reload();
         }
-        s.state = 'done';
-        s.message = 'Signed in';
-        setTimeout(() => { if (this.signIns.get(id) === s) this.signIns.delete(id); }, 60000);
     }
 }
 

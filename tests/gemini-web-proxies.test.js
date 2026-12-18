@@ -223,6 +223,58 @@ describe('Gemini Web Router: one address per Gmail', () => {
         assert.ok(!accs.some((a) => a.proxy === 'http://free1:1'), 'no free proxy');
     });
 
+    test('after a sign-in, a Gmail on Auto is never put on a free proxy; it stays on this PC', async () => {
+        const world = { 'http://free1:1': { ip: '2.0.0.1' } };
+        const { gw, byId, calls } = setup({
+            gmails: [{ id: 'a', email: 'a@gmail.com' }, { id: 'b', email: 'b@gmail.com', autoProxy: true }],
+            free: ['http://free1:1'],
+            world
+        });
+        const s = { state: 'working', message: '' };
+        await gw.startAfterSignIn('b', s);
+        assert.ok(!byId('b').proxy, 'still this PC');
+        assert.ok(!calls.some((c) => c.p === '/test-proxies'), 'no free proxy even tested');
+        assert.ok(calls.some((c) => c.p === '/reload'), 'started');
+    });
+
+    test('after a sign-in, a Gmail on Auto gets a spare proxy of your own', async () => {
+        const world = { 'http://own1:1': { ip: '1.0.0.1' }, 'http://free1:1': { ip: '2.0.0.1' } };
+        const { gw, byId } = setup({
+            gmails: [{ id: 'a', email: 'a@gmail.com' }, { id: 'b', email: 'b@gmail.com', autoProxy: true }],
+            own: ['http://own1:1'],
+            free: ['http://free1:1'],
+            world
+        });
+        await gw.startAfterSignIn('b', { state: 'working', message: '' });
+        assert.equal(byId('b').proxy, 'http://own1:1');
+    });
+
+    test('Sign in again does not keep a free proxy: the Gmail signs in and works from this PC', async () => {
+        const world = { 'http://free1:1': { ip: '2.0.0.1' } };
+        const { gw, byId } = setup({
+            gmails: [{ id: 'a', email: 'a@gmail.com', proxy: 'http://free1:1', autoProxy: true, proxySource: 'free' }],
+            world
+        });
+        gw.startSignIn = async () => ({ state: 'working' });
+        await gw.signInAgain('a', 'pw', 'keep');
+        assert.equal(byId('a').proxy, null, 'off the free proxy');
+        assert.equal(byId('a').autoProxy, true, 'still Auto: a proxy of your own later');
+        delete gw.startSignIn;
+    });
+
+    test('Sign in again keeps a proxy of your own when asked', async () => {
+        const world = { 'http://own1:1': { ip: '1.0.0.1' } };
+        const { gw, byId } = setup({
+            gmails: [{ id: 'a', email: 'a@gmail.com', proxy: 'http://own1:1', autoProxy: false, proxySource: 'own' }],
+            own: ['http://own1:1'],
+            world
+        });
+        gw.startSignIn = async () => ({ state: 'working' });
+        await gw.signInAgain('a', 'pw', 'keep');
+        assert.equal(byId('a').proxy, 'http://own1:1');
+        delete gw.startSignIn;
+    });
+
     test('a new Gmail set to Auto signs in through one of your own proxies', async () => {
         const world = { 'http://u:p@own1:1': { ip: '1.0.0.1' }, 'socks5://u:p@own2:2': { ip: '1.0.0.2' } };
         const { gw, byId } = setup({ gmails: [], own: ['socks5://u:p@own2:2', 'http://u:p@own1:1'], world });

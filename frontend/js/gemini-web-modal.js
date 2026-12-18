@@ -296,7 +296,7 @@
       const proxyFailed = s.proxyFailed || /proxy/i.test(s.message || '');
       action = `<div class="gw-form" style="margin-top:8px">
         ${proxyFailed ? `<button data-act="retry" data-addr="pc" data-id="${esc(a.id)}" class="gw-btn pri">Sign in from this PC</button>
-        <button data-act="retry" data-addr="auto" data-id="${esc(a.id)}" class="gw-btn">Try another proxy</button>`
+        ${hasOwnProxies() ? `<button data-act="retry" data-addr="auto" data-id="${esc(a.id)}" class="gw-btn">Try another proxy</button>` : ''}`
         : `<button data-act="retry" data-id="${esc(a.id)}" class="gw-btn pri">Try again</button>`}
         <button data-act="cancel" data-id="${esc(a.id)}" class="gw-btn">Close</button></div>`;
     }
@@ -307,12 +307,18 @@
     </div></div>`;
   }
 
+  // Signing in never puts a Gmail on a free proxy: it signs in from this PC (the sign-in Chrome
+  // can't use a free one) and Google then refused it from the free proxy's country
+  // (LOCATION_REJECTED, 2026-12-18). Without proxies of your own it is simply this PC.
+  const hasOwnProxies = () => !!(data.proxySummary || {}).ownProxies;
+  const keepsProxy = (a) => !!a.proxy && a.proxySource !== 'free';
+
   // Where Google should see a Gmail from when it signs in again. A dead proxy is not offered first.
   function defaultAddr(a) {
     const failedOnProxy = a.signIn && a.signIn.state === 'failed' && a.signIn.proxyFailed;
     if (!a.proxy) return 'pc';
-    if (!a.proxyDead && !failedOnProxy) return 'keep';
-    return (data.proxySummary || {}).ownProxies ? 'auto' : 'pc';
+    if (keepsProxy(a) && !a.proxyDead && !failedOnProxy) return 'keep';
+    return hasOwnProxies() ? 'auto' : 'pc';
   }
   const addrOf = (a) => (signDrafts[a.id] && signDrafts[a.id].addr) || defaultAddr(a);
 
@@ -322,8 +328,8 @@
     const addr = addrOf(a);
     const chip = (key, label) => `<button type="button" data-act="addr" data-addr="${key}" data-id="${esc(a.id)}" class="gw-chip${addr === key ? ' sel' : ''}">${label}</button>`;
     const chips = [
-      a.proxy ? chip('keep', `Its proxy${a.ip ? ` ${esc(a.ip)}` : ''}${a.proxyDead ? ' <small>not answering</small>' : ''}`) : '',
-      chip('auto', 'Another proxy'),
+      keepsProxy(a) ? chip('keep', `Its proxy${a.ip ? ` ${esc(a.ip)}` : ''}${a.proxyDead ? ' <small>not answering</small>' : ''}`) : '',
+      hasOwnProxies() ? chip('auto', 'Another proxy of yours') : '',
       chip('pc', "This PC's address")
     ].join('');
     return `<div class="gw-extra"><div class="gw-box sign">
@@ -361,8 +367,8 @@
     // A proxy that stopped answering: change it in one tap, no menu and no Save.
     const fix = a.proxyDead && !signingIn && signOpen !== a.id ? `<div class="gw-extra"><div class="gw-box warn gw-fix">
         <span class="gw-sp" title="${esc(a.error || '')}"><b>Its proxy is not answering.</b> ${esc(a.proxy || '')}</span>
-        <button data-act="auto-proxy" data-id="${esc(a.id)}" class="gw-btn pri">Another proxy</button>
-        <button data-act="use-pc" data-id="${esc(a.id)}" class="gw-btn">Use this PC</button>
+        <button data-act="use-pc" data-id="${esc(a.id)}" class="gw-btn pri">Use this PC</button>
+        ${hasOwnProxies() ? `<button data-act="auto-proxy" data-id="${esc(a.id)}" class="gw-btn">Another proxy of yours</button>` : ''}
       </div></div>` : '';
     const menu = menuOpen === a.id ? `<div class="gw-menu" data-menu="${esc(a.id)}">
         <button data-act="proxy" data-id="${esc(a.id)}">Proxy…</button>

@@ -65,6 +65,8 @@ early_cancels = {}  # requestId -> when /cancel came in before its /generate sta
 QUOTA_WAIT_DEFAULT = 30 * 60  # out of credits and Google gave no reset time
 QUOTA_WAIT_MIN = 60
 QUOTA_WAIT_MAX = 24 * 3600  # a wrong reset time never parks a Gmail for days
+START_GAP_SEC = 2  # Gmails on one address start this far apart (see reload_accounts)
+START_GAP_MAX_SEC = 40  # the last one waits at most this long (the app waits 2 min for the service)
 
 
 def log(msg):
@@ -453,6 +455,7 @@ async def reload_accounts():
     metas = read_json(os.path.join(BASE, "accounts.json"), [])
     seen = set()
     starts = []
+    starts_per_addr = {}
     for m in metas:
         if not isinstance(m, dict) or not m.get("id"):
             continue
@@ -477,7 +480,15 @@ async def reload_accounts():
                 restart = os.path.getmtime(a.cookie_file()) > (a.last_start or 0)
         a.refreshed_at = m.get("refreshedAt")
         if restart:
-            async def go(acc=a):
+            # Gmails on the same address start START_GAP_SEC apart, not all at the same moment:
+            # 11 Gmails connecting from one address at once looks like one machine running many.
+            addr = a.proxy or "pc"
+            wait = min(START_GAP_SEC * starts_per_addr.get(addr, 0), START_GAP_MAX_SEC)
+            starts_per_addr[addr] = starts_per_addr.get(addr, 0) + 1
+
+            async def go(acc=a, wait=wait):
+                if wait:
+                    await asyncio.sleep(wait)
                 # Not saving on the way out: the old session's cookies would overwrite the fresh
                 # ones just written (they are saved every minute while it runs anyway).
                 await acc.stop(save=False)
