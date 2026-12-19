@@ -14,6 +14,10 @@ try {
     ffmpeg = require('../backend/ffmpeg_env').getFFmpegBinary();
     ffprobe = require('../backend/ffmpeg_env').getFFprobeBinary();
 } catch (e) { /* no ffmpeg on this machine */ }
+// With nothing found, getFFmpegBinary() answers the bare name 'ffmpeg': check it really runs,
+// or a machine without FFmpeg (GitHub's test runner) fails these tests instead of skipping them.
+const runs = (bin) => !!bin && spawnSync(bin, ['-version'], { windowsHide: true }).status === 0;
+if (!runs(ffmpeg) || !runs(ffprobe)) ffmpeg = ffprobe = null;
 
 // The mean colour of each frame (r, g, b) at 1x1.
 const frameColours = (file, n) => {

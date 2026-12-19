@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const express = require('express');
 const { embedCover, embedArgs } = require('../backend/lib/embed-cover');
 
@@ -15,6 +15,10 @@ try {
     ffmpeg = require('../backend/ffmpeg_env').getFFmpegBinary();
     ffprobe = require('../backend/ffmpeg_env').getFFprobeBinary();
 } catch (e) { /* no ffmpeg on this machine */ }
+// With nothing found, getFFmpegBinary() answers the bare name 'ffmpeg': check it really runs,
+// or a machine without FFmpeg (GitHub's test runner) fails these tests instead of skipping them.
+const runs = (bin) => !!bin && spawnSync(bin, ['-version'], { windowsHide: true }).status === 0;
+if (!runs(ffmpeg) || !runs(ffprobe)) ffmpeg = ffprobe = null;
 
 const streams = (file) => JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name:stream_disposition=attached_pic', '-of', 'json', file]).toString()).streams;
 
