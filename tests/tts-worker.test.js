@@ -2,7 +2,7 @@
 // speaks the same stdin/stdout protocol as `tts_generator.py --serve`: one JSON line per
 // request, one per result. Text controls the fake: "slow" answers late, "die" exits, "hang"
 // never answers. The real generator is checked by hand (it needs Edge's servers).
-const { test } = require('node:test');
+const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { createTtsWorker, MAX_FAILED_STARTS } = require('../backend/lib/tts-worker');
@@ -26,10 +26,20 @@ rl.on('line', (line) => {
 `;
 
 let spawned = 0;
+// Every fake process is killed after each test, also when the test failed before its w.stop():
+// a fake left running keeps this file from ever exiting, and the whole suite then hangs.
+const alive = new Set();
 const fakeWorker = (opts = {}) => createTtsWorker({
-    spawnWorker: () => { spawned++; return spawn(process.execPath, ['-e', FAKE]); },
+    spawnWorker: () => {
+        spawned++;
+        const p = spawn(process.execPath, ['-e', FAKE]);
+        alive.add(p);
+        p.on('exit', () => alive.delete(p));
+        return p;
+    },
     ...opts,
 });
+afterEach(() => { alive.forEach((p) => p.kill()); alive.clear(); });
 const line = (text, n = 0) => ({ text, voice: 'km-KH-PisethNeural', rate: '+0%', pitch: '+0Hz', volume: '+0%', output: `out${n}.mp3` });
 
 test('each result goes back to its own request, through one process', async () => {
@@ -64,7 +74,9 @@ test('cancel answers at once, queued or in the worker', async () => {
 });
 
 test('a line that never answers times out without blocking the others', async () => {
-    const w = fakeWorker({ maxInFlight: 1, timeoutMs: 200 });
+    // 1 s: the next line, sent once the hung one times out, must answer within it too, and a
+    // fresh process on a busy machine (the whole suite at once) can take longer than 200 ms.
+    const w = fakeWorker({ maxInFlight: 1, timeoutMs: 1000 });
     const hung = w.request(line('hang', 1));
     const next = w.request(line('hi', 2));
     const r = await hung.promise;

@@ -35,4 +35,13 @@ jobs:
           node --check preload.js
 
       - name: Run tests
-        run: npm test
+        shell: bash
+        # Each failing test also becomes an error annotation: annotations can be read without
+        # signing in to GitHub (the job log cannot), so a failure is visible from anywhere.
+        run: |
+          # GitHub runs bash with -e and pipefail: catch the tests' exit code instead of stopping.
+          npm test -- --test-reporter=tap | tee test-output.tap && status=0 || status=$?
+          if [ "$status" -ne 0 ]; then
+            grep -E '^\s*not ok' test-output.tap | grep -v '# SKIP' | head -40 | sed 's/^\s*/::error title=Failing test::/'
+          fi
+          exit "$status"

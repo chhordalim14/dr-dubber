@@ -17,6 +17,17 @@ const exportBlock = cut('      // Hands-free: export each finished part through'
 const renderBlock = cut('        const renderSeriesItems = async (items) => {', '        window.seriesRenderApi = {');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Waits until cond() is true. Tests that press Stop at a given moment wait for that moment
+// instead of sleeping a fixed time: on a busy machine (the whole suite at once, or CI)
+// Windows timers wake 15 ms or more late, and the moment would already have passed.
+const waitFor = async (cond, what, ms = 10000) => {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error('timed out waiting until ' + what);
+    await sleep(1);
+  }
+};
+const renderingNow = (env, tab) => env.renderQueue.some((i) => i.tab === tab && i.status === 'running');
 
 // parts: how many parts the series has; part 1 is dubbed and its 3 tabs are open (as at the
 // app start, so not marked autoExport: that would be an export lost when the app closed).
@@ -459,9 +470,10 @@ describe('Dub Whole Series hands-free export', () => {
   });
 
   test('Stop while the finished part renders: the render stops too; Continue renders only the rest', async () => {
-    const { env, plan, api } = makeSeries({ parts: 2, renderMs: 15, dubMs: 60 });
+    const { env, plan, api } = makeSeries({ parts: 2, renderMs: 60, dubMs: 240 });
     const run = api.exportAndContinue();
-    await sleep(20); // part 1's second tab is rendering, part 2 is being dubbed
+    // Part 1's third tab is rendering (two render at once: 1 and 2 are done), part 2 is being dubbed.
+    await waitFor(() => renderingNow(env, 'part1_tab3'), "part 1's third tab renders");
     api.stop();
     await assert.rejects(run, (e) => e.seriesStopped);
     const part1 = env.renderQueue.filter((i) => /^part1_/.test(i.tab));
@@ -480,9 +492,10 @@ describe('Dub Whole Series hands-free export', () => {
   });
 
   test('the render queue\'s own Stop while the series waits: the series pauses instead of rendering it again', async () => {
-    const { env, plan, api } = makeSeries({ parts: 2, renderMs: 30, dubMs: 150 });
+    const { env, plan, api } = makeSeries({ parts: 2, renderMs: 60, dubMs: 300 });
     const run = api.exportAndContinue();
-    await sleep(45); // part 2 is dubbed in background; part 1's third tab renders (two render at once: 1 and 2 are done)
+    // Part 2 is dubbed in background; part 1's third tab renders (two render at once: 1 and 2 are done).
+    await waitFor(() => renderingNow(env, 'part1_tab3'), "part 1's third tab renders");
     await api.stopQueue();
     await assert.rejects(run, /Part 1's export was stopped \(2 of 3 tab\(s\) exported\)\. Press Continue to export the rest\./);
     const part1 = env.renderQueue.filter((i) => /^part1_/.test(i.tab));
