@@ -55,6 +55,10 @@ describe('Gemini Web Router: requests from one address are spaced out', () => {
 
     test('the log shows each request and how long after the last one from this address it went', async () => {
         const { gw } = setup(['a', 'b'].map((id) => ({ id, email: `${id}@gmail.com` })));
+        // 300 ms, not GAP: the log gives the gap to 0.1 s, and 150 ms sits on the rounding edge
+        // (a timer on time logs 0.150 s as "0.1"). 300 ms logs "0.3" whether a timer is a ms early or late.
+        const gap = 300;
+        gw.addressGapMs = gap;
         gw.lastSentAt.clear();
         const lines = [];
         const log = console.log;
@@ -68,7 +72,7 @@ describe('Gemini Web Router: requests from one address are spaced out', () => {
         assert.match(sent[0], /a@gmail\.com: request sent from this PC's address$/);
         const m = sent[1].match(/b@gmail\.com: request sent from this PC's address, ([\d.]+) s after the last one/);
         assert.ok(m, sent[1]);
-        assert.ok(Number(m[1]) >= (GAP - 15) / 1000, `the gap is in the log (${m[1]} s)`);
+        assert.ok(Number(m[1]) >= (gap - 50) / 1000, `the gap is in the log (${m[1]} s)`);
     });
 
     test('Gmails on different addresses do not wait for each other', async () => {
