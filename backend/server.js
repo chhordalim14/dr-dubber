@@ -927,7 +927,9 @@ async function removeMusicFromBgm(jobId, bgmPath, vocalPath, extra, music) {
         } catch (e) {}
     }
     console.log(`[Remove Music] Job ${jobId}: ${music.keep === 'music' ? 'sound effects removed, music kept' : 'music removed from the BGM'} (${data.device || 'cpu'}).`);
-    bgmJobs.set(jobId, bgmDoneJob(outBgm, outVocal, { ...extra, ...musicPassResult(music.keep) }));
+    // fullBgmPath: the BGM before this pass (music and sound effects both in). Dub Whole Series'
+    // logo-only copy can use it when the user wants the music kept there: no extra separation.
+    bgmJobs.set(jobId, bgmDoneJob(outBgm, outVocal, { ...extra, ...musicPassResult(music.keep), fullBgmPath: bgmPath }));
 }
 
 // Cached stems not used for 14 days, work folders left by a crash or Stop, and the FFmpeg
@@ -1093,7 +1095,10 @@ app.post('/api/remove-vocals', upload.any(), async (req, res) => {
     const cachedNoMusic = lookupCachedStems(SEPARATED_DIR, noMusicKey);
     if (cachedNoMusic) {
         console.log(`[Vocal Separator] Job ${jobId}: reusing cached ${engine} stems (${bgmKeep === 'music' ? 'music only' : 'without music'}) for ${path.basename(sourcePath)}`);
-        bgmJobs.set(jobId, bgmDoneJob(cachedNoMusic.bgm, cachedNoMusic.vocal, { method: cachedNoMusic.method || engine, requestedEngine: engine, cached: true, ...musicPassResult(bgmKeep) }));
+        // The BGM with its music too, when still cached (looked up together, so both stay in use).
+        const cachedFull = lookupCachedStems(SEPARATED_DIR, cacheKey);
+        const full = cachedFull ? { fullBgmPath: cachedFull.bgm } : {};
+        bgmJobs.set(jobId, bgmDoneJob(cachedNoMusic.bgm, cachedNoMusic.vocal, { method: cachedNoMusic.method || engine, requestedEngine: engine, cached: true, ...musicPassResult(bgmKeep), ...full }));
         return res.json({ success: true, jobId: jobId, status: 'processing' });
     }
     if (removeMusic) {

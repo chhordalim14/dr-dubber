@@ -65,7 +65,17 @@ test('every finished separation goes through the music pass', () => {
   const fn = src.slice(src.indexOf('function finishBgmJob('), src.indexOf('async function removeMusicFromBgm('));
   assert.match(fn, /if \(!music\) \{\s*bgmJobs\.set\(jobId, bgmDoneJob\(/);
   assert.match(src, /bgmDoneJob\(cachedNoMusic\.bgm, cachedNoMusic\.vocal, \{[^}]*\.\.\.musicPassResult\(bgmKeep\)/);
-  assert.match(src, /bgmJobs\.set\(jobId, bgmDoneJob\(outBgm, outVocal, \{ \.\.\.extra, \.\.\.musicPassResult\(music\.keep\) \}\)\)/);
+  assert.match(src, /bgmJobs\.set\(jobId, bgmDoneJob\(outBgm, outVocal, \{ \.\.\.extra, \.\.\.musicPassResult\(music\.keep\), fullBgmPath: bgmPath \}\)\)/);
+});
+
+test('a BGM with the music removed also names the BGM from before that pass (fullBgmPath)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'backend', 'server.js'), 'utf8');
+  // Cached: the with-music stems of the same file, engine and model, when still in the cache.
+  assert.match(src, /const cachedFull = lookupCachedStems\(SEPARATED_DIR, cacheKey\);\s*const full = cachedFull \? \{ fullBgmPath: cachedFull\.bgm \} : \{\};/);
+  assert.match(src, /musicPassResult\(bgmKeep\), \.\.\.full \}/);
+  // The app keeps it on the tab only when a music pass ran.
+  const app = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'studio-main.js'), 'utf8');
+  assert.match(app, /fullFile: \(data\.musicRemoved \|\| data\.musicOnly\) && data\.fullBgmPath \? data\.fullBgmPath : null,/);
 });
 
 test('"Keep: Music only" has its own cache key and reaches the Python as --keep music', () => {

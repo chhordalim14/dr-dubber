@@ -1435,6 +1435,7 @@ window.I18N_KM = {
   "after the export": "បន្ទាប់ពីនាំចេញ",
   "Join into one video": "ភ្ជាប់ជាវីដេអូតែមួយ",
   "Keep only the joined full video (remove part files)": "រក្សាទុកតែវីដេអូពេញដែលបានភ្ជាប់ (លុបឯកសារផ្នែកនីមួយៗ)",
+  "Keep the music in the logo-only video": "រក្សាភ្លេងទុកក្នុងវីដេអូដែលមានតែឡូហ្គោ",
   "{0} episodes": "{0} ភាគ",
   "No video files found in this folder.": "រកមិនឃើញឯកសារវីដេអូក្នុងថតនេះទេ។",
   "joining {0}%": "កំពុងភ្ជាប់ {0}%",

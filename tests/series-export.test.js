@@ -83,6 +83,7 @@ function makeSeries({ parts = 3, outcome = () => 'done', renderMs = 10, dubMs = 
     // "Also make a logo-only full video" (off unless the test turns it on); a logo-only copy's queue item.
     const logoCopyWanted = () => !!env.logoCopy && merge && scope === 'series';
     const isLogoCopy = (it) => !!it?.config?.lineup?.logoOnly;
+    const logoKeepMusicWanted = () => logoCopyWanted() && !!env.logoKeepMusic;
     const postJson = async (url, body) => {
       if (/delete-working/.test(url)) {
         env.deleted = (env.deleted || []).concat(body.paths);
@@ -400,6 +401,28 @@ describe('Dub Whole Series hands-free export', () => {
     assert.deepEqual(q('tag1', null, 'D:/out', true), items, 'asked again (a retry): the same items');
     assert.equal(renderQueue.length, 3);
     assert.equal(q('tag2', null, null, false).length, 2, 'without copies: one item per tab');
+  });
+
+  test('the real queueAllTabsForSeries: "Keep the music in the logo-only video" gives only the logo copy the BGM from before Remove music', () => {
+    const block = cut('        const SERIES_AUDIO_FILE_RE', '        // Renders a hands-free part\'s queue items');
+    const projects = [
+      { file: { name: 'ep1.mp4' }, videoFilePath: 'D:/ep1.mp4', bgmTrack: { file: 'D:/stems/sfx.wav', fullFile: 'D:/stems/full.wav' } },
+      { file: { name: 'ep2.mp4' }, videoFilePath: 'D:/ep2.mp4', bgmTrack: { file: 'D:/stems/ep2.wav', fullFile: null } }, // Remove music was off
+    ];
+    const make = () => new Function('projects', 'renderQueue', `
+      const saveCurrentProjectState = () => { }; const updateQueueBadge = () => { }; const renderQueueList = () => { };
+      const targetLanguage = 'Khmer';
+      const buildConfigSnapshot = (proj, fileName) => ({ config: { outputFileName: fileName, bgmTrack: { serverPath: proj.bgmTrack.file } } });
+      ${block} return queueAllTabsForSeries;`)(projects, []);
+    const bgm = (items) => items.map((i) => [i.config.outputFileName, i.config.bgmTrack.serverPath]);
+    assert.deepEqual(bgm(make()('t', null, null, { keepMusic: true })), [
+      ['ep1_Khmer_Dubbed.mp4', 'D:/stems/sfx.wav'],
+      ['ep1_Khmer_Dubbed_logo.mp4', 'D:/stems/full.wav'],
+      ['ep2_Khmer_Dubbed.mp4', 'D:/stems/ep2.wav'],
+      ['ep2_Khmer_Dubbed_logo.mp4', 'D:/stems/ep2.wav'],
+    ]);
+    assert.deepEqual(bgm(make()('t', null, null, { keepMusic: false })).map((r) => r[1]),
+      ['D:/stems/sfx.wav', 'D:/stems/sfx.wav', 'D:/stems/ep2.wav', 'D:/stems/ep2.wav'], 'off: the logo copy has the same BGM');
   });
 
   test('sponsors: the whole series\' length goes with every export of a whole-series video, not a per-part one', async () => {

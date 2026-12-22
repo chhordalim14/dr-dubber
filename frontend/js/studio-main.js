@@ -5524,6 +5524,10 @@
           if (proj.bgmTrack && proj.bgmTrack.file) {
             protectedSet.add(proj.bgmTrack.file);
           }
+          // ...and the same BGM with its music (Remove music on), for a logo-only copy
+          if (proj.bgmTrack && typeof proj.bgmTrack.fullFile === "string") {
+            protectedSet.add(proj.bgmTrack.fullFile);
+          }
           // Also extract from bgmTrack.src URL in case .file is missing
           if (proj.bgmTrack && proj.bgmTrack.src) {
             const p = extractDiskPath(proj.bgmTrack.src);
@@ -17354,6 +17358,7 @@
           if (typeof prefs.cleanWorking === "boolean") $("ds-clean").checked = prefs.cleanWorking;
           if (typeof prefs.keepFullOnly === "boolean" && $("ds-keep-full")) $("ds-keep-full").checked = prefs.keepFullOnly;
           if (typeof prefs.logoCopy === "boolean" && $("ds-logo-copy")) $("ds-logo-copy").checked = prefs.logoCopy;
+          if (typeof prefs.logoKeepMusic === "boolean" && $("ds-logo-music")) $("ds-logo-music").checked = prefs.logoKeepMusic;
           if (typeof prefs.brandPreset === "string") wantedBrandPreset = prefs.brandPreset;
         }
         // "Each episode its own tab" is new: the first time, every episode's own video plus the
@@ -17687,6 +17692,7 @@
         prefs.cleanWorking = $("ds-clean").checked;
         if ($("ds-keep-full")) prefs.keepFullOnly = $("ds-keep-full").checked;
         if ($("ds-logo-copy")) prefs.logoCopy = $("ds-logo-copy").checked;
+        if ($("ds-logo-music")) prefs.logoKeepMusic = $("ds-logo-music").checked;
         prefs.colorFilter = colorSel.value;
         if (zoomSel) prefs.zoom = zoomSel.value;
         if (mirrorSel) prefs.mirror = mirrorSel.value;
@@ -17706,6 +17712,9 @@
       function logoCopyWanted() { return mergeWanted() && mergeScope() === "series" && !!$("ds-logo-copy")?.checked; }
       // A queue item that is a tab's logo-only copy (its lineup says so; kept by the checkpoint).
       function isLogoCopy(it) { return !!it?.config?.lineup?.logoOnly; }
+      // "Keep the music in the logo-only video": with Settings > Remove music on, the logo-only
+      // copies get the BGM from before the music was removed (no extra separation).
+      function logoKeepMusicWanted() { return logoCopyWanted() && !!$("ds-logo-music")?.checked; }
       // Hands-free: each exported part's tab videos are joined into one video.
       const mergeWanted = () => handsFree() && $("ds-merge").checked;
       // "part": one video per part, joined as each part is exported. "series": the whole series in
@@ -17715,6 +17724,7 @@
       $("ds-clean").addEventListener("change", savePrefs);
       $("ds-keep-full")?.addEventListener("change", savePrefs);
       $("ds-logo-copy")?.addEventListener("change", () => { savePrefs(); render(); });
+      $("ds-logo-music")?.addEventListener("change", savePrefs);
       $("ds-merge-scope")?.addEventListener("change", () => { savePrefs(); render(); });
       // A finished part whose hands-free export didn't complete, with its tabs still open (tabs
       // open after its own were closed belong to something else).
@@ -17962,6 +17972,8 @@
         $("ds-keep-full-row")?.classList.toggle("hidden", !handsFree() || !mergeWanted() || mergeScope() !== "series");
         if ($("ds-logo-copy")) $("ds-logo-copy").disabled = !handsFree() || !mergeWanted() || mergeScope() !== "series";
         $("ds-logo-copy-row")?.classList.toggle("hidden", !handsFree() || !mergeWanted() || mergeScope() !== "series");
+        if ($("ds-logo-music")) $("ds-logo-music").disabled = !logoCopyWanted();
+        $("ds-logo-music-row")?.classList.toggle("hidden", !logoCopyWanted());
         // Episodes as tabs make no working files; the rest have joined parts and split tabs.
         $("ds-clean-row").classList.toggle("hidden", !handsFree() || episodeTabsShown());
         // Intro & Outro: the preset hands-free exports get (by hand, Export Settings has it).
@@ -19359,7 +19371,7 @@
         // Only the part's own tabs; the tag names this series run (plan.id), so dubbing the same
         // folder again never takes an earlier run's export as this one.
         const pieces = plan.lastDone?.index === i ? plan.lastDone.pieces : null;
-        const items = window.seriesRenderApi.queueAllTabs(`${plan.outDir}|${plan.id || ""}|part${i + 1}`, pieces || null, seriesExportDir() || null, logoCopyWanted());
+        const items = window.seriesRenderApi.queueAllTabs(`${plan.outDir}|${plan.id || ""}|part${i + 1}`, pieces || null, seriesExportDir() || null, logoCopyWanted() && { keepMusic: logoKeepMusicWanted() });
         if (!items.length) throw new Error(`Part ${i + 1}: no tab to export.`);
         setIntroOutroPlaces(i, items);
         seriesExports.set(part, { items, run: null, rendering: false, result: null, tabsClosed: false });
@@ -25885,6 +25897,9 @@
           isMuted: false,
           fadeIn: 0,
           fadeOut: 0,
+          // Remove music ran: the BGM before it (music and sound effects), for Dub Whole Series'
+          // logo-only copy when "Keep the music in the logo-only video" is on.
+          fullFile: (data.musicRemoved || data.musicOnly) && data.fullBgmPath ? data.fullBgmPath : null,
         };
 
         targetProject.vocalUrl = `http://localhost:3001${data.vocalUrl}`;
@@ -28595,6 +28610,7 @@
         // exportDir: the series' own export folder (made when the first video is written there).
         // logoCopies: each video tab also gets a logo-only copy, "<name>_Dubbed_logo.mp4" (its
         // lineup { logoOnly: true }: the preset's logo, no banner or clips), right after it.
+        // { keepMusic: true }: that copy gets the tab's BGM from before Remove music ran, when it has one.
         const queueAllTabsForSeries = (tag = null, onlyPaths = null, exportDir = null, logoCopies = false) => {
           saveCurrentProjectState();
           const items = new Set();
@@ -28610,6 +28626,8 @@
             const item = { status: "pending", progress: 0, projectLabel: proj.file.name, seriesTag: tag, ...buildConfigSnapshot(proj, fileName, audioOnly, "mp3") };
             if (exportDir) item.config.exportPath = exportDir;
             if (logoOnly) item.config.lineup = { logoOnly: true };
+            const fullBgm = proj.bgmTrack?.fullFile;
+            if (logoOnly && logoCopies?.keepMusic && typeof fullBgm === "string" && item.config.bgmTrack) item.config.bgmTrack.serverPath = fullBgm;
             renderQueue.push(item);
             items.add(item);
           };
