@@ -15,6 +15,7 @@ const fastBlock = src.slice(start, end);
 const voiceSlotSrc = src.slice(src.indexOf('    const VOICE_GAP = '), src.indexOf('    // Bottom margin (% of the video height)'));
 const KhmerSpeech = require('../frontend/js/khmer-speech.js');
 const ScreenSync = require('../frontend/js/screen-sync.js');
+const KhmerScript = require('../frontend/js/khmer-script.js');
 
 // keys: the API keys in Settings. delayMs: how long each fake Gemini answer takes (to see
 // requests overlap). env.maxParallel: most requests that were running at once.
@@ -24,7 +25,7 @@ function makeEnv({ condense, missing = () => [], split = () => [], keys = ['k1']
     projects: [], activeProjectIndex: -1, subtitles: [], activeAudios: {}, duration: 0,
     requests: [], running: 0, maxParallel: 0, cancelled: [],
   };
-  const factory = new Function('env', 'condense', 'missing', 'split', 'keysJson', 'delayMs', 'KhmerSpeech', 'ScreenSync', 'pool', `
+  const factory = new Function('env', 'condense', 'missing', 'split', 'keysJson', 'delayMs', 'KhmerSpeech', 'ScreenSync', 'pool', 'KhmerScript', `
     let { projects, activeProjectIndex, subtitles, activeAudios, duration } = env;
     const saveCurrentProjectState = () => { }, renderSubtitles = () => { }, updateContextualControls = () => { };
     const showToast = () => { }, saveStateToPast = () => { }, saveProjectStateDirectly = () => { };
@@ -33,7 +34,7 @@ function makeEnv({ condense, missing = () => [], split = () => [], keys = ['k1']
     const localStorage = { getItem: (k) => (k === 'aiDubberApiKeys' ? keysJson : null) };
     const document = { getElementById: () => null, querySelector: () => null };
     const CSS = { escape: (s) => s };
-    const window = { KhmerSpeech, ScreenSync, defaultVoiceFor: (g) => (g === 'Female' ? 'Female' : 'Male') };
+    const window = { KhmerSpeech, ScreenSync, KhmerScript, defaultVoiceFor: (g) => (g === 'Female' ? 'Female' : 'Male') };
     if (pool) Object.assign(window, { geminiRouterKeys: async () => ({ keys: pool }), getActiveApiKeys: (task) => (task === 'text' ? pool : []) });
     const fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
@@ -58,9 +59,9 @@ function makeEnv({ condense, missing = () => [], split = () => [], keys = ['k1']
     };
     ${voiceSlotSrc}
     ${fastBlock}
-    return { planFastLinesAllTabs, shortenFastLines, shortenForVoxCpm2, fillMissingScreenLinesAllTabs, splitJoinedLinesAllTabs, joinedLinesOf, fitFastLinesAllTabs, refitShortenedLinesAllTabs, countRushedLinesAllTabs, fillShortVoicesAllTabs, nativePaceAllTabs, refitPacedLinesAllTabs, boostVoicesOverMusic, musicLevelDb, analyzeSubPace, settleMatchedSubtitles, setProjects: (p) => { projects = p; }, setActive: (i, live) => { activeProjectIndex = i; subtitles = live; }, getLive: () => subtitles };
+    return { khmerTextForVoice, planFastLinesAllTabs, shortenFastLines, shortenForVoxCpm2, fillMissingScreenLinesAllTabs, splitJoinedLinesAllTabs, joinedLinesOf, fitFastLinesAllTabs, refitShortenedLinesAllTabs, countRushedLinesAllTabs, fillShortVoicesAllTabs, nativePaceAllTabs, refitPacedLinesAllTabs, boostVoicesOverMusic, musicLevelDb, analyzeSubPace, settleMatchedSubtitles, setProjects: (p) => { projects = p; }, setActive: (i, live) => { activeProjectIndex = i; subtitles = live; }, getLive: () => subtitles };
   `);
-  return { env, api: factory(env, condense, missing, split, JSON.stringify(keys), delayMs, KhmerSpeech, ScreenSync, pool) };
+  return { env, api: factory(env, condense, missing, split, JSON.stringify(keys), delayMs, KhmerSpeech, ScreenSync, pool, KhmerScript) };
 }
 
 // A line: text slot [start, end], voice of baseDur seconds.
@@ -716,5 +717,50 @@ describe('a joined line is cut at its pauses', () => {
   test('Dub Whole Series cuts them in Match, after the subtitles with no line, before the voices', () => {
     const match = src.slice(src.indexOf('      async function matchStep() {'), src.indexOf('      async function generateStep() {'));
     assert.ok(match.indexOf('splitJoinedLinesAllTabs({ checkStop })') > match.indexOf('fillMissingScreenLinesAllTabs({'));
+  });
+});
+
+describe('a line the Khmer voice can say (before it is voiced)', () => {
+  // 2026-12-21: shortening turned 够了！ into the Thai "พอ!"; Edge gave no audio for it on every
+  // try and Dub Whole Series stopped there.
+  const thai = { id: 't', textStart: '414.21', textEnd: '414.67', text: 'พอ!', originalText: '够了！', gender: 'Male' };
+  const tabOf = (...subs) => ({ duration: 600, subtitles: [{ id: 'p', textStart: '410', textEnd: '412', text: 'ឯងទៅណា?', originalText: '你去哪？' }, ...subs] });
+
+  test('a line in Thai is translated again from its original, with the lines around it', async () => {
+    const { env, api } = makeEnv({ condense: () => [], missing: (lines) => lines.map((l) => ({ id: l.id, text: 'គ្រប់ហើយ!', gender: 'Male' })) });
+    const tab = tabOf({ ...thai });
+    assert.equal(await api.khmerTextForVoice(tab, tab.subtitles[1]), 'គ្រប់ហើយ!');
+    assert.equal(env.requests.length, 1);
+    assert.equal(env.requests[0].lines[0].onScreen, '够了！');
+    assert.deepEqual(env.requests[0].lines[0].before, [{ onScreen: '你去哪？', line: 'ឯងទៅណា?', gender: '' }]);
+  });
+
+  test('Thai again, or no answer from Google: no line to voice (the voice is never asked)', async () => {
+    for (const missing of [(lines) => lines.map((l) => ({ id: l.id, text: 'พอแล้ว!', gender: 'Male' })), () => null]) {
+      const { api } = makeEnv({ condense: () => [], missing });
+      const tab = tabOf({ ...thai });
+      assert.equal(await api.khmerTextForVoice(tab, tab.subtitles[1]), '');
+    }
+  });
+
+  test('Khmer is voiced as it is, a stray foreign word is dropped - Gemini is not asked', async () => {
+    const { env, api } = makeEnv({ condense: () => [] });
+    const tab = tabOf();
+    assert.equal(await api.khmerTextForVoice(tab, { ...thai, text: 'គ្រប់ហើយ!' }), 'គ្រប់ហើយ!');
+    assert.equal(await api.khmerTextForVoice(tab, { ...thai, text: 'គ្រប់ហើយ 够了' }), 'គ្រប់ហើយ');
+    assert.equal(await api.khmerTextForVoice({ ...tab, targetLanguage: 'Thai' }, { ...thai }), 'พอ!', 'a Thai dub keeps its Thai');
+    assert.equal(env.requests.length, 0);
+  });
+
+  test('every line passes it before it is voiced, and a line it can\'t fix stops the series with which line it is', () => {
+    const voicing = src.slice(src.indexOf('      const processSingleAudio = async (subId) => {'), src.indexOf('        const maxRetries = targetProject._maxRetries || 2;'));
+    assert.match(voicing, /await khmerTextForVoice\(targetProject, before, jobAbortController\.signal\)/);
+    const gen = src.slice(src.indexOf('      async function generateStep() {'), src.indexOf('      function noEngineInstalled('));
+    const stop = gen.match(/`\$\{notKhmer\.length\} line\(s\) are not Khmer[^`]*`/);
+    assert.ok(stop, 'the stop says which line');
+    // Hands-free tries again by itself (Google is often only busy), as for other stops.
+    const kind = src.slice(src.indexOf('      const autoResumeKind = (msg) => {'), src.indexOf('      function cancelAutoResume() {'));
+    const autoResumeKind = new Function('QUOTA_MSG', `${kind}; return autoResumeKind;`)('quota');
+    assert.equal(autoResumeKind(stop[0].replace(/\$\{[^}]*\}/g, '1')), 'other');
   });
 });

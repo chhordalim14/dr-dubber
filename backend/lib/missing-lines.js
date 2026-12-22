@@ -6,6 +6,7 @@
 // what they say; here Gemini translates each with the lines around it and says who speaks. It
 // does not decide whether to voice one: asked that, it skipped a line a man says on screen
 // ("Carson下午的时间") on one try and voiced it on the next.
+const { forKhmerVoice, KHMER_CHAR_RE } = require('./text-rules');
 
 const EMOTIONS = ['Neutral', 'Angry', 'Sad', 'Whisper', 'Excited', 'Royal', 'Romantic', 'Fear'];
 
@@ -50,8 +51,14 @@ Return ONLY a JSON array, one object per item: [{ "id": "<same id>", "text": "..
 // One answer, or null when it has no usable text or gender.
 function checkMissingLine(answer, { isKhmer = true } = {}) {
     if (!answer) return null;
-    const text = typeof answer.text === 'string' ? answer.text.trim() : '';
-    if (!text || (isKhmer && !/[ក-៿]/.test(text))) return null;
+    let text = typeof answer.text === 'string' ? answer.text.trim() : '';
+    if (isKhmer) {
+        // A stray word in another language is dropped; a line that is not Khmer is no line
+        // (the Khmer voice can't say it: frontend/js/khmer-script.js).
+        const voice = forKhmerVoice(text);
+        text = voice.readable && KHMER_CHAR_RE.test(voice.text) ? voice.text : '';
+    }
+    if (!text) return null;
     const gender = answer.gender === 'Female' ? 'Female' : answer.gender === 'Male' ? 'Male' : null;
     if (!gender) return null;
     return { id: String(answer.id), text, gender, emotion: EMOTIONS.includes(answer.emotion) ? answer.emotion : 'Neutral' };

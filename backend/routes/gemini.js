@@ -13,7 +13,7 @@ const {
 } = require('../lib/paths');
 const security = require('../lib/security');
 const { isNetworkPath } = security;
-const { hasForeignText, stripForeignScript } = require('../lib/text-rules');
+const { hasForeignText, isSpeakableKhmer, stripForeignScript } = require('../lib/text-rules');
 const { trackProcess } = require('../lib/process-tracker');
 const { createLimiter } = require('../lib/limiter');
 const { secureFetch } = require('../lib/secure-fetch');
@@ -2338,7 +2338,9 @@ async function shortenLines({ items, targetLanguage = 'Khmer', genre = 'historic
             if (!id || !text || !requestedIds.has(id) || seen.has(id)) continue;
             if (isKhmer) text = sanitizeKhmerDialogue(text);
             if (glossary) text = applyGlossary(text, glossary);
-            if (!text) continue;
+            // Not Khmer any more (another language, or a stray foreign word): the line keeps
+            // its own text, which the Khmer voice can read.
+            if (!text || (isKhmer && !isSpeakableKhmer(text))) continue;
             seen.add(id);
             results.push({ id, text });
         }

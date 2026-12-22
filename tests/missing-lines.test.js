@@ -25,3 +25,9 @@ test('an answer with Khmer text and a gender is kept; anything else is not', () 
   assert.equal(checkMissingLine({ id: '1', text: 'អូ', gender: '' }), null, 'nobody to voice it');
   assert.equal(checkMissingLine(null), null);
 });
+
+test('a line in Thai is no line; a stray foreign word is dropped from a Khmer one', () => {
+  // 2026-12-21: a Thai "พอ!" reached the Khmer voice, which never said it.
+  assert.equal(checkMissingLine({ id: '1', text: 'พอ!', gender: 'Male' }), null);
+  assert.equal(checkMissingLine({ id: '1', text: 'ទៅ 你好', gender: 'Male' }).text, 'ទៅ');
+});

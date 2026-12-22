@@ -5,6 +5,7 @@
 // Such a line is cut where the subtitles have a gap (a real pause - most subtitle changes are
 // back to back, and cutting at those made the sync worse, see 2026-10-24): Gemini splits the
 // line's Khmer into the parts, keeping its words, and each part is voiced at its own subtitle.
+const { forKhmerVoice } = require('./text-rules');
 
 const SPLIT_RESPONSE_SCHEMA = {
     type: 'ARRAY',
@@ -42,7 +43,10 @@ Return ONLY a JSON array, one object per item: [{ "id": "<same id>", "parts": ["
 // parts together much shorter or longer than the line).
 function checkSplitLine(answer, item, { isKhmer = true } = {}) {
     if (!answer || !item || !Array.isArray(answer.parts)) return null;
-    const parts = answer.parts.map((p) => (typeof p === 'string' ? p.trim() : ''));
+    // A stray word in another language is dropped from a part; a part with no Khmer left fails
+    // the split (frontend/js/khmer-script.js: the Khmer voice can't say it).
+    const parts = answer.parts.map((p) => (typeof p === 'string' ? p.trim() : ''))
+        .map((p) => (isKhmer && p ? forKhmerVoice(p).text : p));
     if (parts.length !== (item.parts || []).length || parts.length < 2) return null;
     if (parts.some((p) => !p || (isKhmer && !/[ក-៿]/.test(p)))) return null;
     const letters = (t) => String(t || '').replace(/[\s.,!?។៕៖?!،、，。]/g, '').length;

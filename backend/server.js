@@ -71,7 +71,7 @@ const security = require('./lib/security');
 const { isNetworkPath, isServableMedia, isAudioFile } = security;
 // Everything the server prints also goes to <storage>/logs/server.log (see lib/server-log.js).
 require('./lib/server-log').installServerLog(LOGS_DIR);
-const { hasForeignText, stripForeignScript, collapseRepeatedPartSuffix, buildTtsArgv } = require('./lib/text-rules');
+const { hasForeignText, stripForeignScript, forKhmerVoice, collapseRepeatedPartSuffix, buildTtsArgv } = require('./lib/text-rules');
 const { trackProcess } = require('./lib/process-tracker');
 // How much runs at once, from this PC's RAM and CPU (Settings > Performance), and the guard that
 // holds the next heavy job while free RAM is short (lib/pc-profile.js, lib/memory-guard.js).
@@ -1560,13 +1560,26 @@ app.post('/api/generate-audio', (req, res) => {
         }
     }
 
+    // A Khmer voice says Khmer only (frontend/js/khmer-script.js): another language's word is
+    // dropped, and a line with nothing it can say (all Thai, all Chinese) is answered at once -
+    // Microsoft gives "No audio was received" for it on every try, which looked like a busy
+    // server and was retried for minutes (2026-12-21: the Thai "พอ!" stopped Dub Whole Series).
+    let spoken = text;
+    if (/^km-KH/i.test(String(voice))) {
+        const forVoice = forKhmerVoice(text);
+        if (!forVoice.readable) {
+            return res.status(422).json({ success: false, errorCode: 'NOT_KHMER', error: `Not Khmer: "${text.trim().slice(0, 60)}" - the Khmer voice can't say it. Type the line in Khmer, then voice it again.` });
+        }
+        spoken = forVoice.text;
+    }
+
     // Merge character default pitch and rate if not explicitly overridden
     const effectivePitch = (pitch && pitch !== '+0Hz') ? pitch : charPreset.pitch;
     const effectiveRate = (rate && rate !== '+0%') ? rate : charPreset.rate;
 
     const prosody = getEmotionProsody(emotion, effectivePitch, volume, speed, effectiveRate);
     prosody.rate = applyFitRate(prosody.rate, fitRate);
-    const cacheKey = getTtsCacheKey(text, voice, prosody.rate, prosody.pitch, prosody.volume, speed, emotion);
+    const cacheKey = getTtsCacheKey(spoken, voice, prosody.rate, prosody.pitch, prosody.volume, speed, emotion);
 
     // Instant 0ms cache return if identical audio was previously generated
     if (ttsCache.has(cacheKey)) {
@@ -1600,7 +1613,7 @@ app.post('/api/generate-audio', (req, res) => {
 
     // The long-running generator (lib/tts-worker.js); one process per line only if it can't run.
     if (ttsWorker.usable()) {
-        const job = ttsWorker.request({ text, voice, rate: prosody.rate, pitch: prosody.pitch, volume: prosody.volume, output: outFile });
+        const job = ttsWorker.request({ text: spoken, voice, rate: prosody.rate, pitch: prosody.pitch, volume: prosody.volume, output: outFile });
         res.on('close', () => { if (!res.writableEnded) job.cancel(); });
         job.promise.then((data) => {
             if (res.headersSent || data.cancelled) return;
@@ -1631,7 +1644,7 @@ app.post('/api/generate-audio', (req, res) => {
         }
 
         child = spawn(PYTHON_CMD, buildTtsArgv({
-            script: pyScript, text, voice, rate: prosody.rate, pitch: prosody.pitch, volume: prosody.volume, output: outFile
+            script: pyScript, text: spoken, voice, rate: prosody.rate, pitch: prosody.pitch, volume: prosody.volume, output: outFile
         }), { env: { ...PYTHON_ENV, DR_FFMPEG_PATH: getFFmpegBinary(), DR_EDGE_ROUTE_FILE: EDGE_ROUTE_FILE } }); // as the worker's
         trackProcess(child);
 

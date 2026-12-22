@@ -19,6 +19,12 @@ test('the wrong number of parts, an empty or non-Khmer part, or a rewritten line
     assert.equal(checkSplitLine(null, item), null);
 });
 
+test('a part in Thai is refused; a stray foreign word is dropped from a part', () => {
+    // 2026-12-21: the Khmer voice gives no audio for a line with no Khmer in it.
+    assert.equal(checkSplitLine({ id: '0', parts: ['พอ', 'ថ្ម? មានជីវិត?'] }, item), null);
+    assert.deepEqual(checkSplitLine({ id: '0', parts: ['អ្វីគេ? 石', 'ថ្ម? មានជីវិត?'] }, item), ['អ្វីគេ?', 'ថ្ម? មានជីវិត?']);
+});
+
 test('the prompt gives each line with its parts in order', () => {
     const p = buildSplitLinesPrompt({ items: [item] });
     assert.match(p, /"parts":\["什么东西","石头 活的"\]/);

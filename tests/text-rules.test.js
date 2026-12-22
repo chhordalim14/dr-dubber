@@ -1,7 +1,7 @@
 // Text rules from backend/lib/text-rules.js. Each case is a bug that reached a real series.
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const { FOREIGN_SCRIPT_RE, KHMER_CHAR_RE, hasForeignText, stripForeignScript, collapseRepeatedPartSuffix, buildTtsArgv } = require('../backend/lib/text-rules');
+const { FOREIGN_SCRIPT_RE, KHMER_CHAR_RE, hasForeignText, isSpeakableKhmer, forKhmerVoice, stripForeignScript, collapseRepeatedPartSuffix, buildTtsArgv } = require('../backend/lib/text-rules');
 
 describe('foreign script in Khmer lines', () => {
     test('flags an Arabic word Gemini slipped into a Khmer line, and strips only that word', () => {
@@ -29,6 +29,38 @@ describe('foreign script in Khmer lines', () => {
             assert.equal(FOREIGN_SCRIPT_RE.test(ok), false, ok);
             assert.ok(KHMER_CHAR_RE.test(ok));
         }
+    });
+});
+
+describe('shortened lines a Khmer voice can read', () => {
+    test('turns away a line Gemini shortened into Thai (Edge gives no audio for it)', () => {
+        // Dub Whole Series, 2026-12-21: 够了！ shortened to "พอ!", voiced 30 times, never said.
+        assert.equal(isSpeakableKhmer('พอ!'), false);
+        assert.equal(isSpeakableKhmer('គ្រប់ហើយ! พอ'), false);
+        assert.equal(isSpeakableKhmer('够了！'), false);
+        assert.equal(isSpeakableKhmer('!'), false);
+        assert.equal(isSpeakableKhmer(''), false);
+    });
+    test('keeps Khmer, with names and "OK" in Latin', () => {
+        for (const ok of ['គ្រប់ហើយ!', 'ទៅ!', 'OK! ទៅចុះ។', 'CEO លី']) assert.equal(isSpeakableKhmer(ok), true, ok);
+    });
+});
+
+describe('a line as the Khmer voice gets it', () => {
+    // Measured with km-KH-PisethNeural (2026-12-21): Khmer, Latin and digits are read; a line with
+    // none of them gets "No audio was received" on every try.
+    test('a line in another language has nothing the voice can say: translated again, not voiced', () => {
+        for (const bad of ['พอ!', '够了！', 'chê', '你好 OK']) assert.equal(forKhmerVoice(bad).readable, false, bad);
+    });
+    test('a stray foreign word is dropped, the Khmer is kept', () => {
+        assert.deepEqual(forKhmerVoice('ទៅ 你好'), { text: 'ទៅ', changed: true, readable: true });
+        assert.deepEqual(forKhmerVoice('ម៉ែuser ទៅ'), { text: 'ម៉ែ ទៅ', changed: true, readable: true });
+    });
+    test('Khmer, "OK" and numbers are voiced as written', () => {
+        for (const ok of ['គ្រប់ហើយ!', 'OK!', '100', 'CEO លី', 'ឆ្នាំ១៩៩២']) assert.deepEqual(forKhmerVoice(ok), { text: ok, changed: false, readable: true }, ok);
+    });
+    test('the page and the server share one rule', () => {
+        assert.equal(forKhmerVoice, require('../frontend/js/khmer-script.js').forKhmerVoice);
     });
 });
 

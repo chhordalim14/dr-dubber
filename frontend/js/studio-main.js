@@ -18769,6 +18769,15 @@
           // hands-free asking again every 3 minutes).
           const refused = projects.some((p) => liveSubtitlesOf(p).some((s) => s.audioStatus === "error" && isEdgeTtsRefusal(s.audioError)));
           if (missing && refused) throw new Error(`${missing} line(s) have no voice: Microsoft's voice service (Edge TTS) refused the connection (403). Update DR Dubber Pro, or pick another voice engine in Settings, then press Continue.`);
+          // A line that is not Khmer, and Gemini gave no Khmer for it (khmerTextForVoice): say
+          // which line. Hands-free tries again ("did not answer": Google is often only busy),
+          // then waits for a person to type it.
+          const notKhmer = projects.flatMap((p) => liveSubtitlesOf(p).filter((s) => s.audioStatus === "error" && /^Not Khmer/.test(String(s.audioError || ""))).map((s) => [p, s]));
+          if (missing && notKhmer.length) {
+            const [tab, line] = notKhmer[0];
+            const at = parseFloat(line.textStart) || 0;
+            throw new Error(`${notKhmer.length} line(s) are not Khmer, and Gemini did not answer with Khmer for them - tab ${tabNumbers([tab])} at ${Math.floor(at / 60)}:${String(Math.floor(at % 60)).padStart(2, "0")}: "${String(line.text || "").trim().slice(0, 40)}". Type the line in Khmer, then press Continue.`);
+          }
           if (missing) throw new Error(`${missing} line(s) still have no voice after ${seriesRetryPasses() + 1} tries. Press Continue to try them again.`);
         };
         await voiceMissingLines();
@@ -21277,6 +21286,61 @@
       return shortened;
     }
 
+    // ── A line the Khmer voice can say ──
+    // Every line of a Khmer tab passes here before it is voiced (Edge or VoxCPM2, Generate or
+    // Dub Whole Series): another language's word in it is dropped, and a line with no Khmer left
+    // (Gemini wrote it in Thai, or it stayed Chinese) is translated again from its original, with
+    // the lines around it (/api/translate-missing-lines). 2026-12-21: shortening turned 够了！
+    // into the Thai "พอ!", Edge answered "No audio was received" on every try, and Dub Whole
+    // Series stopped on it. Returns the text to voice, or "" when no Khmer line could be had.
+    const isKhmerTarget = (proj) => /khmer|^km/i.test(String((proj && proj.targetLanguage) || targetLanguage || "Khmer"));
+    async function khmerTextForVoice(proj, sub, signal) {
+      const KS = window.KhmerScript;
+      if (!KS || !isKhmerTarget(proj)) return String(sub.text || "");
+      const forVoice = KS.forKhmerVoice(sub.text);
+      if (forVoice.readable) return forVoice.text;
+      const onScreen = String(sub.originalText || "").trim();
+      const config = getFastGeminiConfig();
+      const keys = config.keys.length ? config.keys : (window.textAi?.ready() ? [""] : []);
+      if (!onScreen || !keys.length) return "";
+      const subs = (proj.subtitles || []).slice().sort((a, b) => parseFloat(a.textStart) - parseFloat(b.textStart));
+      const at = subs.findIndex((s) => s.id === sub.id);
+      const say = (s) => ({ onScreen: s.originalText || "", line: s.text || "", gender: s.character || s.gender || "" });
+      const requestId = `notkhmer_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      fastCondenseRequestIds.add(requestId); // the series' Stop cancels it
+      try {
+        const res = await fetch("http://localhost:3001/api/translate-missing-lines", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal,
+          body: JSON.stringify({
+            lines: [{
+              id: "0", onScreen,
+              seconds: Math.max(0.3, (parseFloat(sub.textEnd) || 0) - (parseFloat(sub.textStart) || 0)),
+              before: subs.slice(Math.max(0, at - MISSING_CONTEXT), Math.max(0, at)).map(say),
+              after: at < 0 ? [] : subs.slice(at + 1, at + 1 + MISSING_CONTEXT).map(say),
+            }],
+            apiKey: keys[0], apiKeys: keys, model: config.model,
+            genre: activeDramaGenre || "historical",
+            targetLanguage: proj.targetLanguage || targetLanguage,
+            glossary: typeof getDramaGlossaryDict === "function" ? getDramaGlossaryDict() : null,
+            sourceFilePath: proj.videoFilePath || (proj.file && proj.file.path) || null,
+            requestId,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        const answer = data && data.success && Array.isArray(data.results) ? data.results.find((r) => String(r.id) === "0") : null;
+        const again = answer ? KS.forKhmerVoice(answer.text) : null;
+        return again && again.readable && KS.isSpeakableKhmer(again.text) ? again.text : "";
+      } catch (e) {
+        if (e.name === "AbortError") throw e;
+        console.warn("[Voice] Translating a line that is not Khmer:", e);
+        return "";
+      } finally {
+        fastCondenseRequestIds.delete(requestId);
+      }
+    }
+
     // ── Dub Whole Series: every subtitle on screen has a voice ──
     // Gemini misses about 2% of the lines a tab's burned-in subtitles show (short calls - 啊,
     // a name called - and short lines); the export takes the actor's voice out, so they were
@@ -22809,6 +22873,36 @@
           delete activeAudios[subId];
         }
 
+        // Khmer only (khmerTextForVoice): a stray foreign word is dropped from the line, a line
+        // in Thai or Chinese is translated again; one Gemini can't fix fails at once with a
+        // "Not Khmer" note instead of being sent to the voice, which can never say it.
+        {
+          const before = (projects[activeProjectIndex] === targetProject && subtitles.find((s) => s.id === subId)) || targetProject.subtitles[currentIndex];
+          let said = "";
+          try {
+            said = await khmerTextForVoice(targetProject, before, jobAbortController.signal);
+          } catch (e) {
+            if (e.name === "AbortError" || cancelRef.cancelled) return;
+          }
+          if (cancelRef.cancelled) return;
+          const projSub = targetProject.subtitles.find((s) => s.id === subId);
+          if (!projSub) return;
+          if (!said) {
+            projSub.audioStatus = "error";
+            projSub.audioError = `Not Khmer: "${String(before.text || "").trim().slice(0, 60)}" - the Khmer voice can't say it, and Gemini could not translate it again.`;
+            console.warn(`[Voice] Line ${subId}: ${projSub.audioError}`);
+            syncLiveAudio(projSub, ["audioError"]);
+            batchedRenderSubtitlesImmediate(projSub);
+            return;
+          }
+          if (said !== String(before.text || "").trim()) {
+            console.log(`[Voice] Line ${subId} was not all Khmer ("${before.text}"): now "${said}"`);
+            projSub.text = said;
+            syncLiveAudio(projSub, ["text"]);
+            batchedRenderSubtitles(); // the row shows its new text
+          }
+        }
+
         const maxRetries = targetProject._maxRetries || 2;
         let attempt = 0;
         let success = false;
@@ -23007,7 +23101,10 @@
               }
               if (projects[activeProjectIndex] === targetProject) {
                 const liveIdx = subtitles.findIndex((s) => s.id === subId);
-                if (liveIdx > -1) subtitles[liveIdx].audioStatus = "error";
+                if (liveIdx > -1) {
+                  subtitles[liveIdx].audioStatus = "error";
+                  subtitles[liveIdx].audioError = String(error.message || "").slice(0, 300); // read by Dub Whole Series' stop note
+                }
               }
             } else {
               const baseDelay = isNetworkError ? 2000 : 1500;
