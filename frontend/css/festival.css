@@ -16,18 +16,18 @@
 
 /* ── Each festival: its two ornament colours, glows, band and emblem ───── */
 
-/* Khmer New Year (ចូលឆ្នាំខ្មែរ, mid-April): crimson, gold and the green of
-   new-year banners; a row of kbach flames; an eight-petal kbach rosette. */
+/* Khmer New Year (ចូលឆ្នាំខ្មែរ, mid-April): royal Angkor twilight indigo,
+   golden sunset amber and magenta silk; kbach flames and an eight-petal rosette. */
 :root[data-festival="newyear"],
 [data-fest="newyear"] {
   --fest-tile: 22px;
   --fest-flow: 40s;
   --fest-motion: fest-turn 150s linear infinite;
-  --fest-1: #f2b705;
-  --fest-2: #e23d28;
-  --fest-glow-1: #c8102e;
-  --fest-glow-2: #f2b705;
-  --fest-glow-3: #15803d;
+  --fest-1: #fbbf24;
+  --fest-2: #f97316;
+  --fest-glow-1: #6d28d9;
+  --fest-glow-2: #f59e0b;
+  --fest-glow-3: #db2777;
   --fest-band: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='22' height='10' viewBox='0 0 22 10'><path d='M11 .4C12.6 2.9 14.2 4.2 14.2 6.2A3.2 3.2 0 0 1 7.8 6.2C7.8 4.2 9.4 2.9 11 .4Z'/><path d='M0 8.6h22V10H0z'/><path d='M0 4.6l1.4-1.4 1.4 1.4-1.4 1.4zM19.2 4.6l1.4-1.4 1.4 1.4-1.4 1.4z'/></svg>");
   --fest-emblem: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100'><defs><path id='p' d='M0-48C8-36 10-25 0-12C-10-25-8-36 0-48Z'/><path id='q' d='M0-30C4-24 5-19 0-13C-5-19-4-24 0-30Z'/></defs><g><use href='%23p'/><use href='%23p' transform='rotate(45)'/><use href='%23p' transform='rotate(90)'/><use href='%23p' transform='rotate(135)'/><use href='%23p' transform='rotate(180)'/><use href='%23p' transform='rotate(225)'/><use href='%23p' transform='rotate(270)'/><use href='%23p' transform='rotate(315)'/></g><g transform='rotate(22.5)'><use href='%23q'/><use href='%23q' transform='rotate(45)'/><use href='%23q' transform='rotate(90)'/><use href='%23q' transform='rotate(135)'/><use href='%23q' transform='rotate(180)'/><use href='%23q' transform='rotate(225)'/><use href='%23q' transform='rotate(270)'/><use href='%23q' transform='rotate(315)'/></g><circle r='9'/><circle r='12' fill='none' stroke='black' stroke-width='1.6'/></svg>");
 }
@@ -95,51 +95,38 @@
   --fest-emblem: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100'><path d='M0-50C3-44 4-40 4-36H-4C-4-40-3-44 0-50Z'/><path d='M-7-34H7L9-26H-9Z'/><path d='M-12-24H12L14-14H-14Z'/><path d='M-18-12H18L20 0H-20Z'/><path d='M-24 2H24L26 16H-26Z'/><path d='M-14 18H14V30H-14Z'/><path d='M-32 32H32V38H-32Z'/><path d='M-40 40H40V46H-40Z'/><path d='M-26 18L-20 18L-20 30L-26 30ZM20 18H26V30H20Z'/></svg>");
 }
 
-/* ── Header: the ornament band, flowing, with a light sweeping along it ── */
+/* ── Header: one fine line of the festival's colours along its lower edge,
+      with a light sweeping along it ───────────────────────────────────── */
 :root[data-festival] .app-header::after {
   content: "";
   position: absolute;
   left: 22px;
   right: 22px;
   bottom: -1px;
-  height: 9px;
+  height: 2px;
+  border-radius: 2px;
   pointer-events: none;
   background:
-    linear-gradient(90deg, transparent, rgb(255 255 255 / 0.95), transparent) -60% 0 / 30% 100% no-repeat,
-    linear-gradient(90deg, var(--fest-2), var(--fest-1) 30%, var(--fest-1) 70%, var(--fest-2));
-  -webkit-mask: var(--fest-band) repeat-x 0 100% / auto 100%;
-  mask: var(--fest-band) repeat-x 0 100% / auto 100%;
-  opacity: 0.9;
-  animation:
-    fest-flow var(--fest-flow) linear infinite,
-    fest-shine 7s ease-in-out infinite;
-  /* Its own layer, so each frame repaints only this strip and not the header */
+    linear-gradient(90deg, transparent, rgb(255 255 255 / 0.9), transparent) -60% 0 / 30% 100% no-repeat,
+    linear-gradient(90deg, transparent, var(--fest-2) 14%, var(--fest-1) 50%, var(--fest-2) 86%, transparent);
+  opacity: 0.85;
+  animation: fest-shine 7s ease-in-out infinite;
+  /* Its own layer, so each frame repaints only this line and not the header */
   will-change: transform;
 }
 
-/* Glass: the header floats, so the band sits just inside its lower edge. */
+/* Glass: the header floats, so the line sits just inside its lower edge. */
 :root.glass-ui[data-festival] .app-header::after {
-  bottom: 3px;
+  bottom: 0;
   left: 26px;
   right: 26px;
-  height: 8px;
-  opacity: 0.8;
 }
 
-/* Independence Day: the flag's stripes in place of a drawn motif. */
+/* Independence Day: the flag's blue, red, blue along the line. */
 :root[data-festival="independence"] .app-header::after {
-  height: 6px;
-  -webkit-mask: none;
-  mask: none;
-  border-radius: 3px;
   background:
     linear-gradient(90deg, transparent, rgb(255 255 255 / 0.9), transparent) -60% 0 / 30% 100% no-repeat,
-    linear-gradient(180deg, #032ea1 0 25%, #e00025 25% 75%, #032ea1 75%);
-  animation: fest-shine 7s ease-in-out infinite;
-}
-
-:root.glass-ui[data-festival="independence"] .app-header::after {
-  height: 5px;
+    linear-gradient(90deg, transparent, #3b6cf6 12%, #032ea1 30%, #e00025 40%, #e00025 60%, #032ea1 70%, #3b6cf6 88%, transparent);
 }
 
 @keyframes fest-flow {
@@ -396,4 +383,182 @@
 
 #settings-panel .theme-card--fest[data-fest="independence"]:is(:hover, .is-active) .fest-strip {
   animation: fest-shine 3s ease-in-out infinite;
+}
+
+/* ── Festival shell layout & festive UI polish ─────────────────────────── */
+:root[data-festival] {
+  --rail-width: 104px;
+}
+
+/* Left rail hugs its nav buttons cleanly at top-left so the illustrated
+   festival character stands freely in the lower-left sanctuary beneath it. */
+@media (min-width: 961px) {
+  :root[data-festival] #app-rail {
+    align-self: flex-start;
+    height: auto;
+    padding: 12px 10px;
+    z-index: 5;
+  }
+
+  :root[data-festival] #app-rail .rail-art {
+    display: none;
+  }
+
+  :root[data-festival] #timeline-panel {
+    margin-left: calc(var(--rail-width) + var(--shell-gap));
+  }
+}
+
+/* Crisp readable frosted pills over the panoramic festival header sky,
+   and ensure header dropdown menus stack above the subtitle toolbar (z-index 30). */
+:root[data-festival] .app-header,
+.app-header:has(.hdr-menu:not([hidden])) {
+  z-index: 80;
+}
+
+:root[data-festival]:not(.light-theme) .app-header :is(.hdr-project, .hdr-autosave, .hdr-theme, .hdr-fest-btn) {
+  background: rgb(16 18 46 / 0.68);
+  border-color: rgb(255 255 255 / 0.16);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 6px 18px -8px rgb(0 0 0 / 0.55);
+}
+
+:root[data-festival]:not(.light-theme) .app-header .hdr-icon {
+  background: rgb(16 18 46 / 0.52);
+  border: 1px solid rgb(255 255 255 / 0.12);
+}
+
+:root[data-festival]:not(.light-theme) .app-header :is(.hdr-project, .hdr-autosave, .hdr-fest-btn, .hdr-icon):hover {
+  background: rgb(28 31 74 / 0.82);
+  border-color: color-mix(in srgb, var(--fest-1) 55%, rgb(255 255 255 / 0.2));
+}
+
+/* Golden light pill on active light/dark switch and luminous festival CTAs */
+:root[data-festival] #empty-subtitles-row .empty-state__btn {
+  border-radius: 999px;
+  padding-inline: 18px;
+  font-weight: 650;
+}
+
+:root[data-festival]:not(.light-theme) #empty-subtitles-row .empty-state__btn:not(.empty-state__btn--primary) {
+  color: #f5f3ff;
+  background: linear-gradient(135deg, rgb(79 70 229 / 0.78), rgb(109 40 217 / 0.82));
+  border-color: rgb(167 139 250 / 0.42);
+  box-shadow: 0 8px 22px -8px rgb(99 102 241 / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+
+:root[data-festival]:not(.light-theme) #empty-subtitles-row .empty-state__btn:not(.empty-state__btn--primary):hover {
+  background: linear-gradient(135deg, rgb(99 102 241 / 0.9), rgb(124 58 237 / 0.92));
+}
+
+/* Frosted twilight dropzone frame over the painted landscape */
+:root[data-festival]:not(.light-theme) #preview-aspect-wrapper {
+  background: rgb(18 20 52 / 0.66);
+  border-color: rgb(255 255 255 / 0.14);
+  box-shadow: 0 20px 50px -16px rgb(0 0 0 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.14);
+}
+
+:root.light-theme[data-festival] #preview-aspect-wrapper {
+  background: rgb(255 255 255 / 0.72);
+  border-color: rgb(255 255 255 / 0.85);
+}
+
+/* ── Header Quick Festival Switcher ────────────────────────────────────── */
+.hdr-fest-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: var(--hdr-h, 40px);
+  padding: 0 11px;
+  border-radius: 11px;
+  border: 1px solid var(--border-light);
+  background: color-mix(in srgb, var(--bg-panel) 78%, var(--bg-base));
+  color: var(--text-bright);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease;
+}
+
+.hdr-fest-btn > svg:first-child {
+  width: 16px;
+  height: 16px;
+  color: var(--accent-primary);
+}
+
+.hdr-fest-btn .hdr-chevron {
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+}
+
+.hdr-fest-btn.is-fest-on {
+  border-color: color-mix(in srgb, var(--fest-1, var(--accent-primary)) 52%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fest-1, var(--accent-primary)) 20%, transparent),
+    0 6px 20px -8px color-mix(in srgb, var(--fest-1, var(--accent-primary)) 55%, transparent);
+}
+
+.hdr-fest-btn.is-fest-on > svg:first-child {
+  color: var(--fest-1, var(--accent-primary));
+}
+
+.hdr-menu--fest {
+  width: 252px;
+}
+
+.hdr-fest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hdr-fest-item {
+  height: auto;
+  min-height: 40px;
+  padding: 6px 10px;
+}
+
+.hdr-fest-item.is-active {
+  background: color-mix(in srgb, var(--accent-primary) 15%, var(--bg-hover));
+  color: var(--text-bright);
+}
+
+.hdr-fest-dot {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--fest-1, #fbbf24), var(--fest-2, #f97316));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--fest-1, #fbbf24) 60%, transparent);
+}
+
+.hdr-fest-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.25;
+}
+
+.hdr-fest-meta b {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+
+.hdr-fest-meta small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.hdr-fest-check {
+  margin-left: auto;
+  width: 15px !important;
+  height: 15px !important;
+  color: var(--accent-primary) !important;
+}
+
+@media (max-width: 1120px) {
+  #hdr-festival-label {
+    display: none;
+  }
 }
