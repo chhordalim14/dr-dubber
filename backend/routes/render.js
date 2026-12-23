@@ -8,6 +8,7 @@ const path = require('path');
 const { resolveLocalFilePath, EXPORTS_DIR, STORAGE_BASE } = require('../lib/paths');
 const { isNetworkPath, safeOutputFileName, VIDEO_EXTS } = require('../lib/security');
 const { EMBED_EXTS } = require('../lib/embed-cover');
+const { logoCopyPlan } = require('../lib/logo-copy');
 
 // A 1080 x 1920 JPEG at quality 0.92 is well under 2 MB; this only stops a runaway request.
 const COVER_MAX_BYTES = 20 * 1024 * 1024;
@@ -281,6 +282,53 @@ module.exports = function createRenderRouter({
             else if (file) console.warn('[Render] The cover for the first frame is not a JPEG or not there: exported without it.');
         }
 
+        // Dub Whole Series' logo-only copy of a tab whose export is finished (renderOpts.copyOf:
+        // { path, lineup, bgmPath, coverFrameStash } of that export, sent by the page only when
+        // every other setting of the two is the same). Same picture: made from the export
+        // (lib/logo-copy.js) - its file copied, or its picture with this copy's own sound.
+        let reuseVideoFrom = null;
+        const copyOf = renderOpts.copyOf && typeof renderOpts.copyOf === 'object' ? renderOpts.copyOf : null;
+        if (copyOf && lineup.logoOnly === true && !isAudioOnly && clips && branding) {
+            const src = typeof copyOf.path === 'string' ? resolveLocalFilePath(copyOf.path) : null;
+            const srcOk = !!src && !isNetworkPath(src) && path.extname(src).toLowerCase() === '.mp4'
+                && path.resolve(src).toLowerCase() !== path.resolve(outputPath).toLowerCase() && fs.existsSync(src);
+            if (srcOk) {
+                const ml = copyOf.lineup && typeof copyOf.lineup === 'object' ? copyOf.lineup : {};
+                const main = await branding.forRender({
+                    preset: typeof ml.preset === 'string' ? ml.preset : undefined,
+                    before: ml.before !== false,
+                    after: ml.after !== false,
+                    offset: ml.offset,
+                    prev: (Array.isArray(ml.prev) ? ml.prev : []).map((p) => resolveLocalFilePath(p)).filter(Boolean),
+                    which: renderOpts.introOutro,
+                    sponsorTotal: ml.sponsorTotal,
+                }).catch(() => null);
+                const copyBgm = typeof copyOf.bgmPath === 'string' && copyOf.bgmPath ? resolveLocalFilePath(copyOf.bgmPath) : null;
+                const plan = logoCopyPlan({
+                    main,
+                    copy: clips,
+                    tabLength: parseFloat(renderOpts.videoDuration || renderOpts.duration) || 0,
+                    sameCover: !coverUpload && (copyOf.coverFrameStash || null) === (renderOpts.coverFrameStash || null),
+                    sameSound: (copyBgm || null) === (bgmPath || null),
+                });
+                if (plan === 'file') {
+                    const t0 = Date.now();
+                    const temp = `${outputPath}.${process.pid}.${Date.now()}.part`;
+                    try {
+                        // A clone on APFS (no time, no space); a plain copy elsewhere.
+                        fs.copyFileSync(src, temp, fs.constants.COPYFILE_FICLONE);
+                        fs.renameSync(temp, outputPath);
+                        console.log(`[Render] Finished ${path.basename(outputPath)}: the same picture and sound as ${path.basename(src)}, copied in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+                        const warnings = missingLogo ? [`Exported without the logo "${missingLogo}": the image is not there any more. Choose it again in Intro & Outro.`] : [];
+                        return res.json({ success: true, message: 'Render completed successfully', outputPath, madeFrom: 'file', ...(warnings.length ? { warning: warnings.join(' ') } : {}) });
+                    } catch (e) {
+                        try { fs.unlinkSync(temp); } catch (_) { }
+                        console.warn(`[Render] Copying ${path.basename(src)} failed (${e.message}): rendering the logo-only copy instead.`);
+                    }
+                } else if (plan === 'video') reuseVideoFrom = src;
+            }
+        }
+
         // 5. Run render and wait for completion
         coverHandedOver = true;
         renderVideo({
@@ -321,6 +369,7 @@ module.exports = function createRenderRouter({
             brandLogo,
             brandBanner,
             coverFrame,
+            reuseVideoFrom,
             outputPath
         },
         (progress, eta) => { },
@@ -331,7 +380,7 @@ module.exports = function createRenderRouter({
                 if (missingClips.length) warnings.unshift(`Exported without ${missingClips.map((n) => `"${n}"`).join(' and ')}: the clip is not there any more. Add it again in Intro & Outro.`);
                 if (missingLogo) warnings.unshift(`Exported without the logo "${missingLogo}": the image is not there any more. Choose it again in Intro & Outro.`);
                 if (missingBanner) warnings.unshift(`Exported without the sponsor banner "${missingBanner}": the video is not there any more. Choose it again in Intro & Outro.`);
-                res.json({ success: true, message: 'Render completed successfully', outputPath: outputFile, ...(warnings.length ? { warning: warnings.join(' ') } : {}) });
+                res.json({ success: true, message: 'Render completed successfully', outputPath: outputFile, ...(info.madeFrom ? { madeFrom: info.madeFrom } : {}), ...(warnings.length ? { warning: warnings.join(' ') } : {}) });
             }
         },
         (err) => {

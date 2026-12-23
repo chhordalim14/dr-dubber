@@ -77,6 +77,45 @@
 
     const VOCAL_ENGINE_LABELS = { mdx: "MDX-Net", spleeter: "Spleeter", demucs: "Demucs", ffmpeg: "FFmpeg" };
 
+    // ── Dub Whole Series' logo-only copies in the render queue ──
+    // A tab's logo-only copy (config.lineup.logoOnly) is made from the tab's finished export when
+    // the two show the same picture (backend/lib/logo-copy.js): measured 2026-12-23, every copy of
+    // a series was the export again frame for frame, 2.5-5 min of a Mac's one video encoder a tab.
+    // The tab's export: the same video file in the same series part (seriesTag).
+    function exportOfLogoCopy(queue, item) {
+      if (!item?.config?.lineup?.logoOnly || !item.config.videoFilePath) return null;
+      return queue.find((i) => i !== item && !i.config?.lineup?.logoOnly && i.seriesTag === item.seriesTag && i.config?.videoFilePath === item.config.videoFilePath) || null;
+    }
+    // The two differ by design only in their name, lineup, cover (first frames) and BGM ("Keep the
+    // music in the logo-only video"). Anything else different: the copy is rendered as before.
+    function sameExportBesidesLogo(a, b) {
+      const strip = (c) => {
+        const x = JSON.parse(JSON.stringify(c || {}));
+        for (const k of ["outputFileName", "lineup", "coverFrameStash", "renderToken", "copyOf"]) delete x[k];
+        if (x.bgmTrack) delete x.bgmTrack.serverPath;
+        return x;
+      };
+      const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(",")}]`
+        : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}`
+        : JSON.stringify(v ?? null));
+      return stable(strip(a)) === stable(strip(b));
+    }
+    // What the server needs to make the copy from its tab's finished export (it checks the rest:
+    // no banner, no clips cut in, the same logo and cover), or null: rendered the whole way.
+    function logoCopySource(queue, item) {
+      const main = exportOfLogoCopy(queue, item);
+      if (!main || main.status !== "done" || !main.outputPath) return null;
+      if (item._coverFirstFrame || main._coverFirstFrame || item.bgmFileObj || main.bgmFileObj) return null;
+      if (!sameExportBesidesLogo(main.config, item.config)) return null;
+      return { path: main.outputPath, lineup: main.config.lineup || null, bgmPath: main.config.bgmTrack?.serverPath || null, coverFrameStash: main.config.coverFrameStash || null };
+    }
+    // A copy waits while its export is still to render (in this run) or rendering: started beside
+    // it, the copy would be a second encode instead of a copy.
+    function logoCopyWaits(queue, item, wanted) {
+      const main = exportOfLogoCopy(queue, item);
+      return !!main && (main.status === "running" || (main.status === "pending" && wanted.has(main)));
+    }
+
     function maxPastStates() {
       const getFn = typeof pcLimit === "function" ? pcLimit : (typeof window !== "undefined" && typeof window.pcLimit === "function" ? window.pcLimit : null);
       const isLight = getFn ? getFn("renders", 2) === 1 : false;
@@ -28511,6 +28550,10 @@
               }
             }
             queueConfig.audioTracks = patchedQueueTracks;
+            // A tab's logo-only copy whose export is done: made from it when it can be (the server decides).
+            const copyOf = logoCopySource(renderQueue, item);
+            if (copyOf) queueConfig.copyOf = copyOf;
+            else delete queueConfig.copyOf;
             const renderToken = newRenderToken();
             queueConfig.renderToken = renderToken;
             item._renderToken = renderToken; // Stop cancels this render, not the other one going
@@ -28548,7 +28591,8 @@
             item.status = "done";
             item.progress = 100;
             updateQueueCard();
-            showToast(`Queue: "${item.config.outputFileName}" done! ✅`, "success");
+            const madeFrom = result.madeFrom === "file" ? " (copied from its export)" : result.madeFrom === "video" ? " (its export's picture, its own sound)" : "";
+            showToast(`Queue: "${item.config.outputFileName}" done${madeFrom}! ✅`, "success");
             saveCoverBeside(item._cover, item.outputPath, item.config.outputFileName);
             if (result.warning) showToast(`Queue: "${item.config.outputFileName}" - ${result.warning}`, "warning");
           } catch (err) {
@@ -28572,7 +28616,14 @@
         // worker with nothing to do stops in that same step (a part asking right then gets workers).
         const queueWorker = async () => {
           for (;;) {
-            const item = queueStopRequested ? null : renderQueue.find((i) => i.status === "pending" && queueWanted.has(i));
+            // A tab's logo-only copy waits for the tab's export (made from it after: logoCopySource).
+            const ready = (i) => i.status === "pending" && queueWanted.has(i) && !logoCopyWaits(renderQueue, i, queueWanted);
+            const item = queueStopRequested ? null : renderQueue.find(ready);
+            if (!item && !queueStopRequested && renderQueue.some((i) => i.status === "pending" && queueWanted.has(i))) {
+              // Only copies whose export the other worker is rendering: nothing else would start them.
+              await new Promise((r) => setTimeout(r, 500));
+              continue;
+            }
             if (!item) {
               queueWorkers--;
               if (queueWorkers === 0) finishQueueRun();

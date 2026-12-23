@@ -1777,6 +1777,51 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         const padToVideo = Number(videoDuration) > 0 ? `,apad=whole_dur=${Number(videoDuration).toFixed(3)}` : '';
         filterComplex.push(`[final_audio]${loudnessFilter}aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${padToVideo}[clean_audio]`);
 
+        // Dub Whole Series' logo-only copy made from its tab's finished export (lib/logo-copy.js
+        // 'video': the same picture, its own sound): the export's video stream as it is, only the
+        // sound mixed here - seconds instead of a second encode. Anything going wrong: the copy is
+        // rendered the whole way instead.
+        if (options.reuseVideoFrom) {
+            const src = options.reuseVideoFrom;
+            const idx = nextInputIndex++;
+            args.push('-i', src);
+            args.push('-filter_complex', filterComplex.join(';'));
+            args.push('-map', `${idx}:v:0`, '-map', '[clean_audio]', '-c:v', 'copy');
+            args.push('-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2', '-channel_layout', 'stereo');
+            if (effectiveVideoDuration && effectiveVideoDuration > 0) args.push('-t', effectiveVideoDuration.toFixed(3));
+            if (/\.(mp4|m4v|mov)$/i.test(outputPath)) args.push('-movflags', '+faststart');
+            args.push(outputPath);
+            stopIfCancelled();
+            const ffmpeg = spawn(getFFmpegBinary(), args, { windowsHide: true });
+            job.proc = ffmpeg;
+            let errTail = '';
+            ffmpeg.stderr.on('data', (d) => { errTail = (errTail + d.toString()).slice(-2000); });
+            let settled = false;
+            const done = (code) => {
+                if (settled) return;
+                settled = true;
+                job.proc = null;
+                try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (e) { }
+                if (code === 0 && fs.existsSync(outputPath)) {
+                    console.log(`[Render] Finished ${path.basename(outputPath)}: picture copied from ${path.basename(src)}, its own sound mixed, in ${((Date.now() - stemStartedAt) / 1000).toFixed(1)} s`);
+                    Object.assign(job, { status: 'done', progress: 100, eta: '0s' });
+                    if (onComplete) onComplete(outputPath, { warnings: exportWarnings, madeFrom: 'video' });
+                    return;
+                }
+                try { if (!outputPreexisted && fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch (e) { }
+                if (job.status === 'cancelled') {
+                    job.error = 'Render cancelled';
+                    if (onError) onError(new Error(job.error));
+                    return;
+                }
+                console.warn(`[Render] Copying the picture from ${path.basename(src)} failed (${code === null ? 'did not start' : `exit code ${code}`}: ${errTail.trim().split('\n').pop() || 'no detail'}). Rendering the copy the whole way...`);
+                renderVideo({ ...options, reuseVideoFrom: null, _job: job, _outputPreexisted: outputPreexisted }, onProgress, onComplete, onError);
+            };
+            ffmpeg.on('close', done);
+            ffmpeg.on('error', () => done(null));
+            return;
+        }
+
         // Video Filters: Color Filters, Presets, Flips, User Crop, Scaling & Subtitle Burning
         let videoInTag = '0:v';
         const vFilters = [];
