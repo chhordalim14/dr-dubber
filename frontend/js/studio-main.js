@@ -5482,6 +5482,20 @@
     let tempAudioPath = localStorage.getItem("aiDubberTempPath") || (isMac ? "" : "C:\\Temp\\AIDubber");
     let exportPath = localStorage.getItem("aiDubberExportPath") || (isMac ? "" : "C:\\Export\\AIDubber");
 
+    // Settings ➔ GPU or CPU: the first builds made the CPU a Mac's default (Demucs was unstable on
+    // Apple's GPU then), and that "CPU" stayed saved. Both separators now move to the CPU by
+    // themselves when the GPU fails. Measured 2026-12-23 on an M-series Mac with two exports
+    // running: one 7-minute tab's voices and music off in 93 s on the GPU against 319 s on the
+    // CPU; a series part waited 16 of its 32 CPU minutes of Isolate BGM. Moved to the GPU once;
+    // "CPU" chosen after this stays.
+    if (isMac && !localStorage.getItem("aiDubberMacGpuReset")) {
+      localStorage.setItem("aiDubberMacGpuReset", "1");
+      if (localStorage.getItem("aiDubberUseGPU") === "false") {
+        localStorage.setItem("aiDubberUseGPU", "true");
+        setTimeout(() => showToast("Isolate BGM now uses the Mac's GPU: about 3x faster. To go back: Settings ➔ GPU or CPU.", "success"), 4000);
+      }
+    }
+
     // Collect every file path on disk that must NOT be deleted by Clear Cache.
     // We walk ALL projects — not just the active tab — because every tab's
     // generated audio, isolated BGM, and isolated vocals are live assets.
@@ -19003,6 +19017,8 @@
         const ffmpegOnly = noEngine.filter((p) => projects.includes(p));
         if (ffmpegOnly.length) note += ` · tab ${tabNumbers(ffmpegOnly)} used FFmpeg phase cancellation (no AI separation engine is installed)`;
         if (besideMs >= 1000) note += ` · isolated in ${fmtDur(besideMs / 1000)} beside the other steps`;
+        // The CPU is 3-5x slower when exports run beside it, and Isolate BGM can then hold the part up.
+        if (localStorage.getItem("aiDubberUseGPU") === "false") note += " · on the CPU (Settings ➔ GPU or CPU)";
         const { louder, lowered } = await boostVoicesOverMusicAllTabs();
         checkStop();
         if (louder) note += ` · ${louder} line(s) played louder over loud music`;

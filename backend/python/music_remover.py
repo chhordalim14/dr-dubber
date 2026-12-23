@@ -185,6 +185,7 @@ def remove_music(input_path, output_path, model_dir, ffmpeg="ffmpeg", device=Non
 
     x = torch.from_numpy(onnx_separator.read_audio(input_path, ffmpeg)[None])
     stem_idx = model.sources.index(keep)
+    gpu_error = None
     try:
         separate_stem(model, x, device, output_path, stem_idx)
     except Exception as e:
@@ -193,12 +194,13 @@ def remove_music(input_path, output_path, model_dir, ffmpeg="ffmpeg", device=Non
         if not (device == "mps" or isinstance(e, FloatingPointError)
                 or (device == "cuda" and isinstance(e, RuntimeError) and "out of memory" in str(e).lower())):
             raise
+        gpu_error = f"{device}: {str(e) or type(e).__name__}"
         sys.stderr.write(f"[Remove music] the GPU ({device}) failed ({e}): running on the CPU\n")
         sys.stderr.flush()
         free_gpu_memory(torch, device)
         device = "cpu"
         separate_stem(model, x, device, output_path, stem_idx)
-    return device
+    return device, gpu_error
 
 
 def main():
@@ -217,8 +219,11 @@ def main():
     parser.add_argument("--threads", default=None, type=int)
     args = parser.parse_args()
     try:
-        device = remove_music(args.input, args.output, args.model_dir, args.ffmpeg, args.device, args.threads, args.keep)
-        print(json.dumps({"success": True, "bgm": os.path.abspath(args.output), "device": device, "keep": args.keep}))
+        device, gpu_error = remove_music(args.input, args.output, args.model_dir, args.ffmpeg, args.device, args.threads, args.keep)
+        result = {"success": True, "bgm": os.path.abspath(args.output), "device": device, "keep": args.keep}
+        if gpu_error:
+            result["gpuError"] = gpu_error  # the server logs why the CPU did the work
+        print(json.dumps(result))
     except MemoryError:
         print(json.dumps({"success": False, "error": "not enough free memory for this audio"}))
     except Exception as e:

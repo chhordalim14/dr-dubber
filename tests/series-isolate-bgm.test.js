@@ -30,7 +30,7 @@ const MDX_CRASHED = 'MDX-Net could not run (not enough free memory for this audi
   + 'Spleeter could not run (no Python with Spleeter installed was found (backend/spleeter-env is missing or broken))';
 
 // runs: what each isolateBgmAllProjects call does to the tabs it gets: (tab) => { method, reason } or 'fail'.
-function makeStep(tabs, runs) {
+function makeStep(tabs, runs, settings = {}) {
   const calls = [];
   const isolateBgmAllProjects = async (opts) => {
     const run = runs[calls.length] || runs[runs.length - 1];
@@ -47,7 +47,7 @@ function makeStep(tabs, runs) {
     }
     return res;
   };
-  const isolateStep = new Function('projects', 'isolateBgmAllProjects', 'vocalEngineSetting', 'VOCAL_ENGINE_LABELS', `
+  const isolateStep = new Function('projects', 'isolateBgmAllProjects', 'vocalEngineSetting', 'VOCAL_ENGINE_LABELS', 'localStorage', `
     const plan = { current: 0, parts: [{}] };
     const isIsolatingBgmAll = false;
     const fmtDur = (sec) => { const s = Math.round(sec), m = Math.floor(s / 60); return m + ":" + String(s % 60).padStart(2, "0"); };
@@ -59,7 +59,7 @@ function makeStep(tabs, runs) {
     const saveCurrentProjectState = () => { }, refreshActiveTabFromProject = () => { }; // the voices over the music: these tabs have none
     ${block}
     return Object.assign(isolateStep, { startBackgroundIsolate });
-  `)(tabs, isolateBgmAllProjects, () => 'mdx', LABELS);
+  `)(tabs, isolateBgmAllProjects, () => 'mdx', LABELS, { getItem: (k) => (k in settings ? settings[k] : null) });
   return { isolateStep, calls, startBackgroundIsolate: isolateStep.startBackgroundIsolate };
 }
 
@@ -173,4 +173,16 @@ test('every step keeps how long it took, and the part report keeps the times', (
   assert.match(src, /plan\.stepState\[name\] = \{ state: "done", note: note \|\| "", ms: Date\.now\(\) - startedAt \};/);
   assert.match(src, /\[k, \{ state: v\.state, note: v\.note \|\| "", ms: v\.ms \|\| 0 \}\]/);
   assert.match(src, /Steps took \$\{fmtDur\(stepsTotalMs\(p\.report\.steps\) \/ 1000\)\} in all/);
+});
+
+// Settings ➔ GPU or CPU set to CPU: 3-5x slower beside exports (2026-12-23), so the part's
+// report says so; the GPU (or no choice saved) adds nothing.
+test('Isolate BGM on the CPU because of Settings says so in the note', async () => {
+  const ok = () => ({ method: 'mdx' });
+  const onCpu = await makeStep(tabs(2), [ok], { aiDubberUseGPU: 'false' }).isolateStep();
+  assert.match(onCpu, /on the CPU \(Settings ➔ GPU or CPU\)/);
+  for (const settings of [{ aiDubberUseGPU: 'true' }, {}]) {
+    const note = await makeStep(tabs(2), [ok], settings).isolateStep();
+    assert.doesNotMatch(note, /on the CPU/);
+  }
 });

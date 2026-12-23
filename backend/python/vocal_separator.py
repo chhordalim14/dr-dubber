@@ -591,14 +591,19 @@ def separate_mdx(input_audio, output_dir, threads=None, model_dir=None):
             sys.stderr.write(f"[progress] {done}/{total}\n")
             sys.stderr.flush()
 
+        info = {}
         vocal_path, bgm_path = onnx_separator.separate_file(
-            input_audio, job_dir, model_path, ffmpeg=get_ffmpeg_executable(), threads=threads, progress=progress)
-        return {
+            input_audio, job_dir, model_path, ffmpeg=get_ffmpeg_executable(), threads=threads, progress=progress, info=info)
+        result = {
             "success": True,
             "method": "mdx",
             "vocal": os.path.abspath(vocal_path),
-            "bgm": os.path.abspath(bgm_path)
+            "bgm": os.path.abspath(bgm_path),
+            "device": info.get("device", "cpu"),
         }
+        if info.get("gpu_error"):
+            result["gpuError"] = info["gpu_error"]
+        return result
     except MemoryError:
         note_error("MDX-Net", "not enough free memory for this audio")
         return None

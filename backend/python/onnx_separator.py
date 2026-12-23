@@ -101,12 +101,15 @@ class MdxModel:
         self.path = path
         self.threads = threads
         self.session = None
+        # Why the CPU did (part of) the work when a GPU was there to try: for the log.
+        self.gpu_error = None
         # MDX_DEVICE=cpu keeps it off the GPU.
         if os.environ.get("MDX_DEVICE", "").lower() != "cpu" and gpu_provider(ort):
             try:
                 self.session = self.open_session(gpu=True)
-            except Exception:
+            except Exception as e:
                 self.session = None  # no DirectX 12 GPU, or its driver refused: CPU
+                self.gpu_error = str(e) or type(e).__name__
         if self.session is None:
             self.session = self.open_session(gpu=False)
         self.input_name = self.session.get_inputs()[0].name
@@ -159,10 +162,11 @@ class MdxModel:
             if self.on_gpu and not np.isfinite(out).all():
                 raise RuntimeError("the GPU gave back invalid numbers")
             return out
-        except Exception:
+        except Exception as e:
             if not self.on_gpu:
                 raise
             # The GPU gave up mid-file (driver reset, out of memory): the rest on the CPU.
+            self.gpu_error = str(e) or type(e).__name__
             self.session = self.open_session(gpu=False)
             return self.session.run(None, {self.input_name: spec})[0]
 
@@ -431,11 +435,13 @@ def download_model(model_dir, url=MODEL_URL, sha256=MODEL_SHA256, name=DEFAULT_M
     return path
 
 
-def separate_file(input_path, job_dir, model_path, ffmpeg="ffmpeg", threads=None, progress=None):
+def separate_file(input_path, job_dir, model_path, ffmpeg="ffmpeg", threads=None, progress=None, info=None):
     """
     Writes job_dir/vocals.wav and job_dir/accompaniment.wav (the BGM) and
     returns their paths. The BGM is the mix minus the separated voice, so
     music and sound effects between and under the lines are kept as they are.
+    info (a dict): filled with "device" ("gpu" or "cpu", what finished the tab)
+    and "gpu_error" (why the GPU was left, if it was).
     """
     model = MdxModel(model_path, threads=threads)
     stem_is_bgm = model.primary == "bgm"
@@ -489,6 +495,9 @@ def separate_file(input_path, job_dir, model_path, ffmpeg="ffmpeg", threads=None
                     os.remove(p)
                 except OSError:
                     pass
+    if info is not None:
+        info["device"] = "gpu" if getattr(model, "on_gpu", False) else "cpu"
+        info["gpu_error"] = getattr(model, "gpu_error", None)
     return vocal_path, bgm_path
 
 

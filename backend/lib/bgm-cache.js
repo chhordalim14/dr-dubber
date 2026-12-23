@@ -195,6 +195,20 @@ function killProcessTree(child) {
     }
 }
 
+// Where a separator did its work, for the log: the GPU, or the CPU and why. On 2026-12-21/22
+// every tab of a series went through the CPU (Settings said CPU), 3-6 min a tab, and the log
+// only said "(cpu)". device: what the Python answered ("mps", "cuda", "gpu" or "cpu").
+function separatorDeviceNote({ device, askedGpu, voxHeld, gpuError } = {}) {
+    const d = String(device || 'cpu').toLowerCase();
+    if (d === 'mps') return 'on the Apple GPU';
+    if (d === 'cuda') return 'on the NVIDIA GPU';
+    if (d !== 'cpu') return 'on the GPU';
+    if (gpuError) return `on the CPU: the GPU failed (${String(gpuError).replace(/\s+/g, ' ').slice(0, 200)})`;
+    if (!askedGpu) return 'on the CPU: Settings > GPU or CPU is set to CPU';
+    if (voxHeld) return 'on the CPU: VoxCPM2 is holding the GPU';
+    return 'on the CPU: no GPU it can use on this computer';
+}
+
 module.exports = {
     CACHE_FOLDER,
     bgmCacheKey,
@@ -206,4 +220,5 @@ module.exports = {
     jobStatusFor,
     pickSeparatorThreads,
     killProcessTree,
+    separatorDeviceNote,
 };

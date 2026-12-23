@@ -120,8 +120,9 @@ def separate_stem(model, x, device, output_path, stem_idx):
 music_remover.separate_stem = separate_stem
 try:
     kw = {${keep ? `"keep": ${JSON.stringify(keep)}` : ''}}
-    dev = music_remover.remove_music("in.wav", "out.wav", "models", device=${device ? JSON.stringify(device) : 'None'}, **kw)
+    dev, gpu_error = music_remover.remove_music("in.wav", "out.wav", "models", device=${device ? JSON.stringify(device) : 'None'}, **kw)
     out = {"device": dev, "runs": runs}
+    if gpu_error: out["gpuError"] = gpu_error
     if ${keep ? 'True' : 'False'}: out["stems"] = stems
     print(json.dumps(out))
 except Exception as e:
@@ -140,10 +141,10 @@ test('a Mac uses Apple\'s GPU (MPS); NVIDIA wins when there is one; Use CPU stay
   assert.deepEqual(runRemoveMusic({}), { device: 'cpu', runs: ['cpu'] });
 });
 
-test('any failure on Apple\'s GPU, or NaN from any GPU, is redone on the CPU', { skip: !hasNumpy && 'no Python with numpy' }, () => {
-  assert.deepEqual(runRemoveMusic({ mps: true, fail: 'mps' }), { device: 'cpu', runs: ['mps', 'cpu'] });
-  assert.deepEqual(runRemoveMusic({ mps: true, nan: true }), { device: 'cpu', runs: ['mps', 'cpu'] });
-  assert.deepEqual(runRemoveMusic({ cuda: true, nan: true }), { device: 'cpu', runs: ['cuda', 'cpu'] });
+test('any failure on Apple\'s GPU, or NaN from any GPU, is redone on the CPU, and says why', { skip: !hasNumpy && 'no Python with numpy' }, () => {
+  assert.deepEqual(runRemoveMusic({ mps: true, fail: 'mps' }), { device: 'cpu', runs: ['mps', 'cpu'], gpuError: 'mps: op not on MPS' });
+  assert.deepEqual(runRemoveMusic({ mps: true, nan: true }), { device: 'cpu', runs: ['mps', 'cpu'], gpuError: 'mps: the GPU gave back invalid numbers' });
+  assert.deepEqual(runRemoveMusic({ cuda: true, nan: true }), { device: 'cpu', runs: ['cuda', 'cpu'], gpuError: 'cuda: the GPU gave back invalid numbers' });
   // An NVIDIA error that is not "out of memory" still shows (as before), not hidden by a CPU rerun.
   assert.deepEqual(runRemoveMusic({ cuda: true, fail: 'cuda' }), { error: 'RuntimeError', runs: ['cuda'] });
 });
@@ -152,7 +153,7 @@ test('keep "sfx" (the default) writes the effects stem, keep "music" the music s
   assert.deepEqual(runRemoveMusic({ keep: 'sfx' }), { device: 'cpu', runs: ['cpu'], stems: ['sfx'] });
   assert.deepEqual(runRemoveMusic({ keep: 'music' }), { device: 'cpu', runs: ['cpu'], stems: ['music'] });
   // The GPU -> CPU rerun keeps the same stem.
-  assert.deepEqual(runRemoveMusic({ mps: true, fail: 'mps', keep: 'music' }), { device: 'cpu', runs: ['mps', 'cpu'], stems: ['music', 'music'] });
+  assert.deepEqual(runRemoveMusic({ mps: true, fail: 'mps', keep: 'music' }), { device: 'cpu', runs: ['mps', 'cpu'], gpuError: 'mps: op not on MPS', stems: ['music', 'music'] });
   assert.deepEqual(runRemoveMusic({ keep: 'speech' }), { error: 'ValueError', runs: [] });
 });
 

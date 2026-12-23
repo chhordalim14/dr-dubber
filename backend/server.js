@@ -758,7 +758,7 @@ app.post('/api/batch-result/save', (req, res) => {
 });
 
 // --- BGM ISOLATION ---
-const { cacheKeyForFile, lookupCachedStems, storeStems, pruneBgmCache, jobStatusFor, pickSeparatorThreads, killProcessTree } = require('./lib/bgm-cache');
+const { cacheKeyForFile, lookupCachedStems, storeStems, pruneBgmCache, jobStatusFor, pickSeparatorThreads, killProcessTree, separatorDeviceNote } = require('./lib/bgm-cache');
 // Engines: MDX-Net (the default: UVR's Voc_FT model on onnxruntime, shipped
 // with the app; cleanest BGM in our tests, ~4-5 min per 9-minute tab on CPU),
 // Spleeter 2stems and Demucs htdemucs (each needs its own Python install) and
@@ -865,7 +865,8 @@ async function removeMusicFromBgm(jobId, bgmPath, vocalPath, extra, music) {
     const pyArgs = ['--remove-music', '--input', bgmPath, '--output', workDir, '--model-dir', MUSIC_MODEL_DIR,
         '--keep', music.keep, '--threads', String(pickSeparatorThreads(os.cpus().length, music.parallelJobs))];
     if (music.demucsFolder) pyArgs.push('--demucs-folder', music.demucsFolder);
-    if (!music.useGPU || await lendVoxCpmGpu(music.voxServerUrl) === 'cpu') pyArgs.push('--device', 'cpu');
+    const voxHeld = music.useGPU && await lendVoxCpmGpu(music.voxServerUrl) === 'cpu';
+    if (!music.useGPU || voxHeld) pyArgs.push('--device', 'cpu');
     await waitForBgmMemory(jobId, 'music');
     if (isBgmJobCancelled(jobId)) {
         removeDirQuietly(workDir);
@@ -926,7 +927,8 @@ async function removeMusicFromBgm(jobId, bgmPath, vocalPath, extra, music) {
             }
         } catch (e) {}
     }
-    console.log(`[Remove Music] Job ${jobId}: ${music.keep === 'music' ? 'sound effects removed, music kept' : 'music removed from the BGM'} (${data.device || 'cpu'}).`);
+    const where = separatorDeviceNote({ device: data.device, askedGpu: music.useGPU, voxHeld, gpuError: data.gpuError });
+    console.log(`[Remove Music] Job ${jobId}: ${music.keep === 'music' ? 'sound effects removed, music kept' : 'music removed from the BGM'} ${where}.`);
     // fullBgmPath: the BGM before this pass (music and sound effects both in). Dub Whole Series'
     // logo-only copy can use it when the user wants the music kept there: no extra separation.
     bgmJobs.set(jobId, bgmDoneJob(outBgm, outVocal, { ...extra, ...musicPassResult(music.keep), fullBgmPath: bgmPath }));
@@ -1195,7 +1197,9 @@ app.post('/api/remove-vocals', upload.any(), async (req, res) => {
     // Settings > Use CPU (Safe Mode) keeps MDX-Net off the GPU too (DirectML, Core ML), so it
     // still helps when the GPU is what breaks Isolate BGM.
     if (!useGPU) runEnv.MDX_DEVICE = 'cpu';
+    let voxHeld = false;
     if ((engine === 'mdx' || (engine === 'demucs' && useGPU)) && await lendVoxCpmGpu(req.body.voxServerUrl) === 'cpu') {
+        voxHeld = true;
         console.warn(`[Vocal Separator] Job ${jobId}: VoxCPM2 is holding the GPU and can't release it; ${engineLabel} runs on the CPU.`);
         runEnv.MDX_DEVICE = 'cpu';
         if (engine === 'demucs') pyArgs.push('--device', 'cpu');
@@ -1283,6 +1287,8 @@ app.post('/api/remove-vocals', upload.any(), async (req, res) => {
                 }
                 const extra = { method, requestedEngine: engine };
                 if (data.fallbackReason) extra.fallbackReason = data.fallbackReason;
+                // MDX-Net says where it ran: a series' Isolate BGM can be 3-5x slower on the CPU.
+                if (data.device) console.log(`[Vocal Separator] Job ${jobId}: voices removed ${separatorDeviceNote({ device: data.device, askedGpu: useGPU, voxHeld, gpuError: data.gpuError })}.`);
                 finishBgmJob(jobId, bgmPath, vocalPath, extra);
             } else {
                 removeDirQuietly(workDir);

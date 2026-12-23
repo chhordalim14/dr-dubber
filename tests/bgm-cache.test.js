@@ -19,6 +19,7 @@ const {
     jobStatusFor,
     pickSeparatorThreads,
     killProcessTree,
+    separatorDeviceNote,
 } = require('../backend/lib/bgm-cache');
 
 let tmp;
@@ -199,6 +200,29 @@ describe('jobStatusFor', () => {
         const job = { status: 'processing', success: true, progress: 10 };
         const jobs = new Map([['bgm_1', job]]);
         assert.equal(jobStatusFor(jobs, 'bgm_1'), job);
+    });
+});
+
+describe('separatorDeviceNote', () => {
+    test('names the GPU that did the work', () => {
+        assert.equal(separatorDeviceNote({ device: 'mps', askedGpu: true }), 'on the Apple GPU');
+        assert.equal(separatorDeviceNote({ device: 'cuda', askedGpu: true }), 'on the NVIDIA GPU');
+        assert.equal(separatorDeviceNote({ device: 'gpu', askedGpu: true }), 'on the GPU'); // MDX-Net: Core ML or DirectML
+    });
+
+    test('on the CPU, says why: a failed GPU first, then Settings, then VoxCPM2, else no GPU', () => {
+        assert.equal(separatorDeviceNote({ device: 'cpu', askedGpu: true, gpuError: 'mps: MPS backend out of memory' }),
+            'on the CPU: the GPU failed (mps: MPS backend out of memory)');
+        assert.equal(separatorDeviceNote({ device: 'cpu', askedGpu: false, voxHeld: true }), 'on the CPU: Settings > GPU or CPU is set to CPU');
+        assert.equal(separatorDeviceNote({ device: 'cpu', askedGpu: true, voxHeld: true }), 'on the CPU: VoxCPM2 is holding the GPU');
+        assert.equal(separatorDeviceNote({ device: 'cpu', askedGpu: true }), 'on the CPU: no GPU it can use on this computer');
+        assert.equal(separatorDeviceNote({}), 'on the CPU: Settings > GPU or CPU is set to CPU');
+    });
+
+    test('a long GPU error is kept on one short line', () => {
+        const note = separatorDeviceNote({ device: 'cpu', askedGpu: true, gpuError: 'a\n  b ' + 'x'.repeat(500) });
+        assert.ok(!note.includes('\n'));
+        assert.ok(note.length < 260);
     });
 });
 

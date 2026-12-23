@@ -117,7 +117,7 @@ for provider in ("CoreMLExecutionProvider", "DmlExecutionProvider"):
         md.open_session = lambda gpu: Sess("CPUExecutionProvider")
         spec = np.ones((1, 4, 8, 8), np.float32)
         outs = [md.run_model(spec) for _ in range(3)]
-        res[provider + ":" + fault] = [md.session.get_providers()[0], all(bool(np.isfinite(o).all()) for o in outs)]
+        res[provider + ":" + fault] = [md.session.get_providers()[0], all(bool(np.isfinite(o).all()) for o in outs), md.gpu_error]
 md = Identity(6144); md.input_name = "x"; md.session = Sess("CPUExecutionProvider", "raise")
 try:
     [md.run_model(np.ones((1, 4, 8, 8), np.float32)) for _ in range(3)]; res["cpu"] = "no error"
@@ -125,8 +125,10 @@ except RuntimeError:
     res["cpu"] = "raised"
 print(json.dumps(res))
 `);
-  for (const k of ['CoreMLExecutionProvider:raise', 'CoreMLExecutionProvider:nan', 'DmlExecutionProvider:raise', 'DmlExecutionProvider:nan']) {
-    assert.deepEqual(out[k], ['CPUExecutionProvider', true], k);
+  // gpu_error: why the CPU took over, for the server's log.
+  for (const p of ['CoreMLExecutionProvider', 'DmlExecutionProvider']) {
+    assert.deepEqual(out[`${p}:raise`], ['CPUExecutionProvider', true, 'GPU reset'], p);
+    assert.deepEqual(out[`${p}:nan`], ['CPUExecutionProvider', true, 'the GPU gave back invalid numbers'], p);
   }
   assert.equal(out.cpu, 'raised'); // a CPU failure is a real error, not retried
 });
