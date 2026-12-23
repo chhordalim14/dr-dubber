@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'studio-main.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'studio-main.js'), 'utf8').replace(/\r\n/g, '\n');
 const a = src.indexOf('    if (isMac && !localStorage.getItem("aiDubberMacGpuReset")) {');
 const b = a >= 0 ? src.indexOf('\n    }\n', a) : -1;
 const block = a >= 0 && b > a ? src.slice(a, b + 6) : null;

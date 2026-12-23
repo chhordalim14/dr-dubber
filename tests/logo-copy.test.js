@@ -132,7 +132,7 @@ describe('the render route with copyOf', () => {
 
 // The page's helpers (frontend/js/studio-main.js), run as they are.
 describe('the render queue helpers', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'studio-main.js'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'studio-main.js'), 'utf8').replace(/\r\n/g, '\n');
     const a = src.indexOf('    function exportOfLogoCopy(');
     const b = src.indexOf('    function logoCopyWaits(');
     const c = b > 0 ? src.indexOf('\n    }\n', b) : -1;
