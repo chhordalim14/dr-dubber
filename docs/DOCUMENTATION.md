@@ -65,7 +65,7 @@ Install Node.js 22, FFmpeg and a Gemini key, then `npm install` and `npm start`.
 
 ## Using the app
 
-A single video goes Load → Transcribe → Generate Audio → Isolate BGM → Blur Subtitles → Render. A whole season goes through **Dub Whole Series**, which runs the same steps for each part without you. While one part is voiced and blurred, the next part is already cut into tabs and transcribed in the background, so its Transcribe step finds the results ready. Spare Gemini keys (more keys than tabs) are lent to the tabs: each tab is cut into ~2-minute pieces asked at the same time.
+A single video goes Load → Transcribe → Generate Audio → Isolate BGM → Blur Subtitles → Render. A whole season goes through **Dub Whole Series**, which runs the same steps for each part without you. While one part is voiced and blurred, the next part is already cut into tabs and transcribed in the background, and its burned-in subtitles and BGM are prepared too, so its own steps find the results ready. Spare Gemini keys (more keys than tabs) are lent to the tabs: each tab is cut into ~2-minute pieces asked at the same time.
 
 ### Where things are
 
@@ -136,7 +136,7 @@ Switch between English and Khmer with **EN / ខ្មែរ** in the header or 
 | API Saver mode | Fewer, longer requests: pieces of about 9 min (up to 10 min in one request), and no extra gap check. Turned off automatically while Gmails from the Gemini Web Router are used | On |
 | Transcription Engine | Direct (Gemini), Whisper + Translate | Direct (Gemini) |
 | Vocal Removal Engine | MDX-Net (Best), Demucs, Spleeter, FFmpeg (Instant) | MDX-Net |
-| Hardware Acceleration (Vocal Removal) | GPU, CPU. GPU: DirectML on Windows, Core ML (MDX-Net) and Apple's GPU (Remove music) on a Mac, each going back to the CPU by itself if the GPU fails | GPU |
+| Hardware Acceleration (Vocal Removal) | GPU, CPU. GPU: DirectML on Windows (MDX-Net and Remove music; NVIDIA's own way for Remove music on NVIDIA), Core ML (MDX-Net) and Apple's GPU (Remove music) on a Mac, each going back to the CPU by itself if the GPU fails | GPU |
 | Performance | Auto (from this PC), Light, Standard, Strong. How much runs at the same time: exports, Isolate BGM tabs, subtitle searches, Transcribe tabs and voice requests. Auto picks **Light** for less than about 12 GB of RAM or 4 CPU threads or fewer, **Strong** for 30 GB and 12 threads or more, else **Standard** (the app's usual limits). The section shows what was found and the limits in use. Whatever is chosen, a big job waits while free RAM is short and another job is still running (20 minutes at most) | Auto |
 | Demucs Segment Size | 1–7 | 7 |
 | Final Video Rendering | GPU (Auto): uses NVIDIA, Intel Quick Sync, AMD or Mac hardware encoding when it works, otherwise the CPU. CPU (x264): always the CPU | GPU (Auto) |
@@ -203,10 +203,10 @@ A release is a version bump, a Windows installer on GitHub Releases, and an edit
 
 | Field | Meaning | Today |
 | --- | --- | --- |
-| `version` | Latest version, compared as semver | `1.29.0` |
-| `link` | Windows installer URL | `DR.Dubber.Pro.Setup.1.29.0.exe` on the v1.29.0 release |
+| `version` | Latest version, compared as semver | `1.30.0` |
+| `link` | Windows installer URL | `DR.Dubber.Pro.Setup.1.30.0.exe` on the v1.30.0 release |
 | `mac_link` | macOS `.dmg` URL | Still the v1.2.1 arm64 `.dmg` |
-| `notes` | Release notes shown in the dialog and the app's release notes | v1.29.0 notes |
+| `notes` | Release notes shown in the dialog and the app's release notes | v1.30.0 notes |
 
 ### Cutting a release
 
@@ -245,6 +245,7 @@ Most failures are a used-up Gemini quota, a missing Python or FFmpeg, or a BGM e
 | "No working Python environment found for text-to-speech…" | Python not found | Windows: run `setup_python_env.bat`. Otherwise install Python 3.11 with "Add to PATH" and `pip install edge-tts`, or set `PYTHON_PATH` |
 | Isolate BGM crashes or hangs | GPU driver problem with MDX-Net | Set **Hardware Acceleration (Vocal Removal)** to CPU |
 | The computer freezes or runs out of memory during Dub Whole Series (16 GB of RAM) | Several heavy steps at once. The biggest are Spleeter (about 6.4 GB a tab) and Remove music (3.7 GB a tab on a Mac's GPU) | Keep **Vocal Removal Engine** on MDX-Net (0.9–1.7 GB a tab). On 16 GB or less the app already isolates one tab at a time and runs Spleeter and Remove music one at a time; turning **Remove music from BGM** off saves the most. On a small PC set **Settings → General → Performance** to **Light** (one export, one search, three Transcribe tabs at once). Keep 20 GB or more free on the disk: a full disk stops the system from swapping |
+| Dub Whole Series is slower on some days (laptop) | On battery Windows slows the processor: exports took about a third longer | Keep the laptop plugged in while it runs |
 | Many `[Retry 1/8] Audio gen retry … No audio was received` lines | Microsoft is turning lines away because too many arrived too fast. It is not the text | Nothing to fix: the app sends fewer at once and rests 30–60 s, and every line is retried |
 | Dozens of `[Retry 1/8] Audio gen retry … Failed to fetch` lines at the same moment | Requests from the window to the app's own server were dropped all at once | The lines are retried by themselves. The next line in the log, `[Network] … failed: net::ERR_…`, names the reason (e.g. `ERR_NETWORK_CHANGED`: a VPN or Wi-Fi change) |
 | "BGM is only FFmpeg phase cancellation - it may have almost no music…" | The FFmpeg fallback engine ran | Switch **Vocal Removal Engine** to MDX-Net |
