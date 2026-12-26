@@ -184,6 +184,10 @@ def find_ffmpeg():
     return shutil.which("ffmpeg")
 
 def _run_quiet(cmd, **kwargs):
+    # Its own empty stdin: --serve is always waiting on ours for the next line, and on Windows a
+    # program that is given that same pipe can hang until something is written to it.
+    if "input" not in kwargs:
+        kwargs["stdin"] = subprocess.DEVNULL
     # CREATE_NO_WINDOW: no console window flashing up for every voice line on Windows.
     return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **kwargs)
@@ -193,20 +197,24 @@ def _run_quiet(cmd, **kwargs):
 # came at 50 a minute instead of 105. libsndfile does both inside this process in ~0.02 s. Without
 # it (an older python_env), or for a clip it can't read, FFmpeg does it as before.
 _soundfile = None
+_soundfile_lock = threading.Lock()
 
 def _get_soundfile():
     """The soundfile module when it can read and write MP3, else None. DR_TTS_TRIM=ffmpeg: never."""
     global _soundfile
-    if _soundfile is None:
-        _soundfile = False
-        if os.environ.get("DR_TTS_TRIM", "") != "ffmpeg":
-            try:
-                import numpy  # noqa: F401 - soundfile only fails without it at the first read
-                import soundfile
-                if "MP3" in soundfile.available_formats():
-                    _soundfile = soundfile
-            except Exception:
-                pass
+    # Lines are trimmed in several threads: the others wait for the first one's answer.
+    with _soundfile_lock:
+        if _soundfile is None:
+            found = False
+            if os.environ.get("DR_TTS_TRIM", "") != "ffmpeg":
+                try:
+                    import numpy  # noqa: F401 - soundfile only fails without it at the first read
+                    import soundfile
+                    if "MP3" in soundfile.available_formats():
+                        found = soundfile
+                except Exception:
+                    pass
+            _soundfile = found
     return _soundfile or None
 
 def _decode_in_process(sf, path):
@@ -813,6 +821,10 @@ async def serve(max_concurrency=6):
         res["id"] = item_id
         reply(res)
 
+    # Before the reader starts: on Windows, importing numpy while another thread waits on stdin
+    # hangs until the next line arrives. In v1.30.0 every line at work then waited out the
+    # server's 240 s limit (4 minutes of a 43-minute series, 2026-12-26).
+    _get_soundfile()
     threading.Thread(target=reader, daemon=True).start()
     while True:
         raw = await lines.get()

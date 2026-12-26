@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
+const { execFileSync, spawn, spawnSync } = require('node:child_process');
 
 const repo = path.join(__dirname, '..');
 // A git worktree lives under <main checkout>/.claude/worktrees/<name>; its main checkout holds the binaries.
@@ -149,6 +149,41 @@ describe('Edge TTS silence trimming', { skip }, () => {
         assert.equal(ga.length, 1);
         assert.ok(Math.abs((ga[0][1] - ga[0][0]) - (gb[0][1] - gb[0][0])) < 0.02);
     });
+
+    // The voice worker trims while it waits on stdin for the next line. On Windows, numpy first
+    // imported then (v1.30.0) hung until another line came: all lines at work waited 240 s. The
+    // clips are ready-made here (no Microsoft), and stdin stays open with nothing more sent.
+    for (const mode of ['', 'ffmpeg']) {
+        test(`the voice worker trims without waiting for another line (${mode || 'in-process'})`, async (t) => {
+            const parts = [[0.3, 'silence'], [1, 'tone'], [0.9, 'silence']];
+            const files = [1, 2, 3].map((n) => makeClip(`serve-${mode}${n}.mp3`, parts));
+            const code = [
+                'import asyncio, sys',
+                `sys.path.insert(0, ${JSON.stringify(path.dirname(SCRIPT))})`,
+                'import tts_generator as g',
+                'async def ready_made(text, voice, rate, pitch, volume, out, sem=None):',
+                '    await asyncio.sleep(0.5)  # the worker is waiting on stdin again by now',
+                '    return {"success": True, "trim": await asyncio.get_running_loop().run_in_executor(None, g.trim_silence, out)}',
+                'g.generate_single_item = ready_made',
+                'asyncio.run(g.serve(3))',
+            ].join('\n');
+            const p = spawn(PY, ['-c', code], { env: { ...process.env, PYTHONUTF8: '1', DR_FFMPEG_PATH: FF, DR_TTS_TRIM: mode } });
+            t.after(() => p.kill());
+            let out = '', err = '';
+            p.stderr.on('data', (d) => { err += d; });
+            const answered = new Promise((resolve) => {
+                p.stdout.on('data', (d) => { out += d; if (out.split('\n').length > files.length) resolve(true); });
+                p.on('close', () => resolve(false));
+            });
+            files.forEach((output, id) => p.stdin.write(JSON.stringify({ id, text: 'x', output }) + '\n'));
+            let timer;
+            const inTime = await Promise.race([answered, new Promise((r) => { timer = setTimeout(() => r(false), 25000); })]);
+            clearTimeout(timer);
+            assert.ok(inTime, `the worker did not answer: ${out} ${err}`);
+            const results = out.trim().split('\n').map((l) => JSON.parse(l));
+            assert.ok(results.every((r) => r.trim && r.trim.trimmed), out + err);
+        });
+    }
 
     test('shortens a long (0.8s) interior pause to about 0.3s', () => {
         const file = makeClip('long-pause.mp3', [[0.3, 'silence'], [1, 'tone'], [0.8, 'silence'], [1, 'tone'], [0.9, 'silence']]);
