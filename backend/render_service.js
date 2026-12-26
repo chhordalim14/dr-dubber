@@ -126,6 +126,18 @@ function canEncodeWith(codec) {
 let _detectedEncoders = null;
 // A render failed with NVIDIA decoding the video and worked without it (see renderVideo).
 let _hwDecodeBroken = false;
+// Whether this FFmpeg can feed one -filter_complex from another (newer versions can): tried once
+// on two tiny frames.
+let _graphsChain = null;
+function graphsCanChain() {
+    if (!_graphsChain) {
+        _graphsChain = execFileAsync(getFFmpegBinary(), ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'color=s=64x64:d=0.08:r=25',
+            '-filter_complex', '[0:v]null[a]', '-filter_complex', '[a]null[b]', '-map', '[b]', '-f', 'null', '-'], { timeout: 15000, windowsHide: true })
+            .then(() => true, () => false);
+    }
+    return _graphsChain;
+}
+
 async function detectAvailableEncoders() {
     if (_detectedEncoders) return _detectedEncoders;
     let compiled = { nvenc: false, qsv: false, amf: false, mf: false, videotoolbox: false, libx264: true };
@@ -1279,6 +1291,32 @@ async function applyEncoderSettings(args, encoderPreference, outW, outH, source)
     return chosen;
 }
 
+// The filters as -filter_complex arguments, cut at the given places. FFmpeg runs each graph on a
+// thread of its own but everything inside one graph in turn: the sound mix, the subtitle blur, the
+// colours and the scaling (5-10x real time each alone) waited for each other. Cut, they run side
+// by side, with the same picture and sound bit for bit (tests/render-graphs.test.js). Not cut
+// before the loudness (loudnorm in a graph of its own ended the sound early, FFmpeg 8.1). An
+// FFmpeg that can't chain graphs gets one graph, as before.
+async function addFilterGraphs(args, filters, cuts, tempDir) {
+    const at = [...new Set(cuts)].filter((n) => n > 0 && n < filters.length).sort((a, b) => a - b);
+    const chained = at.length > 0 && await graphsCanChain();
+    const graphs = chained ? [0, ...at].map((from, k) => filters.slice(from, at[k])) : [filters];
+    // Several graphs with a thread per core each would be far more threads than cores.
+    if (chained) args.push('-filter_complex_threads', String(Math.max(1, Math.min(4, os.cpus().length))));
+    graphs.forEach((graph, k) => {
+        const text = graph.join(';');
+        // A long graph (one blur per on-screen subtitle box) goes in a file: Windows cuts a
+        // command line off at 32K characters.
+        if (text.length > 8000 || (chained && text.length > 3000)) {
+            const graphFile = path.join(tempDir, `filter_graph${k || ''}.txt`);
+            fs.writeFileSync(graphFile, text, 'utf8');
+            args.push('-/filter_complex', graphFile);
+        } else {
+            args.push('-filter_complex', text);
+        }
+    });
+}
+
 async function renderVideo(options, onProgress, onComplete, onError) {
     const {
         videoPath,
@@ -1775,6 +1813,8 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         // silence to the full video length: otherwise the audio track stops after the last
         // voice clip (e.g. 8s of audio in a 4-minute video), which some players/sites mishandle.
         const padToVideo = Number(videoDuration) > 0 ? `,apad=whole_dur=${Number(videoDuration).toFixed(3)}` : '';
+        // Where the filters may be cut into graphs of their own (addFilterGraphs).
+        const graphCuts = [];
         filterComplex.push(`[final_audio]${loudnessFilter}aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo${padToVideo}[clean_audio]`);
 
         // Dub Whole Series' logo-only copy made from its tab's finished export (lib/logo-copy.js
@@ -1785,7 +1825,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             const src = options.reuseVideoFrom;
             const idx = nextInputIndex++;
             args.push('-i', src);
-            args.push('-filter_complex', filterComplex.join(';'));
+            await addFilterGraphs(args, filterComplex, options._oneGraph ? [] : graphCuts, tempDir);
             args.push('-map', `${idx}:v:0`, '-map', '[clean_audio]', '-c:v', 'copy');
             args.push('-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2', '-channel_layout', 'stereo');
             if (effectiveVideoDuration && effectiveVideoDuration > 0) args.push('-t', effectiveVideoDuration.toFixed(3));
@@ -1815,7 +1855,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                     return;
                 }
                 console.warn(`[Render] Copying the picture from ${path.basename(src)} failed (${code === null ? 'did not start' : `exit code ${code}`}: ${errTail.trim().split('\n').pop() || 'no detail'}). Rendering the copy the whole way...`);
-                renderVideo({ ...options, reuseVideoFrom: null, _job: job, _outputPreexisted: outputPreexisted }, onProgress, onComplete, onError);
+                renderVideo({ ...options, reuseVideoFrom: null, _oneGraph: true, _job: job, _outputPreexisted: outputPreexisted }, onProgress, onComplete, onError);
             };
             ffmpeg.on('close', done);
             ffmpeg.on('error', () => done(null));
@@ -1825,6 +1865,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         // Video Filters: Color Filters, Presets, Flips, User Crop, Scaling & Subtitle Burning
         let videoInTag = '0:v';
         const vFilters = [];
+        graphCuts.push(filterComplex.length);
 
         // Burned-in subtitles found by the text detector: blurred on the source picture (before
         // flip/crop/scale, so the blur stays on the text), only while they show.
@@ -1837,6 +1878,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             if (tb) {
                 filterComplex.push(...tb.parts);
                 videoInTag = tb.outTag;
+                graphCuts.push(filterComplex.length);
                 console.log(`[Render] Blurring on-screen subtitles: ${tb.segments} time range(s) in ${tb.boxes} box(es)`);
             }
         }
@@ -1877,6 +1919,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             console.log(`[Render] Video Color & Geometry Filters applied: ${vFilters.join(',')}`);
             filterComplex.push(`[${videoInTag}]${vFilters.join(',')}[v_proc]`);
             videoInTag = 'v_proc';
+            graphCuts.push(filterComplex.length);
         }
 
         // Aspect ratio / Resolution scaling
@@ -2115,7 +2158,9 @@ async function renderVideo(options, onProgress, onComplete, onError) {
             const idx = nextInputIndex++;
             args.push('-i', brandLogo.path);
             filterComplex.push(`[${idx}:v]scale=${g.w}:-2,format=rgba,colorchannelmixer=aa=${g.alpha}[logo_img]`);
-            filterComplex.push(`[${finalVideoTag}][logo_img]overlay=x=${g.x}:y=${g.y}:eof_action=repeat:format=auto[final_video_logo]`);
+            // In the video's own colour format. "auto" took the logo's (RGB): every 1080p frame was
+            // turned into RGB and back for it, slower and a little less sharp everywhere (43 dB).
+            filterComplex.push(`[${finalVideoTag}][logo_img]overlay=x=${g.x}:y=${g.y}:eof_action=repeat:format=yuv420[final_video_logo]`);
             finalVideoTag = 'final_video_logo';
             console.log(`[Render] Logo: ${path.basename(brandLogo.path)} ${brandLogo.corner || 'tr'}, ${g.w}px wide, ${Math.round(g.alpha * 100)}%`);
         } else if (brandLogo) {
@@ -2197,16 +2242,8 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         }
         const progressDuration = totalDuration || videoDuration;
 
-        // A long graph (one blur per on-screen subtitle box) goes in a file: Windows cuts a
-        // command line off at 32K characters.
-        const filterGraph = filterComplex.join(';');
-        if (filterGraph.length > 8000) {
-            const graphFile = path.join(tempDir, 'filter_graph.txt');
-            fs.writeFileSync(graphFile, filterGraph, 'utf8');
-            args.push('-/filter_complex', graphFile);
-        } else {
-            args.push('-filter_complex', filterGraph);
-        }
+        // With clips joined in, one graph as before: its concat takes the picture and the sound in turn.
+        await addFilterGraphs(args, filterComplex, options._oneGraph || brandClips.length ? [] : graphCuts, tempDir);
         args.push('-map', `[${finalVideoTag}]`);
         args.push('-map', `[${finalAudioTag}]`);
         if (softSrtInputIndex >= 0) {
@@ -2290,6 +2327,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                         ...options,
                         _job: job,
                         _noHwDecode: true,
+                        _oneGraph: true,
                         _outputPreexisted: outputPreexisted
                     }, onProgress, (out, info) => {
                         _hwDecodeBroken = true;
@@ -2311,6 +2349,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                         _job: job,
                         encoder: 'libx264',
                         _isRetry: true,
+                        _oneGraph: true,
                         _outputPreexisted: outputPreexisted
                     }, onProgress, onComplete, onError);
                 }
@@ -2361,6 +2400,7 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                     _job: job,
                     encoder: 'libx264',
                     _isRetry: true,
+                    _oneGraph: true,
                     _outputPreexisted: outputPreexisted
                 }, onProgress, onComplete, onError);
             }

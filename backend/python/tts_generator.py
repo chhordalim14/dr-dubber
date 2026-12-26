@@ -188,6 +188,50 @@ def _run_quiet(cmd, **kwargs):
     return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **kwargs)
 
+# Two FFmpeg starts per line (decode, encode) cost ~0.2 s on a quiet PC but 2.3 s while exports and
+# Isolate BGM ran beside it, with Microsoft's own answer still 0.8 s (2026-12-26): a series' voices
+# came at 50 a minute instead of 105. libsndfile does both inside this process in ~0.02 s. Without
+# it (an older python_env), or for a clip it can't read, FFmpeg does it as before.
+_soundfile = None
+
+def _get_soundfile():
+    """The soundfile module when it can read and write MP3, else None. DR_TTS_TRIM=ffmpeg: never."""
+    global _soundfile
+    if _soundfile is None:
+        _soundfile = False
+        if os.environ.get("DR_TTS_TRIM", "") != "ffmpeg":
+            try:
+                import numpy  # noqa: F401 - soundfile only fails without it at the first read
+                import soundfile
+                if "MP3" in soundfile.available_formats():
+                    _soundfile = soundfile
+            except Exception:
+                pass
+    return _soundfile or None
+
+def _decode_in_process(sf, path):
+    """(samples, sample_rate) of a mono clip, or None: FFmpeg reads it then."""
+    try:
+        data, sample_rate = sf.read(path, dtype="int16")
+        if data.ndim != 1 or not len(data):
+            return None
+        samples = array("h")
+        samples.frombytes(data.tobytes())
+        return samples, int(sample_rate)
+    except Exception:
+        return None
+
+def _encode_in_process(sf, samples, ranges, sample_rate, out_path):
+    """Writes the kept ranges as MP3. False: FFmpeg writes it then."""
+    try:
+        import numpy as np
+        pcm = np.frombuffer(samples, dtype=np.int16)
+        sf.write(out_path, np.concatenate([pcm[start:end] for start, end in ranges]), sample_rate,
+                 format="MP3", subtype="MPEG_LAYER_III")
+        return os.path.getsize(out_path) > 0
+    except Exception:
+        return False
+
 def find_speech_spans(samples, sample_rate):
     """[(start, end)] sample ranges that are louder than the threshold, joined across gaps shorter than TRIM_MIN_SILENCE."""
     threshold = max(1, int(round(32768 * (10 ** (TRIM_THRESHOLD_DB / 20.0)))))
@@ -243,24 +287,30 @@ def trim_silence(path, ffmpeg=None):
     result = {"trimmed": False, "duration": None, "original_duration": None, "reason": ""}
     tmp_path = path + ".trim.tmp"
     try:
-        ffmpeg = ffmpeg or find_ffmpeg()
-        if not ffmpeg:
-            result["reason"] = "ffmpeg not found"
-            log_stderr(f"[TTS trim] kept original (ffmpeg not found): {path}")
-            return result
+        sf = _get_soundfile()
+        decoded = _decode_in_process(sf, path) if sf else None
+        if decoded:
+            samples, sample_rate = decoded
+        else:
+            sf = None
+            ffmpeg = ffmpeg or find_ffmpeg()
+            if not ffmpeg:
+                result["reason"] = "ffmpeg not found"
+                log_stderr(f"[TTS trim] kept original (ffmpeg not found): {path}")
+                return result
 
-        # Decode to 16-bit mono PCM at the clip's own sample rate; the rate comes from the stream header.
-        dec = _run_quiet([ffmpeg, "-hide_banner", "-nostdin", "-i", path, "-vn", "-ac", "1", "-f", "s16le", "-acodec", "pcm_s16le", "pipe:1"])
-        header = dec.stderr.decode("utf-8", "replace")
-        rate_match = re.search(r"Audio:.*?(\d+) Hz", header)
-        if dec.returncode != 0 or not dec.stdout or not rate_match:
-            raise RuntimeError(f"decode failed (exit {dec.returncode})")
-        sample_rate = int(rate_match.group(1))
-        samples = array("h")
-        pcm = dec.stdout[:len(dec.stdout) - (len(dec.stdout) % 2)]
-        samples.frombytes(pcm)
-        if sys.byteorder == "big":
-            samples.byteswap()
+            # Decode to 16-bit mono PCM at the clip's own sample rate; the rate comes from the stream header.
+            dec = _run_quiet([ffmpeg, "-hide_banner", "-nostdin", "-i", path, "-vn", "-ac", "1", "-f", "s16le", "-acodec", "pcm_s16le", "pipe:1"])
+            header = dec.stderr.decode("utf-8", "replace")
+            rate_match = re.search(r"Audio:.*?(\d+) Hz", header)
+            if dec.returncode != 0 or not dec.stdout or not rate_match:
+                raise RuntimeError(f"decode failed (exit {dec.returncode})")
+            sample_rate = int(rate_match.group(1))
+            samples = array("h")
+            pcm = dec.stdout[:len(dec.stdout) - (len(dec.stdout) % 2)]
+            samples.frombytes(pcm)
+            if sys.byteorder == "big":
+                samples.byteswap()
         total = len(samples)
         result["original_duration"] = round(total / float(sample_rate), 3)
 
@@ -276,13 +326,17 @@ def trim_silence(path, ffmpeg=None):
             result["reason"] = "nothing to trim"
             return result
 
-        trimmed_pcm = b"".join(samples[start:end].tobytes() if sys.byteorder == "little" else _swapped(samples[start:end]) for start, end in ranges)
-        enc = _run_quiet([ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
-                          "-f", "s16le", "-ar", str(sample_rate), "-ac", "1", "-i", "pipe:0",
-                          "-c:a", "libmp3lame", "-b:a", TRIM_BITRATE, "-ar", str(sample_rate), "-ac", "1",
-                          "-f", "mp3", tmp_path], input=trimmed_pcm)
-        if enc.returncode != 0 or not os.path.isfile(tmp_path) or os.path.getsize(tmp_path) == 0:
-            raise RuntimeError(f"encode failed (exit {enc.returncode}): {enc.stderr.decode('utf-8', 'replace').strip()[:300]}")
+        if not (sf and _encode_in_process(sf, samples, ranges, sample_rate, tmp_path)):
+            ffmpeg = ffmpeg or find_ffmpeg()
+            if not ffmpeg:
+                raise RuntimeError("ffmpeg not found")
+            trimmed_pcm = b"".join(samples[start:end].tobytes() if sys.byteorder == "little" else _swapped(samples[start:end]) for start, end in ranges)
+            enc = _run_quiet([ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+                              "-f", "s16le", "-ar", str(sample_rate), "-ac", "1", "-i", "pipe:0",
+                              "-c:a", "libmp3lame", "-b:a", TRIM_BITRATE, "-ar", str(sample_rate), "-ac", "1",
+                              "-f", "mp3", tmp_path], input=trimmed_pcm)
+            if enc.returncode != 0 or not os.path.isfile(tmp_path) or os.path.getsize(tmp_path) == 0:
+                raise RuntimeError(f"encode failed (exit {enc.returncode}): {enc.stderr.decode('utf-8', 'replace').strip()[:300]}")
         # Atomic swap: a reader never sees a half-written clip, and a failed swap leaves the original.
         os.replace(tmp_path, path)
         result["trimmed"] = True

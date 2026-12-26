@@ -656,12 +656,58 @@ def separate_ffmpeg(input_audio, output_dir):
         sys.stderr.write(f"[FFmpeg] exception: {e}\n")
         return None
 
+def torch_has_nvidia(demucs_python):
+    """Whether the Demucs Python's torch can use an NVIDIA GPU on this PC, told by its files:
+    starting torch to ask takes seconds on every tab."""
+    env_dir = os.path.dirname(os.path.abspath(demucs_python))
+    if os.path.basename(env_dir).lower() == "scripts":
+        env_dir = os.path.dirname(env_dir)
+    cuda_torch = os.path.isfile(os.path.join(env_dir, "Lib", "site-packages", "torch", "lib", "torch_cuda.dll"))
+    driver = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvcuda.dll")
+    return cuda_torch and os.path.isfile(driver)
+
+
+def remove_music_directml(demucs_python, bgm_path, output_path, model_dir, threads, keep):
+    """
+    Remove music on the GPU of a Windows PC whose torch can't use it (Intel, AMD): the same
+    model through DirectML, in this process (music_onnx.py). The first time, the Demucs
+    Python turns the model into the file it needs. Returns (result, None), or (None, why):
+    why is None when there was no such GPU to try.
+    """
+    try:
+        import music_onnx
+        if not music_onnx.has_gpu() or torch_has_nvidia(demucs_python):
+            return None, None
+        free = music_onnx.free_ram()
+        if free is not None and free < music_onnx.MIN_FREE_BYTES:
+            raise RuntimeError(f"only {free / 1e9:.1f} GB of RAM free, the GPU needs {music_onnx.MIN_FREE_BYTES / 1e9:.0f}")
+        if music_onnx.load_check(model_dir) is None:
+            sys.stderr.write("[Remove music] preparing the music model for the GPU (only the first time)\n")
+            sys.stderr.flush()
+            res = subprocess.run(
+                [demucs_python, os.path.join(_SCRIPT_DIR, "music_remover.py"), "--export-onnx", "--model-dir", model_dir],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                env=demucs_env(demucs_python, threads), timeout=900)
+            lines = [l for l in res.stdout.splitlines() if l.startswith("{")]
+            made = json.loads(lines[-1]) if lines else {"error": error_tail(res.stderr)}
+            if not made.get("success"):
+                raise RuntimeError(f"the music model could not be prepared for the GPU: {made.get('error')}")
+        music_onnx.remove_music(bgm_path, output_path, model_dir, get_ffmpeg_executable(), threads, keep)
+        return {"success": True, "bgm": os.path.abspath(output_path), "device": "dml", "keep": keep}, None
+    except Exception as e:
+        why = str(e) or type(e).__name__
+        sys.stderr.write(f"[Remove music] not on the GPU ({why}): running with Demucs' torch\n")
+        sys.stderr.flush()
+        return None, why
+
+
 def remove_music(bgm_path, output_dir, model_dir, demucs_folder=None, device=None, threads=None, keep="sfx"):
     """
     Second pass for "Remove music from BGM": music_remover.py takes the music
     out of a finished BGM stem and keeps the sound effects (keep="music": keeps
     only the music instead). It needs torch, so it runs in the Demucs Python;
-    its "[music] n/N" progress is passed on.
+    its "[music] n/N" progress is passed on. On a Windows GPU that torch can't use
+    it runs in this process instead (remove_music_directml).
     """
     demucs_python = find_demucs_python(demucs_folder)
     if not demucs_python:
@@ -683,6 +729,11 @@ def remove_music(bgm_path, output_dir, model_dir, demucs_folder=None, device=Non
     # One at a time on this PC: Demucs took 3.7 GB a tab on Apple's GPU (1.9 GB on the CPU),
     # and Isolate BGM All runs two tabs at once - two of them together filled a 16 GB Mac.
     with one_at_a_time("music", "[Remove music] waiting for another tab's Remove music to finish (one at a time: each needs several GB of RAM)"):
+        gpu_error = None
+        if device != "cpu":
+            done, gpu_error = remove_music_directml(demucs_python, bgm_path, os.path.join(job_dir, "accompaniment.wav"), model_dir, threads, keep)
+            if done:
+                return done
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=demucs_env(demucs_python, threads))
         except Exception as e:
@@ -703,6 +754,8 @@ def remove_music(bgm_path, output_dir, model_dir, demucs_folder=None, device=Non
         result = {"success": False, "error": error_tail("".join(other)) or f"exit code {proc.returncode}, no result"}
     if not result.get("success"):
         result["error"] = f"Remove music could not run ({result.get('error') or 'unknown error'})"
+    elif gpu_error and result.get("device") == "cpu":
+        result.setdefault("gpuError", gpu_error)  # the server logs why the CPU did the work
     return result
 
 def ml_failure(engines):

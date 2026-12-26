@@ -21,10 +21,10 @@ module.exports = function createEpisodesRouter({ episodeJoiner }) {
     });
 
     router.post('/join', async (req, res) => {
-        const { parts, outDir, seriesName, partNumbers, fileName } = req.body || {};
+        const { parts, outDir, seriesName, partNumbers, fileName, soundAhead } = req.body || {};
         if (!outDir || typeof outDir !== 'string' || isNetworkPath(outDir)) return res.json({ success: false, error: 'No output folder' });
         try {
-            const jobId = await episodeJoiner.start({ parts, outDir: resolveLocalFilePath(outDir) || outDir, seriesName, partNumbers, fileName });
+            const jobId = await episodeJoiner.start({ parts, outDir: resolveLocalFilePath(outDir) || outDir, seriesName, partNumbers, fileName, soundAhead });
             res.json({ success: true, jobId });
         } catch (e) {
             res.json({ success: false, error: e.message });

@@ -758,7 +758,7 @@ app.post('/api/batch-result/save', (req, res) => {
 });
 
 // --- BGM ISOLATION ---
-const { cacheKeyForFile, lookupCachedStems, storeStems, pruneBgmCache, jobStatusFor, pickSeparatorThreads, killProcessTree, separatorDeviceNote } = require('./lib/bgm-cache');
+const { cacheKeyForFile, lookupCachedStems, storeStems, pruneBgmCacheDefault, earlyStemsHold, jobStatusFor, pickSeparatorThreads, killProcessTree, separatorDeviceNote } = require('./lib/bgm-cache');
 // Engines: MDX-Net (the default: UVR's Voc_FT model on onnxruntime, shipped
 // with the app; cleanest BGM in our tests, ~4-5 min per 9-minute tab on CPU),
 // Spleeter 2stems and Demucs htdemucs (each needs its own Python install) and
@@ -940,7 +940,7 @@ async function removeMusicFromBgm(jobId, bgmPath, vocalPath, extra, music) {
 const FFMPEG_STEMS_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 function pruneSeparatedFolders() {
     try {
-        const removed = pruneBgmCache(SEPARATED_DIR, 14 * 24 * 60 * 60 * 1000, Date.now(), 4 * 1024 * 1024 * 1024);
+        const removed = pruneBgmCacheDefault(SEPARATED_DIR);
         if (removed) console.log(`[BGM cache] Removed ${removed} unused entr${removed === 1 ? 'y' : 'ies'}.`);
         const workRoot = path.join(SEPARATED_DIR, 'bgm-work');
         if (fs.existsSync(workRoot)) {
@@ -1088,6 +1088,12 @@ app.post('/api/remove-vocals', upload.any(), async (req, res) => {
 
     let engine = req.body.engine;
     if (!BGM_ENGINES.includes(engine)) engine = DEFAULT_BGM_ENGINE;
+    // The next part of a series, isolated ahead (studio-main.js startEarlyPrep): only when it
+    // is kept for that part and the disk has room.
+    if (req.body.early === true) {
+        const hold = earlyStemsHold({ separatedDir: SEPARATED_DIR, engine });
+        if (hold) return res.json({ success: false, skipped: true, error: hold });
+    }
     const cacheKey = (sourcePath && engine !== 'ffmpeg') ? cacheKeyForFile(sourcePath, engine, bgmEngineModel(engine)) : null;
     const removeMusic = req.body.removeMusic === true || req.body.removeMusic === 'true';
     const bgmKeep = BGM_KEEP_CHOICES.includes(req.body.bgmKeep) ? req.body.bgmKeep : 'sfx';

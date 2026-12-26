@@ -88,9 +88,9 @@ print(json.dumps({
     assert.equal(out.threads, '4', 'still limited to its share of the CPU');
 });
 
-test('both ways the Demucs Python is started use demucs_env', () => {
+test('every way the Demucs Python is started uses demucs_env', () => {
     const src = fs.readFileSync(path.join(PYDIR, 'vocal_separator.py'), 'utf8');
-    assert.equal((src.match(/env=demucs_env\(demucs_python, threads\)/g) || []).length, 2);
+    assert.equal((src.match(/env=demucs_env\(demucs_python, threads\)/g) || []).length, 3); // Demucs, Remove music, its model made for the GPU
     assert.doesNotMatch(src, /demucs_python[^\n]*env=thread_env\(/);
 });
 

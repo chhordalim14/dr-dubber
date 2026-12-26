@@ -14,6 +14,27 @@ const CACHE_FOLDER = 'bgm-cache';
 const BGM_FILE = 'accompaniment.wav';
 const VOCAL_FILE = 'vocals.wav';
 const META_FILE = 'meta.json';
+const GB = 1024 ** 3;
+// Stems used this recently belong to a part that is being dubbed, waiting for its export, or
+// prepared early (Dub Whole Series): three parts of 8 tabs are ~8 GB, over the cache's 4 GB, and
+// pruning for size took the oldest first - the ones an export was about to read.
+const IN_USE_MS = 3 * 60 * 60 * 1000;
+// ...unless the disk is this short of room: then size wins, as before.
+const IN_USE_MIN_FREE = 20 * GB;
+// The next part's stems are only made early with this much room left.
+const EARLY_MIN_FREE = 25 * GB;
+
+function freeBytes(dir) {
+    try { const st = fs.statfsSync(dir); return st.bavail * st.bsize; } catch (e) { return null; }
+}
+
+// Why the next part's BGM is not isolated early, or null. FFmpeg's own separation is not
+// cached, so doing it early would only do it twice.
+function earlyStemsHold({ separatedDir, engine, free = freeBytes(separatedDir) }) {
+    if (engine === 'ffmpeg') return 'FFmpeg separation is not kept for later';
+    if (free !== null && free < EARLY_MIN_FREE) return `only ${(free / GB).toFixed(0)} GB free on the disk`;
+    return null;
+}
 
 // Anything that changes the sound of the stems is part of the key: the file
 // itself (path, size and modified time - a re-split tab with the same name gets
@@ -92,7 +113,7 @@ function storeStems(separatedDir, key, { bgm, vocal, method, source }) {
         fs.writeFileSync(path.join(tmpDir, META_FILE), JSON.stringify({ method: method || null, source: source || null, created: Date.now() }));
         fs.rmSync(finalDir, { recursive: true, force: true });
         fs.renameSync(tmpDir, finalDir);
-        try { pruneBgmCache(separatedDir, 14 * 24 * 60 * 60 * 1000, Date.now(), 4 * 1024 * 1024 * 1024); } catch (e) {}
+        try { pruneBgmCacheDefault(separatedDir); } catch (e) {}
         return { bgm: path.join(finalDir, BGM_FILE), vocal: path.join(finalDir, VOCAL_FILE), method: method || null };
     } catch (e) {
         // Put the stems back where the caller expects them before giving up.
@@ -121,7 +142,8 @@ function dirSizeBytes(dir) {
 // are deleted (and so are leftovers from crashed or stopped runs).
 // If maxBytes is provided (> 0), least recently used stems are pruned until
 // total cache size is within budget.
-function pruneBgmCache(separatedDir, maxAgeMs, now = Date.now(), maxBytes = 0) {
+// Entries used in the last keepRecentMs are not pruned for size.
+function pruneBgmCache(separatedDir, maxAgeMs, now = Date.now(), maxBytes = 0, keepRecentMs = 0) {
     const root = path.join(separatedDir, CACHE_FOLDER);
     let removed = 0;
     let names = [];
@@ -146,7 +168,7 @@ function pruneBgmCache(separatedDir, maxAgeMs, now = Date.now(), maxBytes = 0) {
         if (totalBytes > maxBytes) {
             validEntries.sort((a, b) => a.lastUse - b.lastUse);
             for (const entry of validEntries) {
-                if (totalBytes <= maxBytes) break;
+                if (totalBytes <= maxBytes || now - entry.lastUse < keepRecentMs) break; // oldest first: the rest are newer
                 try {
                     fs.rmSync(entry.dir, { recursive: true, force: true });
                     removed++;
@@ -156,6 +178,12 @@ function pruneBgmCache(separatedDir, maxAgeMs, now = Date.now(), maxBytes = 0) {
         }
     }
     return removed;
+}
+
+// The cache's usual prune: 14 days, 4 GB, stems in use kept while the disk has room.
+function pruneBgmCacheDefault(separatedDir, { now = Date.now(), free = freeBytes(separatedDir) } = {}) {
+    const keepRecentMs = free === null || free >= IN_USE_MIN_FREE ? IN_USE_MS : 0;
+    return pruneBgmCache(separatedDir, 14 * 24 * 60 * 60 * 1000, now, 4 * GB, keepRecentMs);
 }
 
 // /api/bgm-job-status answer. An id the server never saw (or forgot after a
@@ -217,6 +245,8 @@ module.exports = {
     lookupCachedStems,
     storeStems,
     pruneBgmCache,
+    pruneBgmCacheDefault,
+    earlyStemsHold,
     jobStatusFor,
     pickSeparatorThreads,
     killProcessTree,

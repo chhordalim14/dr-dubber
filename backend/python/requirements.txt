@@ -1,1 +1,6 @@
 edge-tts>=7.3.1
+# Trims each voice clip inside the TTS worker (tts_generator.py); FFmpeg does it without them.
+# Installed with --no-deps (setup_python_env.bat): numpy is pinned in requirements-textdetect.txt.
+soundfile==0.13.1
+cffi==2.1.1
+pycparser==3.12

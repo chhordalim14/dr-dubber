@@ -54,6 +54,26 @@ describe('episode joiner', { skip }, () => {
         assert.deepEqual(r.files.map((f) => f.name), ['E01.mp3', 'E02.flac', 'E03.wma']);
     });
 
+    test("the next join's sound is made during this one: the same file, nothing left behind, and Stop stops it", async () => {
+        const files = [path.join(vdir, 'E02.mp4'), path.join(vdir, 'E01.mp4')], dir = path.join(root, 'ahead');
+        const run = async (fileName, parts, soundAhead) => { const id = await joiner.start({ parts: [parts], outDir: dir, seriesName: 'A', fileName, soundAhead }); return { id, st: await waitJob(() => joiner.status(id)) }; };
+        const sound = (p) => execFileSync(FF, ['-v', 'error', '-i', p, '-map', '0:a', '-f', 'md5', '-']).toString();
+        const plain = await run('plain', files);
+        await run('full', [path.join(vdir, 'E01.mp4')], files);
+        assert.equal(fs.readdirSync(dir).filter((n) => /^\.join_tmp_.*_sound$/.test(n)).length, 1, 'made meanwhile');
+        const logo = await run('logo', files);
+        assert.deepEqual([plain.st.status, logo.st.status, logo.st.parts[0].percent], ['done', 'done', 100]);
+        assert.equal(sound(logo.st.parts[0].outPath), sound(plain.st.parts[0].outPath));
+        const left = async () => { for (let i = 0; i < 40; i++) { if (!fs.readdirSync(dir).some((n) => n.startsWith('.join_tmp_'))) return false; await new Promise((r) => setTimeout(r, 100)); } return fs.readdirSync(dir); };
+        assert.equal(await left(), false);
+        // Its files can't be read: that join makes its own sound (and says what is wrong itself).
+        await run('full2', [path.join(vdir, 'E01.mp4')], [path.join(vdir, 'gone.mp4')]);
+        const id = await joiner.start({ parts: [files], outDir: dir, seriesName: 'A', fileName: 'stopped', soundAhead: [path.join(vdir, 'E01.mp4')] });
+        joiner.cancel(id);
+        assert.equal((await waitJob(() => joiner.status(id))).status, 'cancelled');
+        assert.equal(await left(), false, 'Stop drops the sound made ahead too');
+    });
+
     test('parts are named by their real number (a background job for parts 2 and 3 must not write _part01)', async () => {
         await join([[path.join(vdir, 'E01.mp4')]], [1]);
         const st = await join([[path.join(vdir, 'E02.mp4')], [path.join(vdir, 'E01.mp4')]], [2, 3]);

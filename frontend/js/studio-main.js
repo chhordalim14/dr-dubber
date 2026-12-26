@@ -17200,6 +17200,7 @@
     let stopSeriesBackgroundExport = () => { }; // set by Dub Whole Series below
     let stopSeriesBackgroundIsolate = () => { }; // set by Dub Whole Series below
     let stopSeriesEarlyTranscribe = () => { }; // set by Dub Whole Series below
+    let stopSeriesEarlyPrep = () => { }; // set by Dub Whole Series below
     let forgetSeriesPlan = () => { }; // set by Dub Whole Series below: drops the planned series
     let clearAllWorkspace = async () => { }; // set by Clear All Data below (Dub Whole Series calls it too)
 
@@ -17915,6 +17916,8 @@
       // indices }, kept across a reload), so part 1 is dubbed as soon as it is joined.
       let bgJoinProgress = null; // { [partIndex]: backend part status } while that job runs
       let earlyRun = null; // the next part cut / transcribed ahead: { index, ctrl, split, promise, phase, done, total, splitJobId } (startEarlyTranscribe)
+      const earlyPreps = new Set(); // parts whose subtitles / BGM are found ahead (startEarlyPrep): { index, stopped, phase, done, total, detectJobs, bgmJobs, promise }
+      const earlyPrepOf = (k) => [...earlyPreps].find((p) => p.index === k) || null;
       let bgPoll = null;
       let bgPollJob = null; // the plan.bgJoin that bgPoll is watching
       const joiningIndices = () => (plan?.bgJoin ? plan.bgJoin.indices.filter((k) => plan.parts[k].status === "planned") : []);
@@ -18178,6 +18181,11 @@
             state = pill("info", `transcribing early ${earlyRun.done}/${earlyRun.total}`, "Transcribed while the part before is voiced - its Transcribe step will find these ready.");
             bar = earlyRun.total ? Math.round(earlyRun.done / earlyRun.total * 100) : 0;
           }
+          else if (earlyPrepOf(i)) {
+            const prep = earlyPrepOf(i);
+            state = pill("info", `${prep.phase === "bgm" ? "isolating BGM" : "finding subtitles"} early ${prep.done}/${prep.total}`, "Done while the part before is dubbed - its own steps will find these ready.");
+            bar = Math.round(prep.done / prep.total * 100);
+          }
           else state = pill("wait", episodeTabsShown() ? "waiting" : "joined, waiting");
           const tabs = episodeTabsShown() && p.episodes ? p.episodes
             : Math.max(1, Math.min(MAX_PROJECT_TABS, Math.round(p.duration / (splitMinutes() * 60))));
@@ -18429,6 +18437,7 @@
           if (e && e.seriesStopped) showToast("Dub Whole Series stopped. Open it and press Continue to pick up where it stopped.", "warning");
           else {
             console.error("[Dub Whole Series]", e);
+            stopSeriesEarlyPrep(); // paused: nothing heavy goes on with no Stop button for it
             const wait = scheduleAutoResume(e);
             showToast(wait
               ? `Dub Whole Series paused: ${e.message} Hands-free continues by itself in ${Math.round(wait / 60000)} min.`
@@ -18680,6 +18689,7 @@
           }
           piecesReady();
           if (ctrl.signal.aborted || !pieces?.length) return;
+          startEarlyPrep(k, i, pieces);
           job.phase = "transcribing";
           job.total = pieces.length;
           render();
@@ -18697,7 +18707,89 @@
           render();
         });
       }
+      // ── The next part's subtitles and BGM, found early ──
+      // Both only need the pieces, and the server keeps both per file, so the part's own steps find
+      // them ready. Waiting for them held every part up (2026-12-22/24: 2-4.5 min reading the
+      // subtitles before Match could start, and up to 7 min for the BGM after the last voice).
+      // The BGM waits until part `current` has its own: two isolations beside each other would slow
+      // the one that is needed first. When part k opens, no new piece is started here; its own run
+      // waits for the one or two under way (runPart's startIsolate) instead of doing them twice.
+      // Best-effort: what is not done here is done by the part's own steps.
+      function startEarlyPrep(k, current, pieces) {
+        if (earlyPrepOf(k)) return;
+        const prep = { index: k, stopped: false, phase: "subtitles", done: 0, total: pieces.length, detectJobs: new Set(), bgmJobs: new Set(), promise: null };
+        earlyPreps.add(prep);
+        const over = () => prep.stopped || !plan || plan.current === k; // stopped, or the part has begun
+        const counts = { lines: 0, bgm: 0 };
+        const detect = async (file) => {
+          const r = await postJson(`${API}/detect-text`, { videoPath: file });
+          if (!r.success) return;
+          prep.detectJobs.add(r.jobId);
+          let st = r;
+          while (!over() && (st.status === "queued" || st.status === "running")) {
+            await sleep(2000);
+            st = await getJson(`${API}/detect-text-status?jobId=${encodeURIComponent(r.jobId)}`);
+          }
+          if (st.status === "done") { counts.lines++; prep.done++; render(); }
+        };
+        // Resolves false when the rest is not worth trying (skipped, failed, or not the ML engine).
+        const isolate = async (file, parallelJobs) => {
+          const jobId = `bgm_early_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const r = await postJson(`${API}/remove-vocals`, { videoPath: file, jobId, ...bgmIsolateSettings(), parallelJobs, early: true });
+          if (!r.success) {
+            if (r.skipped) console.log(`[Dub Whole Series] Part ${k + 1}'s BGM is not isolated early: ${r.error}`);
+            return false;
+          }
+          prep.bgmJobs.add(jobId);
+          try {
+            for (;;) {
+              if (prep.stopped) return false;
+              const st = await getJson(`${API}/bgm-job-status?jobId=${encodeURIComponent(jobId)}`);
+              if (st.status !== "processing") {
+                if (st.status !== "done" || st.method === "ffmpeg_fallback") return false;
+                counts.bgm++;
+                prep.done++;
+                render();
+                return true;
+              }
+              await sleep(2500);
+            }
+          } finally {
+            prep.bgmJobs.delete(jobId);
+          }
+        };
+        const currentHasBgm = () => !wanted("isolate") || plan.current !== current || bgIsolatedPart === current || plan.stepState?.isolate?.state === "done";
+        prep.promise = (async () => {
+          if (wanted("match") || wanted("blurtext")) await Promise.all(pieces.map((f) => detect(f).catch(() => { })));
+          while (!over() && !currentHasBgm()) await sleep(2000);
+          if (over() || !wanted("isolate")) return;
+          prep.phase = "bgm";
+          prep.done = 0;
+          render();
+          const left = pieces.slice();
+          const atOnce = Math.min(left.length, await bgmTabsAtOnce());
+          await Promise.all(Array.from({ length: atOnce }, async () => {
+            while (left.length && !over() && wanted("isolate")) {
+              if (!(await isolate(left.shift(), atOnce))) left.length = 0;
+            }
+          }));
+        })().catch((e) => {
+          if (!prep.stopped) console.warn("[Dub Whole Series] Preparing the next part early stopped:", e.message);
+        }).finally(() => {
+          earlyPreps.delete(prep);
+          if (!prep.stopped) console.log(`[Dub Whole Series] Part ${k + 1} prepared early: subtitles found in ${counts.lines}, BGM isolated in ${counts.bgm} of ${pieces.length} tab(s)`);
+          render();
+        });
+      }
+      stopSeriesEarlyPrep = () => {
+        for (const prep of earlyPreps) {
+          prep.stopped = true;
+          prep.detectJobs.forEach((jobId) => postJson(`${API}/cancel-detect-text`, { jobId }).catch(() => { }));
+          prep.bgmJobs.forEach((jobId) => postJson(`${API}/cancel-remove-vocals`, { jobId }).catch(() => { }));
+        }
+      };
       stopSeriesEarlyTranscribe = () => {
+        stopSeriesEarlyPrep(); // the pieces it reads are the early run's
         const job = earlyRun;
         if (!job) return;
         earlyRun = null;
@@ -19051,19 +19143,25 @@
       // engine, and if any still went wrong the series pauses instead of exporting them.
       // Started by runPart while the part is transcribed and voiced; the step waits for it.
       let bgIsolate = null; // { promise } while that isolation runs
-      function startBackgroundIsolate() {
+      let bgIsolatedPart = -1; // the part whose own isolation ended: the next part's may start (startEarlyPrep)
+      // after: this part's pieces still being isolated early - waited for, not done twice.
+      function startBackgroundIsolate(after = null) {
         if (bgIsolate || isIsolatingBgmAll) return;
-        const job = { startedAt: Date.now(), ms: 0 };
-        job.promise = isolateBgmAllProjects({ quiet: true })
+        const part = plan.current;
+        const job = { startedAt: Date.now(), ms: 0, stopped: false };
+        job.promise = (after ? after.then(() => (job.stopped ? null : isolateBgmAllProjects({ quiet: true }))) : isolateBgmAllProjects({ quiet: true }))
           .catch(() => null)
           .finally(() => {
             job.ms = Date.now() - job.startedAt;
+            if (!job.stopped) bgIsolatedPart = part;
             if (bgIsolate === job) bgIsolate = null;
           });
         bgIsolate = job;
       }
       stopSeriesBackgroundIsolate = () => {
-        if (bgIsolate && isIsolatingBgmAll) isolateBgmAllProjects({ skipConfirm: true, quiet: true });
+        if (!bgIsolate) return;
+        bgIsolate.stopped = true;
+        if (isIsolatingBgmAll) isolateBgmAllProjects({ skipConfirm: true, quiet: true });
       };
 
       async function isolateStep() {
@@ -19211,6 +19309,7 @@
           const restored = restoreTabsCheckpoint(saved);
           if (restored) showToast(`Part ${i + 1}: ${restored} tab(s) opened as they were when the app closed - only what was left is done.`, "success");
         }
+        bgIsolatedPart = -1; // not isolated yet in this run (an earlier series' part had the same number)
         // The subtitles are found while the part is transcribed and voiced (CPU work beside
         // network work); the "blurtext" step at the end only waits for it.
         // (Match Subtitles to Video uses the same lines, right after Transcribe.)
@@ -19222,7 +19321,7 @@
           const run = seriesRun;
           const startIsolate = () => {
             if (seriesRun !== run || run.stopped || plan?.current !== i || plan.stepState?.isolate || !piecesOpen()) return;
-            startBackgroundIsolate();
+            startBackgroundIsolate(earlyPrepOf(i)?.promise);
           };
           if (finding) finding.then(startIsolate);
           else startIsolate();
@@ -19676,8 +19775,9 @@
       }
       // One join of exported videos into outDir/<fileName>.mp4, followed in wholeJoin (its jobId, for
       // Stop; its percent, for the window). Returns the joined file, or null when stopped.
-      async function joinIntoOne(files, fileName, label) {
-        const r = await postJson(`${API}/episodes/join`, { parts: [files], partNumbers: [1], outDir: dirOf(files[0]), seriesName: `${plan.seriesName}_Dubbed`, fileName });
+      // soundAhead: the files of the join right after this one - its sound is made meanwhile.
+      async function joinIntoOne(files, fileName, label, soundAhead = null) {
+        const r = await postJson(`${API}/episodes/join`, { parts: [files], partNumbers: [1], outDir: dirOf(files[0]), seriesName: `${plan.seriesName}_Dubbed`, fileName, ...(soundAhead ? { soundAhead } : {}) });
         if (!r.success) throw new Error(r.error);
         wholeJoin.jobId = r.jobId;
         if (seriesRun?.stopped) postJson(`${API}/episodes/cancel`, { jobId: r.jobId }).catch(() => { }); // Stop came while it started
@@ -19712,7 +19812,7 @@
           wholeJoin = { jobId: null, percent: 0 };
           setLabel("Joining the whole series into one video");
           try {
-            const out = await joinIntoOne(files, `${plan.seriesName}_Dubbed_full`, "Joining the whole series into one video");
+            const out = await joinIntoOne(files, `${plan.seriesName}_Dubbed_full`, "Joining the whole series into one video", logoJoinWanted() ? wholeSeriesLogoFiles() : null);
             if (!out) {
               plan.fullMergeError = "stopped - Continue joins it"; // the series' Stop
               return;
@@ -25841,6 +25941,25 @@
       }
     };
 
+    // What Isolate BGM is asked for, from Settings. The server keeps the stems per file and these,
+    // so Dub Whole Series' early isolation (startEarlyPrep) must send the same.
+    function bgmIsolateSettings() {
+      return {
+        // GPU unless chosen otherwise in Settings (Mac included: see the Settings loader).
+        useGPU: localStorage.getItem("aiDubberUseGPU") !== "false",
+        engine: vocalEngineSetting(),
+        demucsFolder: localStorage.getItem("aiDubberDemucsFolder") || "",
+        demucsSegment: localStorage.getItem("aiDubberDemucsSegment") || "7",
+        spleeterFolder: localStorage.getItem("aiDubberSpleeterFolder") || "",
+        // A local VoxCPM2 server is asked to lend its GPU while this runs.
+        voxServerUrl: typeof voxCmp2Load === "function" ? voxCmp2Load().serverUrl || "" : "",
+        // Settings > Remove music from BGM: the server takes the music out after separating.
+        removeMusic: localStorage.getItem("aiDubberRemoveMusic") === "true",
+        // ...and what it keeps: "sfx" (the sound effects) or "music" (only the music).
+        bgmKeep: localStorage.getItem("aiDubberRemoveMusicKeep") === "music" ? "music" : "sfx",
+      };
+    }
+
     // opts.parallelJobs: how many tabs separate at once (the server gives each its share of the CPU).
     // Returns { success, method, fallbackReason } - method "ffmpeg_fallback" means the ML engine
     // could not run and the BGM is phase cancellation (almost no music on a near-mono mix).
@@ -25875,18 +25994,8 @@
           showToast("Extracting & Isolating BGM (This may take a while)...", "info");
         }
 
-        // GPU unless chosen otherwise in Settings (Mac included: see the Settings loader).
-        const useGPU = localStorage.getItem("aiDubberUseGPU") !== "false";
-        let vocalEngine = vocalEngineSetting();
-        let demucsFolder = localStorage.getItem("aiDubberDemucsFolder") || "";
-        let demucsSegment = localStorage.getItem("aiDubberDemucsSegment") || "7";
-        let spleeterFolder = localStorage.getItem("aiDubberSpleeterFolder") || "";
-        // Settings > Remove music from BGM: the server takes the music out after separating.
-        const removeMusic = localStorage.getItem("aiDubberRemoveMusic") === "true";
-        // ...and what it keeps: "sfx" (the sound effects) or "music" (only the music).
-        const bgmKeep = localStorage.getItem("aiDubberRemoveMusicKeep") === "music" ? "music" : "sfx";
-        // A local VoxCPM2 server is asked to lend its GPU while this runs.
-        const voxServerUrl = typeof voxCmp2Load === "function" ? voxCmp2Load().serverUrl || "" : "";
+        const settings = bgmIsolateSettings();
+        const { useGPU, engine: vocalEngine, demucsFolder, demucsSegment, spleeterFolder, voxServerUrl, removeMusic, bgmKeep } = settings;
 
         let response;
         const localVideoPath = targetProject.videoFilePath || (targetProject.file && targetProject.file.path ? targetProject.file.path : null);
@@ -25899,14 +26008,7 @@
             body: JSON.stringify({
               videoPath: localVideoPath,
               jobId: uniqueJobId,
-              useGPU,
-              engine: vocalEngine,
-              demucsFolder,
-              demucsSegment,
-              spleeterFolder,
-              voxServerUrl,
-              removeMusic,
-              bgmKeep,
+              ...settings,
               parallelJobs: opts.parallelJobs || 1,
             }),
             signal: targetProject.isolateAbortController.signal,

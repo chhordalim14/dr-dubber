@@ -346,6 +346,74 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
         if (code !== 0) throw new Error(`audio encoding failed: ${lastLine(encTail)}`);
     }
 
+    // The sound of a join that comes next, made during this one (start's soundAhead). A join with
+    // its video copied is mostly its sound (one encoder, one thread): Dub Whole Series' full video
+    // and its logo-only copy took 4 and 5.5 minutes one after the other (85 min, 2026-12-26).
+    // Only the sound, about 1.5 MB a minute: the second video's own space is needed after the
+    // first one's parts are deleted, as before.
+    const soundsAhead = new Map(); // key -> { job, done, sec, onProgress }
+    const SOUND_AHEAD_KEEP_MS = 60 * 60 * 1000;
+    function soundKey(files) {
+        try {
+            return JSON.stringify(files.map((f) => { const st = fs.statSync(f); return [path.resolve(f), st.size, st.mtimeMs]; }));
+        } catch (e) { return null; }
+    }
+    function makeSoundAhead(owner, files) {
+        const key = soundKey(files);
+        if (!key || soundsAhead.has(key)) return;
+        const job = { id: crypto.randomUUID(), cancelled: false, partFailed: null, procs: new Set(), outDir: owner.outDir, repairedEpisodes: [], parts: [{ files, found: [], episodes: [], outPath: '' }] };
+        const workDir = path.join(owner.outDir, `.join_tmp_${job.id.slice(0, 8)}_sound`);
+        const ahead = { job, sec: 0, onProgress: null, file: path.join(workDir, 'audio.m4a') };
+        ahead.drop = () => {
+            clearTimeout(ahead.timer);
+            if (soundsAhead.get(key) === ahead) soundsAhead.delete(key);
+            job.cancelled = true;
+            killAll(job);
+            ahead.done.finally(() => fs.rm(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 1000 }, () => { })).catch(() => { });
+        };
+        ahead.done = (async () => {
+            fs.mkdirSync(workDir, { recursive: true });
+            await probeParts(job);
+            const part = job.parts[0];
+            if (aborted(job) || part.status === 'error' || part.audioOnly) throw new Error(part.error || 'not made');
+            await buildPartAudio(job, part, ahead.file, (sec) => {
+                ahead.sec += sec;
+                if (ahead.onProgress) ahead.onProgress(sec);
+            });
+        })();
+        ahead.done.catch(() => { }); // the join that wants it makes its own
+        // Its join never came (stopped, or the disk is full): not kept.
+        ahead.timer = setTimeout(ahead.drop, SOUND_AHEAD_KEEP_MS);
+        if (ahead.timer.unref) ahead.timer.unref();
+        soundsAhead.set(key, ahead);
+        owner.ahead = ahead;
+    }
+    // A part's sound: the one made ahead when there is one, else made now.
+    async function partSound(job, part, outPath, progress) {
+        const ahead = soundsAhead.get(soundKey(part.files));
+        if (ahead) {
+            job.ahead = ahead; // this join's Stop stops it
+            let counted = ahead.sec;
+            progress(counted);
+            ahead.onProgress = (sec) => { counted += sec; progress(sec); };
+            try {
+                await ahead.done;
+                if (aborted(job)) throw new Error('cancelled');
+                fs.renameSync(ahead.file, outPath);
+                job.repairedEpisodes.push(...ahead.job.repairedEpisodes);
+                return;
+            } catch (e) {
+                if (aborted(job)) throw new Error('cancelled');
+                console.warn(`[Join] The sound made ahead can't be used (${e.message}): made again`);
+                progress(-counted);
+            } finally {
+                job.ahead = null;
+                ahead.drop();
+            }
+        }
+        await buildPartAudio(job, part, outPath, progress);
+    }
+
     async function buildPartVideo(job, part, workDir, outPath, progress) {
         const eps = part.episodes;
         // An episode with no picture (an audio file in a video series) is filled with black
@@ -514,7 +582,7 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                 let doneSec = 0;
                 const weight = part.audioOnly ? 1 : 2;
                 const progress = (sec) => {
-                    doneSec += Math.max(0, sec);
+                    doneSec = Math.max(0, doneSec + sec);
                     part.percent = Math.min(99, Math.round(doneSec / (partDur * weight) * 100));
                 };
                 try {
@@ -533,11 +601,15 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                     // Audio and video at the same time; if one fails, the other is stopped.
                     job.partFailed = null;
                     const fail = (e) => {
-                        if (!job.partFailed && !job.cancelled) { job.partFailed = e; killAll(job); }
+                        if (!job.partFailed && !job.cancelled) {
+                            job.partFailed = e;
+                            killAll(job);
+                            if (job.ahead && job.ahead.onProgress) job.ahead.drop(); // the one this part waits for
+                        }
                         throw e;
                     };
                     const halves = await Promise.allSettled([
-                        buildPartAudio(job, part, audioPath, progress).catch(fail),
+                        partSound(job, part, audioPath, progress).catch(fail),
                         buildPartVideo(job, part, workDir, videoPath, progress).catch(fail),
                     ]);
                     if (job.partFailed) throw job.partFailed;
@@ -576,7 +648,8 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
     // partNumbers: each part's number in the series (1-based), for its file name. A job can
     // join any subset (e.g. parts 2 and 3 while part 1 is dubbed), so its own order isn't it.
     // fileName: the output's own name instead (one part only), e.g. a whole series in one video.
-    async function start({ parts, outDir, seriesName, partNumbers, fileName }) {
+    // soundAhead: the files of the join that comes right after this one (its sound is made meanwhile).
+    async function start({ parts, outDir, seriesName, partNumbers, fileName, soundAhead }) {
         if (!Array.isArray(parts) || !parts.length) throw new Error('No parts to join.');
         fs.mkdirSync(outDir, { recursive: true });
         sweepStaleJoinFiles(outDir);
@@ -594,6 +667,7 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                 outPath: path.join(outDir, ownName ? `${ownName}.mp4` : `${safeName}_part${String(number).padStart(2, '0')}.mp4`) });
         }
         jobs.set(job.id, job);
+        if (Array.isArray(soundAhead) && soundAhead.length && soundAhead.length <= MAX_EPISODES_PER_PART) makeSoundAhead(job, soundAhead);
         runJob(job);
         return job.id;
     }
@@ -634,6 +708,7 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
         if (!job) return false;
         job.cancelled = true;
         killAll(job);
+        if (job.ahead) job.ahead.drop();
         return true;
     }
 

@@ -59,7 +59,15 @@ function groupBoxes(segments, width, height) {
     return [...groups.values()].map((g) => ({ ...g, ranges: mergeRanges(g.ranges) }));
 }
 
-const enableExpr = (ranges) => ranges.map(([a, b]) => `between(t,${a.toFixed(2)},${b.toFixed(2)})`).join('+');
+// In brackets of 50: FFmpeg refuses a sum of more than 100 terms ("Cannot allocate memory"), and
+// a long tab can have more separate times than that in one row.
+function enableExpr(ranges) {
+    const terms = ranges.map(([a, b]) => `between(t,${a.toFixed(2)},${b.toFixed(2)})`);
+    if (terms.length <= 50) return terms.join('+');
+    const sums = [];
+    for (let i = 0; i < terms.length; i += 50) sums.push(`(${terms.slice(i, i + 50).join('+')})`);
+    return sums.join('+');
+}
 
 // Boxes whose rows overlap or nearly touch (2% of the height) share one strip: the smallest
 // rectangle around them. All sides stay even, as the boxes' are.

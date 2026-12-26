@@ -190,11 +190,12 @@ describe('the series uses it', () => {
 // has no part (index -1), so the main run did not wait for it: it must never take the part the
 // main run is on, or both split the same file into the same folder.
 describe('startEarlyTranscribe: which part', () => {
-    const fnSrc = cut(main, '      function startEarlyTranscribe(i) {', '      stopSeriesEarlyTranscribe = () => {');
+    const fnSrc = cut(main, '      function startEarlyTranscribe(i) {', '      // ── The next part\'s subtitles and BGM, found early ──');
     function run({ parts, i = 0, current = 0, settingsKeys = ['k1'], gmails = false, onWait = null }) {
         const plan = { parts, current };
         const split = [];
         const early = [];
+        const prep = [];
         let waits = 0;
         const env = {
             plan, wanted: () => true,
@@ -204,12 +205,13 @@ describe('startEarlyTranscribe: which part', () => {
             sleep: async () => { waits++; if (onWait) onWait(plan, waits); await new Promise((r) => setImmediate(r)); },
             earlyPiecesFor: async () => null,
             splitPartFile: async (k) => { split.push(k); return { pieces: [`/s/p${k}a.mp4`, `/s/p${k}b.mp4`], note: '', duration: 600 }; },
+            startEarlyPrep: (k, current, pieces) => prep.push([k, current, pieces.length]),
             savePlan: () => { }, render: () => { }, splitMinutes: () => 7, console: { log: () => { }, warn: () => { } }
         };
         const api = new Function(...Object.keys(env), `let earlyRun = null; ${fnSrc}; return { start: startEarlyTranscribe, get run() { return earlyRun; } };`)(...Object.values(env));
         api.start(i);
         const job = api.run;
-        return { done: job ? job.promise : Promise.resolve(), job, split, early, api };
+        return { done: job ? job.promise : Promise.resolve(), job, split, early, prep, api };
     }
 
     test('the next joined part is cut and transcribed', async () => {
@@ -217,6 +219,7 @@ describe('startEarlyTranscribe: which part', () => {
         await r.done;
         assert.deepEqual(r.split, [1]);
         assert.equal(r.early.length, 1);
+        assert.deepEqual(r.prep, [[1, 0, 2]], 'its subtitles and BGM are prepared too');
     });
 
     test('the main run moves on to the part this job waited for: it is left to the main run', async () => {

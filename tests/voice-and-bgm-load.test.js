@@ -86,7 +86,8 @@ test('Isolate BGM All: 1 tab at a time with 16 GB of RAM or less, else 2', async
 test('Remove music runs under the one-at-a-time lock the separators share', () => {
   const py = fs.readFileSync(path.join(repo, 'backend', 'python', 'vocal_separator.py'), 'utf8').replace(/\r\n/g, '\n'); // a Windows checkout has CRLF
   const fn = py.slice(py.indexOf('def remove_music('), py.indexOf('def ml_failure('));
-  assert.match(fn, /with one_at_a_time\("music", "[^"]+"\):\n\s+try:\n\s+proc = subprocess\.Popen/);
+  // Both ways: on the GPU in this process (tests/music-onnx.test.js), else in the Demucs Python.
+  assert.match(fn, /with one_at_a_time\("music", "[^"]+"\):\n\s+gpu_error = None\n\s+if device != "cpu":\n\s+done, gpu_error = remove_music_directml\([^\n]+\n\s+if done:\n\s+return done\n\s+try:\n\s+proc = subprocess\.Popen/);
   // Everything that reads the running process stays inside the lock.
   const inside = fn.slice(fn.indexOf('with one_at_a_time("music"'));
   assert.match(inside, /^ {8}proc\.wait\(\)$/m);

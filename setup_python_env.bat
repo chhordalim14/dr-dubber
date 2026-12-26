@@ -104,6 +104,13 @@ REM Subtitle text detector ("Blur Subtitles"). --no-deps with every package pinn
 REM requirements file: pip's own choices (numpy 2, protobuf 7) would break Spleeter/TensorFlow.
 :textdetect
 echo.
+echo Installing the voice trimmer (faster Generate Audio)...
+"%PYDIR%\python.exe" -m pip install --no-deps soundfile==0.13.1 cffi==2.1.1 pycparser==3.12 --no-warn-script-location -q --disable-pip-version-check
+if !ERRORLEVEL! equ 0 (
+    echo   [OK] Voice trimmer installed.
+) else (
+    echo   [!] Voice trimmer did not install - FFmpeg trims the voices instead ^(slower^).
+)
 echo Installing the subtitle text detector (Blur Subtitles)...
 REM The plain onnxruntime of an older env gives way to onnxruntime-directml (both are the
 REM same "onnxruntime" module; Isolate BGM runs on the GPU with the DirectML one).

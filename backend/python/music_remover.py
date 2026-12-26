@@ -203,6 +203,85 @@ def remove_music(input_path, output_path, model_dir, ffmpeg="ffmpeg", device=Non
     return device, gpu_error
 
 
+def export_onnx(model_dir):
+    """
+    Writes the model as an ONNX file for music_onnx.py (the GPU of a Windows PC without
+    NVIDIA), with one test segment and this torch's answer to it. The STFT and its inverse
+    stay outside: DirectML has no complex numbers. Takes ~10 s, once; needs no extra package.
+    """
+    import inspect
+
+    import numpy as np
+    import torch
+    from demucs.states import load_model
+    import music_onnx
+
+    path, check_path = music_onnx.onnx_paths(model_dir)
+    model = load_model(load_checkpoint(torch, model_dir))
+    model.eval()
+    if model.samplerate != 44100 or model.nfft != music_onnx.N_FFT or not model.cac:
+        raise RuntimeError("the music model is not the expected one")
+    n = int(model.samplerate * float(model.segment))
+    # A bit of everything: noise that comes and goes, a chord and some hits.
+    rng = np.random.default_rng(0)
+    t = np.arange(n, dtype=np.float32) / model.samplerate
+    x = 0.05 * rng.standard_normal((2, n)) * (0.5 + 0.5 * np.sin(2 * np.pi * 0.4 * t))
+    x += sum(0.06 * np.sin(2 * np.pi * f * t) for f in (220.0, 277.2, 329.6))
+    for at in range(20000, n - 5000, 60000):
+        x[:, at:at + 4000] += 0.5 * rng.standard_normal((2, 4000)) * np.exp(-np.arange(4000) / 600)
+    x = x.astype(np.float32)
+    mix = torch.from_numpy(x[None])
+    with torch.no_grad():
+        ref = model(mix)[0].numpy()
+        mag = model._magnitude(model._spec(mix))
+
+    class Core(torch.nn.Module):
+        """The network alone: the mix and its spectrogram in, each stem's spectrogram and wave out."""
+
+        def __init__(self):
+            super().__init__()
+            self.model = model
+
+        def forward(self, mix, mag):
+            m, got = self.model, {}
+
+            def keep_mask(_, out):
+                got["spec"] = out
+                return out
+            m._spec = lambda q: mag
+            m._magnitude = lambda q: mag
+            m._mask = keep_mask
+            m._ispec = lambda out, length, *k: torch.zeros(1, len(m.sources), 2, length)
+            wave_out = m(mix)
+            return got["spec"], wave_out
+
+    # The exporter knows the plain attention, not torch's fast inference version of it.
+    torch.backends.mha.set_fastpath_enabled(False)
+    try:
+        import onnx  # noqa: F401
+    except ImportError:
+        # Torch asks for the onnx package only to add functions this model doesn't have.
+        import torch.onnx._internal.onnx_proto_utils as proto
+        proto._add_onnxscript_fn = lambda model_bytes, custom_opsets: model_bytes
+    kw = {"dynamo": False} if "dynamo" in inspect.signature(torch.onnx.export).parameters else {}
+    part = f"{path}.{os.getpid()}.part"
+    check_part = f"{check_path}.{os.getpid()}.part"
+    try:
+        with torch.no_grad():
+            torch.onnx.export(Core().eval(), (mix, mag), part, input_names=["mix", "mag"],
+                              output_names=["spec", "wave"], opset_version=17, do_constant_folding=True, **kw)
+        refs = {f"ref_{s}": ref[model.sources.index(s)] for s in KEEP_STEMS}
+        with open(check_part, "wb") as f:
+            np.savez(f, sha256=sha256_of(part), sources=np.array(model.sources), x=x, **refs)
+        os.replace(part, path)
+        os.replace(check_part, check_path)
+    finally:
+        for p in (part, check_part):
+            if os.path.exists(p):
+                os.remove(p)
+    return path
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -210,15 +289,21 @@ def main():
     except Exception:
         pass
     parser = argparse.ArgumentParser(description="Remove the music from a BGM stem, keep the sound effects (or keep only the music)")
-    parser.add_argument("--input", required=True)
+    parser.add_argument("--export-onnx", action="store_true", help="only write the model's ONNX file into --model-dir")
+    parser.add_argument("--input")
     parser.add_argument("--keep", default="sfx", choices=KEEP_STEMS, help="sfx: the sound effects (default); music: only the music")
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--output")
     parser.add_argument("--model-dir", required=True)
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--device", default=None, help="cpu to stay off the GPU")
     parser.add_argument("--threads", default=None, type=int)
     args = parser.parse_args()
+    if not args.export_onnx and not (args.input and args.output):
+        parser.error("--input and --output are required")
     try:
+        if args.export_onnx:
+            print(json.dumps({"success": True, "onnx": export_onnx(args.model_dir)}))
+            return
         device, gpu_error = remove_music(args.input, args.output, args.model_dir, args.ffmpeg, args.device, args.threads, args.keep)
         result = {"success": True, "bgm": os.path.abspath(args.output), "device": device, "keep": args.keep}
         if gpu_error:

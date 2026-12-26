@@ -56,9 +56,9 @@ function parseSilences(file) {
 
 // Runs the trim; the JSON result comes back with the child's stderr (where the
 // "[TTS trim] kept original" notes go) attached as .stderr.
-function trim(file) {
+function trim(file, env = {}) {
     const r = spawnSync(PY, [SCRIPT, `--trim-only=${file}`], {
-        env: { ...process.env, DR_FFMPEG_PATH: FF, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+        env: { ...process.env, DR_FFMPEG_PATH: FF, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', ...env },
         encoding: 'utf8',
     });
     assert.equal(r.status, 0, r.stderr);
@@ -130,6 +130,24 @@ describe('Edge TTS silence trimming', { skip }, () => {
         assert.ok(before - total > 0.9, `saved ${before - total}s`);
         // The duration handed back to the app is the trimmed file's real duration.
         assert.ok(Math.abs(res.duration - total) < 0.03, `reported ${res.duration} vs ffprobe ${total}`);
+    });
+
+    // Inside the voice worker (soundfile) or with FFmpeg (an env without it): the same clip.
+    test('trimmed in-process and by FFmpeg: same length, same pauses', (t) => {
+        const hasSf = spawnSync(PY, ['-c', 'import numpy, soundfile'], { encoding: 'utf8' }).status === 0;
+        if (!hasSf) return t.skip('soundfile is not in python_env (run setup_python_env.bat)');
+        const parts = [[0.3, 'silence'], [1, 'tone'], [0.8, 'silence'], [0.6, 'tone'], [0.9, 'silence']];
+        // No FFmpeg to be found: only the in-process trim can have done it. A Khmer file name too.
+        const a = makeClip('សំឡេង-a.mp3', parts), b = makeClip('b.mp3', parts);
+        const own = trim(a, { DR_FFMPEG_PATH: path.join(dir, 'none.exe'), PATH: '', Path: '' });
+        const byFfmpeg = trim(b, { DR_TTS_TRIM: 'ffmpeg' });
+        assert.equal(own.trimmed, true, own.stderr);
+        assert.equal(byFfmpeg.trimmed, true, byFfmpeg.stderr);
+        assert.ok(Math.abs(own.duration - byFfmpeg.duration) < 0.01, `${own.duration} vs ${byFfmpeg.duration}`);
+        assert.ok(Math.abs(duration(a) - own.duration) < 0.03, `reported ${own.duration} vs ffprobe ${duration(a)}`);
+        const [ga, gb] = [a, b].map((f) => interior(parseSilences(f), duration(f)));
+        assert.equal(ga.length, 1);
+        assert.ok(Math.abs((ga[0][1] - ga[0][0]) - (gb[0][1] - gb[0][0])) < 0.02);
     });
 
     test('shortens a long (0.8s) interior pause to about 0.3s', () => {

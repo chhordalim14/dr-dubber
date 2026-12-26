@@ -16,6 +16,8 @@ const {
     lookupCachedStems,
     storeStems,
     pruneBgmCache,
+    pruneBgmCacheDefault,
+    earlyStemsHold,
     jobStatusFor,
     pickSeparatorThreads,
     killProcessTree,
@@ -180,6 +182,40 @@ describe('pruneBgmCache', () => {
         assert.equal(fs.existsSync(cacheDirFor(sep, k1)), false);
         // k3 (newest) should still exist
         assert.equal(fs.existsSync(cacheDirFor(sep, k3)), true);
+    });
+
+    // Dub Whole Series isolates the next part early: with the part being exported and the one
+    // being dubbed, that is over the 4 GB, and the export's stems were the oldest.
+    test('stems used recently are not pruned for size; older ones still are', () => {
+        const sep = path.join(tmp, 'sep-recent');
+        const hour = 3600 * 1000, now = Date.now();
+        const ages = { d: 5, e: 2, f: 1 };
+        for (const [c, h] of Object.entries(ages)) {
+            const k = c.repeat(40);
+            storeStems(sep, k, { bgm: writeFile(path.join(sep, `w${c}`, 'b.wav'), 'B'.repeat(50)), vocal: writeFile(path.join(sep, `w${c}`, 'v.wav'), 'V'.repeat(50)), method: 'mdx' });
+            const t = new Date(now - h * hour);
+            fs.utimesSync(path.join(cacheDirFor(sep, k), 'meta.json'), t, t);
+        }
+        assert.equal(pruneBgmCache(sep, 14 * 24 * hour, now, 10, 3 * hour), 1);
+        assert.equal(fs.existsSync(cacheDirFor(sep, 'd'.repeat(40))), false);
+        assert.equal(fs.existsSync(cacheDirFor(sep, 'e'.repeat(40))), true);
+        assert.equal(pruneBgmCache(sep, 14 * 24 * hour, now, 10), 2, 'without it, size alone decides');
+    });
+
+    test('the default prune keeps a small cache whatever the room on the disk', () => {
+        const sep = path.join(tmp, 'sep-default');
+        const k = '9'.repeat(40);
+        storeStems(sep, k, { bgm: writeFile(path.join(sep, 'w', 'b.wav'), 'B'), vocal: writeFile(path.join(sep, 'w', 'v.wav'), 'V'), method: 'mdx' });
+        assert.equal(pruneBgmCacheDefault(sep, { free: 1 }), 0);
+        assert.equal(pruneBgmCacheDefault(sep, { free: 1e12 }), 0);
+    });
+
+    test('the next part is isolated early only when its stems are kept and the disk has room', () => {
+        const GB = 1024 ** 3;
+        assert.equal(earlyStemsHold({ separatedDir: tmp, engine: 'mdx', free: 90 * GB }), null);
+        assert.equal(earlyStemsHold({ separatedDir: tmp, engine: 'mdx', free: null }), null);
+        assert.match(earlyStemsHold({ separatedDir: tmp, engine: 'mdx', free: 10 * GB }), /10 GB free/);
+        assert.match(earlyStemsHold({ separatedDir: tmp, engine: 'ffmpeg', free: 90 * GB }), /not kept/);
     });
 
     test('a missing cache folder is fine', () => {

@@ -554,9 +554,9 @@ flowchart TD
     C --> D["POST /api/generate-audio<br/>voice: Male → Piseth, Female → Sreymom<br/>emotion → rate and volume"]
     D --> E{"In the cache?<br/>(2,000 entries, 2 h)"}
     E -- yes --> H
-    E -- no --> F["tts_generator.py --serve worker<br/>12 lines at once"]
+    E -- no --> F["tts_generator.py --serve worker<br/>5 lines at once"]
     F -- "worker unusable" --> F2["One Python process per line<br/>(3 at once)"]
-    F --> G["edge_tts → MP3, silence trimmed with FFmpeg"]
+    F --> G["edge_tts → MP3, silence trimmed in the worker<br/>(soundfile; FFmpeg without it)"]
     F2 --> G
     G --> H["subtitle_&lt;id&gt;_&lt;ts&gt;.mp3 in the temp path<br/>(else storage/audio_cache)"]
     H --> I["Clip on the timeline at textStart"]
@@ -671,7 +671,7 @@ flowchart TD
 ```
 
 - **Engines.** MDX-Net (`UVR-MDX-NET-Voc_FT`, ONNX) is the default. Demucs runs `htdemucs` with two stems, and Spleeter runs 2 stems. MDX-Net uses DirectML on Windows and Core ML on a Mac, and moves to the CPU if the GPU fails or gives back invalid numbers (`MDX_DEVICE=cpu`, set by **Hardware Acceleration → CPU**, keeps it there). Only the Windows setup puts the model in `backend/models`; elsewhere it is downloaded once (64 MB, sha256-checked) into `storage/models`. Without it every tab fell back to Spleeter.
-- **Remove music** (`music_remover.py`, CDX23) keeps the sound effects stem, or the music stem with Keep: Music only (`--keep music`, cached on its own key). It runs in the Demucs Python, on NVIDIA's GPU, else Apple's (MPS), else the CPU; a GPU failure or NaN output redoes it on the CPU.
+- **Remove music** (`music_remover.py`, CDX23) keeps the sound effects stem, or the music stem with Keep: Music only (`--keep music`, cached on its own key). It runs in the Demucs Python, on NVIDIA's GPU, else Apple's (MPS), else the CPU; a GPU failure or NaN output redoes it on the CPU. On Windows without NVIDIA (Intel, AMD) `music_onnx.py` runs it on the GPU through DirectML in the app's own Python: the first time, `music_remover.py --export-onnx` writes the network as an ONNX file beside the checkpoint (122 MB), with one test segment and torch's answer to it. Every run checks that segment first; a wrong answer, any error, or under 7 GB of free RAM (it needs 5.2 GB) goes back to the Demucs Python. DirectML's graph fusion must stay off: with it the sound is wrong.
 - **Memory.** Measured on a 10-minute tab (M4, 16 GB); the stems are the same bit for bit as before these changes:
 
   | Step | Peak RAM | How it is kept down |
@@ -684,7 +684,7 @@ flowchart TD
 - **Waiting for free RAM.** Right before its Python starts, a separation (needs 2 GB free) or Remove music (2.5 GB) waits while free RAM is short and another of our heavy jobs runs (`waitForBgmMemory` → `lib/memory-guard.js`: separations, exports, subtitle searches and previews count). Never when nothing of ours runs, never longer than 20 minutes; Stop ends the wait. On a Mac free RAM comes from `vm_stat` (free + inactive + speculative + purgeable pages), since `os.freemem()` leaves out what macOS frees on demand. Tests: `tests/onnx-separator.test.js`, `tests/music-remover.test.js`, `tests/spleeter-one-at-a-time.test.js`, `tests/voice-and-bgm-load.test.js`.
 - **GPU sharing.** Before a GPU separation, the backend asks VoxCPM2 to release the GPU. If it can't, the separation runs on the CPU.
 - **Status.** The window polls `/api/bgm-job-status` every 2.5 s. **Stop** marks the job cancelled, then kills the process tree.
-- **Cache.** `storage/separated/bgm-cache/` keeps stems for 14 days and at most 4 GB. Work folders are removed after 24 h.
+- **Cache.** `storage/separated/bgm-cache/` keeps stems for 14 days and at most 4 GB; stems used in the last 3 hours are not pruned for size while 20 GB of disk is free (an export may still need them). Work folders are removed after 24 h.
 - **Warnings.** The window warns when FFmpeg was the fallback ("may have almost no music") and when another engine stood in for the one chosen.
 
 ## 14. Blur Subtitles and Match Subtitles to Video
@@ -705,6 +705,7 @@ flowchart TD
 
 - **Preview.** A CSS `backdrop-filter` blur over the active segments.
 - **Export.** `lib/text-blur.js` snaps the segments to a grid and groups them into strips. Each strip gets one crop → boxblur → feathered mask → overlay chain, with each box enabled only during its own times. The blur is applied to the source picture before flip, crop and scale, so it stays on the text.
+- **Filter graphs.** `render_service.js` `addFilterGraphs` cuts an export's filters into sound / blur / colour / the rest, each its own `-filter_complex`: FFmpeg runs one graph on one thread, several side by side. Same picture bit for bit. One graph is kept for joined-in clips, for retries, and for an FFmpeg that can't chain graphs.
 
 ### Match Subtitles to Video (`screen-sync.js`)
 
@@ -749,6 +750,8 @@ flowchart TD
 ## 16. Join episodes and split movie
 
 ### Join (`episode_joiner.js`)
+
+The whole-series join passes the logo-only copy's files as `soundAhead`: that join's sound (nearly all of its time when the video is copied) is encoded while the first join runs, kept in a `.join_tmp_*_sound` folder and used when the second join asks for the same files.
 
 1. **Scan** (`/api/episodes/scan`). Each file gets an episode number from patterns such as EP, E, 第, Episode and 集; otherwise from the last number after tags like 1080p and years are removed. The scan warns about duplicate or missing numbers.
 2. **Group** into parts in the window (`planEpisodeParts`). A part closes when the next episode would take it over the target × 1.08. A last part under 35% of the target joins the one before.
@@ -813,6 +816,8 @@ The other settings:
 **Splitting.** Tabs per part = round(duration ÷ tab length), clamped to 1–20 and lowered while a piece would be under 120 s. Pieces go to `DR Dubber Split`, and joined parts to `DR Dubber Joined`.
 
 **Early transcribe.** Right after a part's Transcribe step, the next joined part is cut and transcribed in the background (`daiStudio.transcribeFilesEarly`). The server saves each result to `batch_results`. When that part starts, its pieces are reused only if the tab length is the same, the file's length is within 1 s, and every piece is still readable. Its Transcribe step then finds the results ready.
+
+**Early subtitles and BGM** (`startEarlyPrep`). The same pieces are searched for burned-in subtitles right away, and their BGM is isolated once the current part has its own (never two isolations beside each other). The server keeps both per file, so Match, Isolate BGM and Blur find them ready. When the part opens, no new piece is started early, and its own isolation waits for the one or two under way. The BGM is not done early with under 25 GB of free disk, or with the FFmpeg engine (not cached). Stop and a pause cancel it. Test: `tests/series-early-prep.test.js`.
 
 **Progress and resume.**
 - **The plan.** `localStorage.aiDubberSeriesRun` holds the parts, their status, the step states and the auto-resume counters.
