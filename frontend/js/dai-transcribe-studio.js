@@ -2898,6 +2898,8 @@
     translateAllTabs: openTabsTranslate,
     transcribeAllTabs,
     transcribeFilesEarly,
+    // The lines kept for a file (transcribed early, or by an earlier run), or null.
+    savedTranscript: async (filePath) => (await loadSavedBatchResult(getBackendBase(), filePath))?.data || null,
     stopBatch,
     isBatchRunning: () => state.isBatchRunning,
     retryItem: (id) => {

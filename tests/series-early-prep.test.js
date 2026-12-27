@@ -42,7 +42,7 @@ function setup({ off = [], bgm = () => ({ status: 'done', method: 'mdx' }), star
             return r === 'hold' ? { status: 'processing' } : r;
         },
     };
-    const api = new Function(...Object.keys(env), `let bgIsolatedPart = -1; let stopSeriesEarlyPrep; ${decl} ${fnSrc};
+    const api = new Function(...Object.keys(env), `let bgIsolatedPart = -1; let stopSeriesEarlyPrep; let earlyMatch = null; ${decl} ${fnSrc};
         return { start: startEarlyPrep, of: earlyPrepOf, stop: () => stopSeriesEarlyPrep(), isolated: (p) => { bgIsolatedPart = p; } };`)(...Object.values(env));
     return { api, plan, log };
 }
@@ -123,4 +123,69 @@ test('steps that are switched off are not done early', async () => {
     api.start(1, 0, files);
     await api.of(1).promise;
     assert.deepEqual([log.detect, log.bgm], [[], []]);
+});
+
+// ── The next part's Match questions, asked early (startEarlyMatch) ──
+const matchSrc = cut('      let earlyMatch = null;', '      // ── The next part\'s subtitles and BGM, found early ──');
+const stopSrc = cut('      stopSeriesEarlyPrep = () => {', '      stopSeriesEarlyTranscribe = () => {');
+function setupMatch({ off = [], saved = () => [{ text: 'ទៅ' }], hold = null } = {}) {
+    const plan = { current: 0 };
+    const log = { asked: [], cancelled: [] };
+    const step = (kind) => async ({ ahead, checkStop, requestIds }) => {
+        checkStop();
+        log.asked.push(`${kind} ${ahead[0].videoFilePath}`);
+        requestIds.add(kind);
+        if (hold) await hold.promise;
+        requestIds.delete(kind);
+    };
+    const env = {
+        plan, API: '', wanted: (s) => !off.includes(s), stoppedError: () => new Error('stopped'), earlyPreps: new Set(),
+        window: { daiStudio: { savedTranscript: async (f) => saved(f) } },
+        transcriptToSubtitles: (l) => l.map((s) => ({ ...s })), autoAssignVoxProfiles: () => { },
+        syncSubtitlesToScreen: async (p) => ({ ok: p.videoFilePath !== 'unreadable' }),
+        fillMissingScreenLinesAllTabs: step('missing'), splitJoinedLinesAllTabs: step('split'),
+        postJson: async (url, body) => { log.cancelled.push([url, body.requestId]); return {}; },
+        console: { log: () => { }, warn: (m) => { throw new Error(m); } },
+    };
+    const api = new Function(...Object.keys(env), `let stopSeriesEarlyPrep; ${matchSrc} ${stopSrc}
+        return { start: startEarlyMatch, now: () => earlyMatch, stop: () => stopSeriesEarlyPrep() };`)(...Object.values(env));
+    return { api, plan, log };
+}
+
+test('match: one tab after another; a tab with no kept lines or an unreadable video is left for the part', async () => {
+    const { api, log } = setupMatch({ saved: (f) => (f === 'b' ? null : [{ text: 'ទៅ' }]) });
+    api.start(1, ['a', 'b', 'unreadable', 'c']);
+    await api.now().promise;
+    assert.deepEqual(log.asked, ['missing a', 'split a', 'missing c', 'split c']);
+});
+
+test('match: the part begins - the question under way is finished, no new one is asked', async () => {
+    const hold = {};
+    hold.promise = new Promise((r) => { hold.done = r; });
+    const { api, plan, log } = setupMatch({ hold });
+    api.start(1, ['a', 'b']);
+    await until(() => log.asked.length === 1);
+    plan.current = 1;
+    hold.done();
+    await api.now().promise;
+    assert.deepEqual(log.asked, ['missing a']);
+    assert.deepEqual(log.cancelled, []);
+    assert.match(main, /if \(earlyMatch\?\.index === plan\.current\) await earlyMatch\.promise;\n\s*checkStop\(\);\n\s*const r = await syncSubtitlesAllProjects/);
+});
+
+test('match: Stop cancels the question under way; switched off, nothing is asked', async () => {
+    const hold = {};
+    hold.promise = new Promise((r) => { hold.done = r; });
+    const { api, log } = setupMatch({ hold });
+    api.start(1, ['a', 'b']);
+    await until(() => log.asked.length === 1);
+    api.stop();
+    assert.deepEqual(log.cancelled, [['/cancel-transcribe', 'missing']]);
+    hold.done();
+    await api.now().promise;
+    assert.equal(log.asked.length, 1);
+    const off = setupMatch({ off: ['match'] });
+    off.api.start(1, ['a']);
+    assert.equal(off.api.now(), null);
+    assert.match(main, /if \(!ctrl\.signal\.aborted\) startEarlyMatch\(k, pieces\);/);
 });

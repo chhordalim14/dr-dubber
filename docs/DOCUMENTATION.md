@@ -65,7 +65,7 @@ Install Node.js 22, FFmpeg and a Gemini key, then `npm install` and `npm start`.
 
 ## Using the app
 
-A single video goes Load → Transcribe → Generate Audio → Isolate BGM → Blur Subtitles → Render. A whole season goes through **Dub Whole Series**, which runs the same steps for each part without you. While one part is voiced and blurred, the next part is already cut into tabs and transcribed in the background, and its burned-in subtitles and BGM are prepared too, so its own steps find the results ready. Spare Gemini keys (more keys than tabs) are lent to the tabs: each tab is cut into ~2-minute pieces asked at the same time.
+A single video goes Load → Transcribe → Generate Audio → Isolate BGM → Blur Subtitles → Render. A whole season goes through **Dub Whole Series**, which runs the same steps for each part without you. While one part is voiced and blurred, the next part is already cut into tabs and transcribed in the background, its burned-in subtitles and BGM are prepared too, and its lines are matched to the video, so its own steps find the results ready. The pace of each line is guessed from its text before it is voiced, so fewer lines are voiced twice. Spare Gemini keys (more keys than tabs) are lent to the tabs: each tab is cut into ~2-minute pieces asked at the same time.
 
 ### Where things are
 

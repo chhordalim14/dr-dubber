@@ -5077,6 +5077,7 @@
         .filter((n) => n.suggested && (n.conflicting.length || !n.inGlossary))
         .map((n) => ({ original: n.original, use: n.suggested, replace: n.spellings.map((s) => s.khmer) }));
       if (!decisions.length) return { names: names.length, changedLines: 0, glossarySaved: 0 };
+      respellAnswersAhead(tabProjects, decisions);
       const r = applyNameDecisions({ tabs, projectByTabId }, decisions, { saveGlossary: true });
       return { names: names.length, changedLines: r.changedLines, glossarySaved: r.glossarySaved };
     }
@@ -18697,6 +18698,7 @@
             signal: ctrl.signal,
             onProgress: (finished) => { job.done = finished; render(); },
           });
+          if (!ctrl.signal.aborted) startEarlyMatch(k, pieces);
           if (!ctrl.signal.aborted) console.log(`[Dub Whole Series] Part ${k + 1} transcribed early: ${r.done} of ${r.total} tab(s)${r.failed ? ` (${r.failed} left for its own Transcribe step)` : ""}`);
         })().catch((e) => {
           if (!ctrl.signal.aborted && !e.seriesStopped) console.warn("[Dub Whole Series] Early transcribe of the next part stopped:", e.message);
@@ -18707,6 +18709,40 @@
           render();
         });
       }
+      // ── What the next part's Match step asks Gemini, asked early ──
+      // Match itself is instant once the subtitles are read; its time is Gemini's (2026-12-27: 1.7-2
+      // min a part, 8-10 questions one after another, spaced for the Gmails) with every voice
+      // waiting for it. So once the next part is transcribed, its lines are matched here on a copy,
+      // no tab, and the same questions are asked; the answers are kept (answersAhead) and the
+      // Match step finds them. One tab at a time: the current part's rushed lines need Gemini too.
+      // When the part begins, no new tab is started; its Match step waits for the one under way.
+      let earlyMatch = null; // { index, stopped, requestIds, promise }
+      function startEarlyMatch(k, pieces) {
+        if (!wanted("match") || !window.daiStudio?.savedTranscript) return;
+        const ahead = { index: k, stopped: false, requestIds: new Set(), promise: null };
+        earlyMatch = ahead;
+        const over = () => ahead.stopped || !plan || plan.current === k;
+        const opts = { requestIds: ahead.requestIds, checkStop: () => { if (over()) throw stoppedError(); } };
+        ahead.promise = (async () => {
+          let tabs = 0;
+          for (const file of pieces) {
+            if (over()) break;
+            const lines = await window.daiStudio.savedTranscript(file);
+            if (!lines?.length || over()) continue;
+            const copy = { videoFilePath: file, duration: 0, subtitles: transcriptToSubtitles(lines) };
+            autoAssignVoxProfiles(copy.subtitles, copy);
+            const r = await syncSubtitlesToScreen(copy, { quiet: true });
+            if (!r.ok || over()) continue;
+            await fillMissingScreenLinesAllTabs({ ...opts, ahead: [copy] });
+            await splitJoinedLinesAllTabs({ ...opts, ahead: [copy] });
+            tabs++;
+          }
+          if (tabs) console.log(`[Dub Whole Series] Part ${k + 1} matched early: ${tabs} of ${pieces.length} tab(s)`);
+        })().catch((e) => {
+          if (!over()) console.warn("[Dub Whole Series] Matching the next part early stopped:", e.message);
+        });
+      }
+
       // ── The next part's subtitles and BGM, found early ──
       // Both only need the pieces, and the server keeps both per file, so the part's own steps find
       // them ready. Waiting for them held every part up (2026-12-22/24: 2-4.5 min reading the
@@ -18782,6 +18818,10 @@
         });
       }
       stopSeriesEarlyPrep = () => {
+        if (earlyMatch) {
+          earlyMatch.stopped = true;
+          earlyMatch.requestIds.forEach((requestId) => postJson(`${API}/cancel-transcribe`, { requestId }).catch(() => { }));
+        }
         for (const prep of earlyPreps) {
           prep.stopped = true;
           prep.detectJobs.forEach((jobId) => postJson(`${API}/cancel-detect-text`, { jobId }).catch(() => { }));
@@ -18908,6 +18948,10 @@
       // lines were found while the part was transcribed. A tab whose video can't be read gets one
       // more try; if it still fails, its subtitles keep their transcribed times (the step says so).
       async function matchStep() {
+        // Its questions were asked while the part before was voiced: the one under way is waited
+        // for rather than asked twice (startEarlyMatch).
+        if (earlyMatch?.index === plan.current) await earlyMatch.promise;
+        checkStop();
         const r = await syncSubtitlesAllProjects({ quiet: true });
         checkStop();
         let failed = r.failed || [];
@@ -18933,8 +18977,10 @@
         setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Lines with pauses`);
         const split = await splitJoinedLinesAllTabs({ checkStop });
         checkStop();
+        projects.forEach((p) => answersAhead.delete(p.videoFilePath)); // used, or no longer the same question
         const added = (fill.added ? ` · ${fill.added} subtitle(s) Transcribe missed got a line` : "")
           + (split.cut ? ` · ${split.cut} line(s) with pauses said in ${split.parts} parts` : "")
+          + (fill.early + split.early ? ` · ${fill.early + split.early} answer(s) of Gemini ready from before` : "")
           + (fill.missing > fill.added ? ` · ${fill.missing - fill.added} subtitle(s) still have no voice (Google did not answer)` : "");
         const few = r.weak?.length ? ` · tab ${tabNumbers(r.weak)}: under half matched, the rest keep Transcribe's guessed times` : "";
         return `${r.matched} of ${r.total} subtitle(s) matched in ${r.tabs} tab(s)${added}${left}${few}`;
@@ -18971,6 +19017,8 @@
 
         // On Continue with every line already voiced, Generate All would redo every line.
         const alreadyVoiced = !missingVoice() && projects.some((p) => liveSubtitlesOf(p).some((s) => s.audioStatus === "ready"));
+        const edge = !voxCmp2Load().enabled; // the engine Generate All uses (g.vox is unset on a Continue with every line voiced)
+        if (edge && !alreadyVoiced) guessPaceAllTabs(); // fewer lines voiced twice
         let g = alreadyVoiced ? { vox: false } : await runGenerate();
         if (g.reason === "no-subtitles") return "no subtitles to voice";
         const voiceMissingLines = async () => {
@@ -19011,15 +19059,18 @@
         // overlap (a line sent to Gemini waits, and gets its own pace once its new text is voiced).
         // One after the other, Microsoft sat idle for the whole Gemini wait and Gemini for the
         // whole re-voicing (2026-12-03: 778 of 1666 lines re-paced in one part).
-        const edge = !voxCmp2Load().enabled; // the engine Generate All uses (g.vox is unset on a Continue with every line voiced)
         const partLabel = `Part ${plan.current + 1}/${plan.parts.length}`;
         setLabel(`${partLabel} · Checking rushed lines`);
+        const guessedBack = guessedAsNatural();
         const fitPlan = planFastLinesAllTabs();
         const waiting = new Map([...fitPlan.toShorten].map(([proj, list]) => [proj, new Set(list.map((s) => String(s.id)))]));
         const isWaiting = (proj, sub) => !!waiting.get(proj)?.has(String(sub.id));
         let slowed = 0, pacedEarly = 0, pacedLate = 0;
         if (edge) {
           slowed = fillShortVoicesAllTabs(); // a voice to be slowed is said slower instead
+        }
+        const guessedLines = guessedBack();
+        if (edge) {
           pacedEarly = nativePaceAllTabs({ skip: isWaiting });
         }
         let voicingLabel = pacedEarly ? `Voicing ${pacedEarly} line(s) at their own pace` : "";
@@ -19054,7 +19105,7 @@
         });
         const [sh, vo] = await Promise.allSettled([shortening, voicing]);
         if (sh.status === "rejected") throw sh.reason;
-        if (vo.status === "fulfilled" && pacedEarly) refitPacedLinesAllTabs();
+        if (vo.status === "fulfilled" && (pacedEarly || guessedLines)) refitPacedLinesAllTabs();
         // Answers that came in are put in even when the step stops here (as Fix Rushed Lines does):
         // Continue voices them instead of asking Gemini again.
         const shortened = sh.value.apply();
@@ -19120,6 +19171,7 @@
         if (fit.shortened) note += ` · ${fit.shortened} rushed line(s) shortened`;
         if (stillRushed) note += ` · ${stillRushed} still fast (the "N rushed" chip lists them)`;
         if (paced) note += ` · ${paced} line(s) said at their own pace to fit the actor`;
+        if (guessedLines) note += ` · ${guessedLines} line(s) said at a guessed pace the first time`;
         if (slowed) note += ` · ${slowed} short voice(s) slowed to last as long as the actor`;
         if (rescued) note += ` · ${rescued} subtitle(s) that had no voice got one`;
         const times = [["voicing", took.voice], [pacedEarly ? "shortening (Gemini, beside the voicing)" : "shortening (Gemini)", took.shorten], ["missing lines (Gemini)", took.rescue]]
@@ -21310,7 +21362,8 @@
           body: JSON.stringify({
             subtitles: subs.map((s) => {
               const pace = analyzeSubPace(s, estRate);
-              return { id: String(s.id), text: s.text, slotDuration: pace.fitDur, speed: pace.effectiveSpeed, originalText: s.originalText || "" };
+              // Its shorter text is said at the normal pace: a line voiced faster or slower counts as that.
+              return { id: String(s.id), text: s.text, slotDuration: pace.fitDur, speed: pace.effectiveSpeed * (1 + nativeRateOf(s) / 100), originalText: s.originalText || "" };
             }),
             apiKey: keys[0],
             apiKeys: keys,
@@ -21578,6 +21631,45 @@
     // says who speaks (/api/translate-missing-lines, lib/missing-lines.js), or skips what is not
     // speech (a sign, a logo). A tab Gemini can't answer for keeps its lines as they are.
     const MISSING_CONTEXT = 3; // lines before and after given with each
+
+    // Answers of Gemini asked for before their part begins (startEarlyMatch), per video file:
+    // the whole question (all but its id) -> the answer, null when Gemini left it out. Only the
+    // very same question takes one; a line changed since (a name respelled) is asked again.
+    const answersAhead = new Map(); // video path -> Map
+    const aheadQuestion = (kind, proj, { id, ...q }) => JSON.stringify([kind, proj.targetLanguage || targetLanguage, activeDramaGenre || "historical", q]);
+    // ask(items) -> results, or null (no answer). keep: asked ahead, so what comes back is kept.
+    // Returns { results, answered: ids with an answer (also a null one), early: how many were ready }.
+    async function askOrTakeAhead(kind, proj, items, ask, keep = false) {
+      const ready = answersAhead.get(proj.videoFilePath);
+      const results = [], answered = new Set(), rest = [];
+      for (const item of items) {
+        const kept = ready && ready.get(aheadQuestion(kind, proj, item));
+        if (kept === undefined) { rest.push(item); continue; }
+        answered.add(item.id);
+        if (kept) results.push({ ...kept, id: item.id });
+      }
+      const early = answered.size;
+      const fresh = rest.length ? await ask(rest) : [];
+      if (fresh) {
+        rest.forEach((item) => answered.add(item.id));
+        results.push(...fresh);
+        if (keep && rest.length) {
+          if (!answersAhead.has(proj.videoFilePath)) answersAhead.set(proj.videoFilePath, new Map());
+          const store = answersAhead.get(proj.videoFilePath);
+          rest.forEach((item) => store.set(aheadQuestion(kind, proj, item), fresh.find((r) => String(r.id) === item.id) || null));
+        }
+      }
+      return { results, answered, early };
+    }
+    // Make names consistent, on the lines Gemini gave ahead too (a name called on screen).
+    function respellAnswersAhead(tabProjects, decisions) {
+      for (const proj of tabProjects) {
+        const kept = [...(answersAhead.get(proj.videoFilePath) || new Map())].filter(([, a]) => a && a.text);
+        if (!kept.length) continue;
+        const lines = kept.map(([q, a], i) => ({ id: String(i), originalText: JSON.parse(q)[3].onScreen || "", text: a.text }));
+        window.NameConsistency.planChanges([{ id: "ahead", lines }], decisions).forEach((c) => { kept[Number(c.lineId)][1].text = c.after; });
+      }
+    }
     // A subtitle Gemini was asked about and called not speech (a sign, a logo, a sound word) is
     // kept in proj.screenChecked: not asked again, and not counted as a subtitle with no voice.
     const screenCheckKey = (l) => `${Number(l.start).toFixed(2)}|${window.ScreenSync ? window.ScreenSync.normText(l.text) : l.text}`;
@@ -21595,9 +21687,10 @@
 
     // lastResort: the series' check before export - when no Gmail answers, the API keys in
     // Settings do (also with "Gmails only" on: the server asks them only after the pool failed).
-    async function fillMissingScreenLinesAllTabs({ onProgress = () => { }, checkStop = () => { }, lastResort = false } = {}) {
-      saveCurrentProjectState();
-      const todo = projects.map((proj) => [proj, missingScreenLinesOf(proj)]).filter(([, l]) => l.length);
+    // ahead: copies of tabs not open yet (startEarlyMatch) - asked for them only, the answers kept.
+    async function fillMissingScreenLinesAllTabs({ onProgress = () => { }, checkStop = () => { }, lastResort = false, ahead = null, requestIds = fastCondenseRequestIds } = {}) {
+      if (!ahead) saveCurrentProjectState();
+      const todo = (ahead || projects).map((proj) => [proj, missingScreenLinesOf(proj)]).filter(([, l]) => l.length);
       const total = todo.reduce((n, [, l]) => n + l.length, 0);
       const geminiKeys = getFastGeminiConfig().keys;
       const keys = geminiKeys.length ? geminiKeys : (window.textAi?.ready() ? [""] : []);
@@ -21606,10 +21699,10 @@
         try { settingsKeys = JSON.parse(localStorage.getItem("aiDubberApiKeys") || "[]"); } catch (_) { settingsKeys = []; }
         settingsKeys = (Array.isArray(settingsKeys) ? settingsKeys : []).map((k) => String(k || "").trim()).filter(Boolean);
       }
-      if (!total || (!keys.length && !settingsKeys.length)) return { added: 0, missing: total };
+      if (!total || (!keys.length && !settingsKeys.length)) return { added: 0, missing: total, early: 0 };
       if (!keys.length) keys.push(settingsKeys[0]);
       const config = getFastGeminiConfig();
-      let added = 0, done = 0, next = 0, stopError = null;
+      let added = 0, done = 0, next = 0, early = 0, stopError = null;
       const worker = async (w) => {
         const apiKeys = [keys[w], ...keys.filter((k, i) => i !== w)];
         while (next < todo.length && !stopError) {
@@ -21629,14 +21722,13 @@
             return { before: subs.slice(Math.max(0, at - MISSING_CONTEXT), at).map(say), after: subs.slice(at, at + MISSING_CONTEXT).map(say) };
           };
           const requestId = `missing_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-          fastCondenseRequestIds.add(requestId); // the series' Stop cancels it
-          let results = null;
-          try {
+          requestIds.add(requestId); // the series' Stop cancels it
+          const ask = async (lines) => {
             const res = await fetch("http://localhost:3001/api/translate-missing-lines", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                lines: missing.map((l, k) => ({ id: String(k), onScreen: l.text, seconds: l.end - l.start, ...near(l) })),
+                lines,
                 apiKey: apiKeys[0], apiKeys, model: config.model,
                 genre: activeDramaGenre || "historical",
                 targetLanguage: proj.targetLanguage || targetLanguage,
@@ -21647,13 +21739,19 @@
               }),
             });
             const data = await res.json().catch(() => null);
-            results = data && data.success && Array.isArray(data.results) ? data.results : null;
+            return data && data.success && Array.isArray(data.results) ? data.results : null;
+          };
+          let results = null;
+          try {
+            const r = await askOrTakeAhead("missing", proj, missing.map((l, k) => ({ id: String(k), onScreen: l.text, seconds: l.end - l.start, ...near(l) })), ask, !!ahead);
+            results = r.results;
+            early += r.early;
             // Answered: what got no line is not speech - not asked again, not a silent subtitle.
-            if (results) proj.screenChecked = [...new Set([...(proj.screenChecked || []), ...missing.map(screenCheckKey)])];
+            if (r.answered.size) proj.screenChecked = [...new Set([...(proj.screenChecked || []), ...missing.filter((l, k) => r.answered.has(String(k))).map(screenCheckKey)])];
           } catch (e) {
             console.warn("[Missing lines]", e);
           } finally {
-            fastCondenseRequestIds.delete(requestId);
+            requestIds.delete(requestId);
           }
           done += missing.length;
           const fresh = (results || []).map((r) => {
@@ -21679,9 +21777,9 @@
       };
       await Promise.all(Array.from({ length: Math.min(seriesFitAtOnce(), keys.length, todo.length) }, (_, w) => worker(w)));
       onProgress(done, total);
-      refreshActiveTabFromProject();
+      if (!ahead) refreshActiveTabFromProject();
       if (stopError) throw stopError;
-      return { added, missing: total };
+      return { added, missing: total, early };
     }
 
     // ── Dub Whole Series: a joined line is cut at its pauses ──
@@ -21729,38 +21827,43 @@
       }
       return g;
     }
-    async function splitJoinedLinesAllTabs({ checkStop = () => { } } = {}) {
-      saveCurrentProjectState();
+    async function splitJoinedLinesAllTabs({ checkStop = () => { }, ahead = null, requestIds = fastCondenseRequestIds } = {}) {
+      if (!ahead) saveCurrentProjectState();
       const config = getFastGeminiConfig();
       const keys = config.keys.length ? config.keys : (window.textAi?.ready() ? [""] : []);
-      let found = 0, cut = 0, parts = 0;
-      if (!keys.length) return { found, cut, parts };
-      for (const proj of projects) {
+      let found = 0, cut = 0, parts = 0, early = 0;
+      if (!keys.length) return { found, cut, parts, early };
+      for (const proj of ahead || projects) {
         checkStop();
         const joined = joinedLinesOf(proj);
         if (!joined.length) continue;
         found += joined.length;
         const requestId = `split_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        fastCondenseRequestIds.add(requestId); // the series' Stop cancels it
-        let results = null;
-        try {
+        requestIds.add(requestId); // the series' Stop cancels it
+        const ask = async (items) => {
           const res = await fetch("http://localhost:3001/api/split-joined-lines", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              items: joined.map((j, k) => ({ id: String(k), line: j.sub.text, original: j.sub.originalText || "", parts: j.groups.map((g) => g.map((o) => o.text).join(" ")) })),
+              items,
               apiKey: keys[0], apiKeys: keys, model: config.model,
               targetLanguage: proj.targetLanguage || targetLanguage, requestId,
             }),
           });
           const data = await res.json().catch(() => null);
-          results = data && data.success && Array.isArray(data.results) ? data.results : null;
+          return data && data.success && Array.isArray(data.results) ? data.results : null;
+        };
+        let results = [];
+        try {
+          const r = await askOrTakeAhead("split", proj, joined.map((j, k) => ({ id: String(k), line: j.sub.text, original: j.sub.originalText || "", parts: j.groups.map((g) => g.map((o) => o.text).join(" ")) })), ask, !!ahead);
+          results = r.results;
+          early += r.early;
         } catch (e) {
           console.warn("[Split lines]", e);
         } finally {
-          fastCondenseRequestIds.delete(requestId);
+          requestIds.delete(requestId);
         }
-        if (!results) continue; // no answer: the lines stay as they were
+        // No answer: the lines stay as they were.
         const replace = new Map();
         for (const r of results) {
           const j = joined[Number(r.id)];
@@ -21785,8 +21888,8 @@
         }), proj.duration);
         settleMatchedSubtitles(proj.subtitles, proj.duration > 0 ? proj.duration : Infinity);
       }
-      refreshActiveTabFromProject();
-      return { found, cut, parts };
+      if (!ahead) refreshActiveTabFromProject();
+      return { found, cut, parts, early };
     }
 
     function refreshActiveTabFromProject() {
@@ -21899,6 +22002,102 @@
       }
       refreshActiveTabFromProject();
       return marked;
+    }
+
+    // ── That pace, guessed before the first voice ──
+    // Nearly half the lines of a series were voiced twice: once to learn how long the voice is,
+    // once at the pace that fits (2026-12-27: 412 of 924 lines, a third of the voicing time). How
+    // long Edge says a line can be told from its text: learnt on 500 real voices of one series, 62%
+    // of the lines of another were within 6% (NATIVE_MIN_CHANGE), so a line that will clearly need
+    // another pace is asked at that pace at once. The guess never decides how a line ends up:
+    // guessedAsNatural() then works out the pace from the real voice as if it had been said
+    // normally, and a line guessed too far off is voiced again like any other.
+    // Seconds: [a line, a letter, a letter under another, a vowel sign, an ending sign, a space, a
+    // pause mark inside the line].
+    const GUESS_SECONDS = {
+      Male: [0.142, 0.073, 0.083, 0.078, 0.068, 0.016, 0.221],
+      Female: [0.175, 0.079, 0.053, 0.079, 0.059, 0.039, 0.410],
+    };
+    const GUESS_EMOTION_RATE = { angry: 12, sad: -12, whisper: -8, excited: 15, royal: -5, fear: 18 }; // getEmotionProsody (server.js)
+    const GUESS_MIN_CHANGE = 0.08; // a smaller change is left to the real voice
+    function guessVoiceSeconds(sub) {
+      const text = window.KhmerSpeech.normalizeForSpeech(sub.text).trim();
+      const count = (re) => (text.match(re) || []).length;
+      const under = count(/\u17d2/g);
+      const has = [1, count(/[\u1780-\u17b3]/g) - under, under, count(/[\u17b6-\u17c5]/g), count(/[\u17c6-\u17c8]/g),
+        count(/[^\s,.!?៖។៕…]\s+(?=\S)/g), (text.slice(0, -1).match(/[,.!?។៕…]+/g) || []).length];
+      const secs = GUESS_SECONDS[/^f/i.test(window.edgeVoiceOf(sub)) ? "Female" : "Male"].reduce((sum, w, i) => sum + w * has[i], 0);
+      return secs / (1 + (GUESS_EMOTION_RATE[String(sub.emotion || "").toLowerCase().trim()] || 0) / 100);
+    }
+
+    // The speed Auto-Fit gives a voice of `secs` that runs into the next line, right after it is
+    // made (auditAllProjectsPostGeneration); 1 when it is off or the voice fits.
+    function autoFitSpeedFor(secs, start, nextStart) {
+      const margin = { 1: 0.15, 2: 0.0, 3: -0.15 }[autoFitState];
+      const most = nextStart - start + margin;
+      return margin !== undefined && most > 0.1 && secs > most ? Math.max(0.90, Math.min(1.20, secs / most)) : 1;
+    }
+
+    // Before the first voicing (Dub Whole Series, Edge, Khmer): gives the lines matched to the video
+    // the pace the fitting after it would ask for (a rushed line, Auto-Fit, a voice too short). Returns how many. A line
+    // that looks too long for its room is left alone: Gemini shortens those (SERIES_FIT_SPEED).
+    function guessPaceAllTabs() {
+      saveCurrentProjectState();
+      let guessed = 0;
+      for (const proj of projects) {
+        if (!isKhmerTarget(proj)) continue;
+        const subs = proj.subtitles || [];
+        const tabDur = proj.duration > 0 ? proj.duration : Infinity;
+        const nextStartById = buildFastNextStartMap(subs, tabDur);
+        for (const sub of subs) {
+          if (sub.audioStatus === "ready" || !sub.screenMatched || nativeRateOf(sub) || !/[\u1780-\u17b3]/.test(sub.text || "")) continue;
+          const pace = analyzeSubPace(sub);
+          const nextStart = nextStartById.get(String(sub.id)) ?? tabDur;
+          const secs = guessVoiceSeconds(sub);
+          const room = Math.min(pace.fitDur, Math.max(0.1, nextStart - pace.aStart));
+          const actor = Math.min(pace.tStart + (parseFloat(sub.screenLen) || pace.tEnd - pace.tStart), nextStart - VOICE_GAP) - pace.aStart;
+          const speed = secs / pace.fitDur >= FAST_SPEED_THRESHOLD ? secs / room
+            : secs > pace.fitDur ? autoFitSpeedFor(secs, pace.tStart, nextStart)
+              : actor - secs >= FILL_MIN_GAP ? Math.max(FILL_MIN_SPEED, secs / actor) : 1;
+          if (Math.abs(speed - 1) < GUESS_MIN_CHANGE || speed >= SERIES_FIT_SPEED - 0.05) continue;
+          Object.assign(sub, { ttsRate: Math.max(NATIVE_MIN_RATE, Math.min(NATIVE_MAX_RATE, Math.round((speed - 1) * 100))), ttsRateFor: sub.text, _paceGuessed: true });
+          guessed++;
+        }
+      }
+      refreshActiveTabFromProject();
+      return guessed;
+    }
+
+    // The lines voiced at a guessed pace, shown to the fitting as if said normally (their length at
+    // Edge's normal pace is known from the voice made), so it decides exactly as without the guess.
+    // Call the returned function after the fitting: each line gets its real voice back, with the
+    // stretch that is left - nativePaceAllTabs voices it again when that is NATIVE_MIN_CHANGE or
+    // more, and refitPacedLinesAllTabs fits it to its slot in the end, voiced again or not.
+    function guessedAsNatural() {
+      saveCurrentProjectState();
+      const lines = [];
+      for (const proj of projects) {
+        const subs = proj.subtitles || [];
+        const nextStartById = buildFastNextStartMap(subs, proj.duration > 0 ? proj.duration : Infinity);
+        for (const sub of subs) {
+          if (!sub._paceGuessed || sub.audioStatus !== "ready") continue;
+          delete sub._paceGuessed;
+          const rate = nativeRateOf(sub), base = parseFloat(sub.baseAudioDuration) || 0;
+          if (!rate || !base) continue; // its text changed before it was voiced: said normally
+          const secs = base * (1 + rate / 100), start = parseFloat(sub.textStart) || 0;
+          const speed = autoFitSpeedFor(secs, start, nextStartById.get(String(sub.id)) ?? Infinity);
+          Object.assign(sub, { baseAudioDuration: secs, ttsRate: 0, speed, audioEnd: (start + secs / speed).toFixed(2) });
+          lines.push({ sub, rate, base });
+        }
+      }
+      return () => {
+        for (const { sub, rate, base } of lines) {
+          Object.assign(sub, { baseAudioDuration: base, ttsRate: rate, speed: Math.round(((parseFloat(sub.speed) || 1.0) / (1 + rate / 100)) * 1000) / 1000, _nativePaced: true });
+          if (activeAudios[sub.id]) activeAudios[sub.id].playbackRate = sub.speed;
+        }
+        refreshActiveTabFromProject();
+        return lines.length;
+      };
     }
 
     // After those lines are voiced again: each fitted to its slot (a small speed-up if it still

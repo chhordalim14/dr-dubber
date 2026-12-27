@@ -16,6 +16,7 @@ const voiceSlotSrc = src.slice(src.indexOf('    const VOICE_GAP = '), src.indexO
 const KhmerSpeech = require('../frontend/js/khmer-speech.js');
 const ScreenSync = require('../frontend/js/screen-sync.js');
 const KhmerScript = require('../frontend/js/khmer-script.js');
+const NameConsistency = require('../frontend/js/name-consistency.js');
 
 // keys: the API keys in Settings. delayMs: how long each fake Gemini answer takes (to see
 // requests overlap). env.maxParallel: most requests that were running at once.
@@ -25,8 +26,8 @@ function makeEnv({ condense, missing = () => [], split = () => [], keys = ['k1']
     projects: [], activeProjectIndex: -1, subtitles: [], activeAudios: {}, duration: 0,
     requests: [], running: 0, maxParallel: 0, cancelled: [],
   };
-  const factory = new Function('env', 'condense', 'missing', 'split', 'keysJson', 'delayMs', 'KhmerSpeech', 'ScreenSync', 'pool', 'KhmerScript', `
-    let { projects, activeProjectIndex, subtitles, activeAudios, duration } = env;
+  const factory = new Function('env', 'condense', 'missing', 'split', 'keysJson', 'delayMs', 'KhmerSpeech', 'ScreenSync', 'pool', 'KhmerScript', 'NameConsistency', `
+    let { projects, activeProjectIndex, subtitles, activeAudios, duration, autoFitState = 0 } = env;
     const saveCurrentProjectState = () => { }, renderSubtitles = () => { }, updateContextualControls = () => { };
     const showToast = () => { }, saveStateToPast = () => { }, saveProjectStateDirectly = () => { };
     const isSpeakableText = (t) => /[\\p{L}\\p{N}]/u.test(t || '');
@@ -34,7 +35,7 @@ function makeEnv({ condense, missing = () => [], split = () => [], keys = ['k1']
     const localStorage = { getItem: (k) => (k === 'aiDubberApiKeys' ? keysJson : null) };
     const document = { getElementById: () => null, querySelector: () => null };
     const CSS = { escape: (s) => s };
-    const window = { KhmerSpeech, ScreenSync, KhmerScript, defaultVoiceFor: (g) => (g === 'Female' ? 'Female' : 'Male') };
+    const window = { KhmerSpeech, ScreenSync, KhmerScript, NameConsistency, edgeVoiceOf: (s) => s.gender, defaultVoiceFor: (g) => (g === 'Female' ? 'Female' : 'Male') };
     if (pool) Object.assign(window, { geminiRouterKeys: async () => ({ keys: pool }), getActiveApiKeys: (task) => (task === 'text' ? pool : []) });
     const fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
@@ -59,9 +60,9 @@ function makeEnv({ condense, missing = () => [], split = () => [], keys = ['k1']
     };
     ${voiceSlotSrc}
     ${fastBlock}
-    return { khmerTextForVoice, planFastLinesAllTabs, shortenFastLines, shortenForVoxCpm2, fillMissingScreenLinesAllTabs, splitJoinedLinesAllTabs, joinedLinesOf, fitFastLinesAllTabs, refitShortenedLinesAllTabs, countRushedLinesAllTabs, fillShortVoicesAllTabs, nativePaceAllTabs, refitPacedLinesAllTabs, boostVoicesOverMusic, musicLevelDb, analyzeSubPace, settleMatchedSubtitles, setProjects: (p) => { projects = p; }, setActive: (i, live) => { activeProjectIndex = i; subtitles = live; }, getLive: () => subtitles };
+    return { guessVoiceSeconds, guessPaceAllTabs, guessedAsNatural, nativeRateOf, setAutoFit: (v) => { autoFitState = v; }, answersAhead, respellAnswersAhead, khmerTextForVoice, planFastLinesAllTabs, shortenFastLines, shortenForVoxCpm2, fillMissingScreenLinesAllTabs, splitJoinedLinesAllTabs, joinedLinesOf, fitFastLinesAllTabs, refitShortenedLinesAllTabs, countRushedLinesAllTabs, fillShortVoicesAllTabs, nativePaceAllTabs, refitPacedLinesAllTabs, boostVoicesOverMusic, musicLevelDb, analyzeSubPace, settleMatchedSubtitles, setProjects: (p) => { projects = p; }, setActive: (i, live) => { activeProjectIndex = i; subtitles = live; }, getLive: () => subtitles };
   `);
-  return { env, api: factory(env, condense, missing, split, JSON.stringify(keys), delayMs, KhmerSpeech, ScreenSync, pool, KhmerScript) };
+  return { env, api: factory(env, condense, missing, split, JSON.stringify(keys), delayMs, KhmerSpeech, ScreenSync, pool, KhmerScript, NameConsistency) };
 }
 
 // A line: text slot [start, end], voice of baseDur seconds.
@@ -542,7 +543,7 @@ describe('every subtitle on screen has a voice', () => {
     const tab = tabOf();
     api.setProjects([tab]);
     const r = await api.fillMissingScreenLinesAllTabs();
-    assert.deepEqual(r, { added: 1, missing: 2 });
+    assert.deepEqual(r, { added: 1, missing: 2, early: 0 });
     const req = env.requests.find((b) => b.lines);
     assert.deepEqual(req.lines.map((l) => l.onScreen), ['几点出发', '中国银行'], 'the line under the unmatched transcribed line is not asked about');
     assert.deepEqual(req.lines[0].before.map((b) => [b.onScreen, b.line, b.gender]), [['我们走吧', 'ទៅ', 'Female']]);
@@ -559,12 +560,12 @@ describe('every subtitle on screen has a voice', () => {
     const tab = tabOf();
     tab.textBlur.lines = shown.slice(0, 1);
     full.api.setProjects([tab]);
-    assert.deepEqual(await full.api.fillMissingScreenLinesAllTabs(), { added: 0, missing: 0 });
+    assert.deepEqual(await full.api.fillMissingScreenLinesAllTabs(), { added: 0, missing: 0, early: 0 });
     assert.equal(full.env.requests.length, 0);
     const nokey = makeEnv({ condense: () => [], keys: [] });
     const t2 = tabOf();
     nokey.api.setProjects([t2]);
-    assert.deepEqual(await nokey.api.fillMissingScreenLinesAllTabs(), { added: 0, missing: 2 });
+    assert.deepEqual(await nokey.api.fillMissingScreenLinesAllTabs(), { added: 0, missing: 2, early: 0 });
     assert.equal(t2.subtitles.length, 2);
   });
 
@@ -573,12 +574,12 @@ describe('every subtitle on screen has a voice', () => {
     const { env, api } = makeEnv({ condense: () => [], missing: () => answer });
     const tab = tabOf();
     api.setProjects([tab]);
-    assert.deepEqual(await api.fillMissingScreenLinesAllTabs(), { added: 0, missing: 2 });
+    assert.deepEqual(await api.fillMissingScreenLinesAllTabs(), { added: 0, missing: 2, early: 0 });
     assert.equal(tab.screenChecked, undefined, 'no answer: nothing is taken as checked');
     answer = []; // answered: both are not speech
-    assert.deepEqual(await api.fillMissingScreenLinesAllTabs(), { added: 0, missing: 2 });
+    assert.deepEqual(await api.fillMissingScreenLinesAllTabs(), { added: 0, missing: 2, early: 0 });
     assert.equal(tab.screenChecked.length, 2);
-    assert.deepEqual(await api.fillMissingScreenLinesAllTabs(), { added: 0, missing: 0 }, 'not asked a third time');
+    assert.deepEqual(await api.fillMissingScreenLinesAllTabs(), { added: 0, missing: 0, early: 0 }, 'not asked a third time');
     assert.equal(env.requests.filter((b) => b.lines).length, 2);
   });
 
@@ -682,7 +683,7 @@ describe('a joined line is cut at its pauses', () => {
     const tab = tabOf();
     api.setProjects([tab]);
     const r = await api.splitJoinedLinesAllTabs();
-    assert.deepEqual(r, { found: 1, cut: 1, parts: 2 });
+    assert.deepEqual(r, { found: 1, cut: 1, parts: 2, early: 0 });
     const req = env.requests.find((b) => b.items);
     assert.deepEqual(req.items[0].parts, ['什么东西', '石头 活的'], 'two parts: the back-to-back subtitles stay together');
     assert.deepEqual(tab.subtitles.map((s) => [s.text, s.textStart, s.textEnd, s.originalText, s.gender, s.emotion, s.audioStatus, s._splitFrom]), [
@@ -697,7 +698,7 @@ describe('a joined line is cut at its pauses', () => {
     const { api } = makeEnv({ condense: () => [], split: (items) => items.map((it) => ({ id: it.id, parts: [long, 'ថ្ម?'] })) });
     const tab = tabOf();
     api.setProjects([tab]);
-    assert.deepEqual(await api.splitJoinedLinesAllTabs(), { found: 1, cut: 0, parts: 0 });
+    assert.deepEqual(await api.splitJoinedLinesAllTabs(), { found: 1, cut: 0, parts: 0, early: 0 });
     assert.equal(tab.subtitles.length, 1);
     assert.equal(tab.subtitles[0].id, 'a');
   });
@@ -709,7 +710,7 @@ describe('a joined line is cut at its pauses', () => {
     one.textBlur.lines = shown.slice(0, 1);
     const busy = tabOf();
     api.setProjects([voiced, one, busy]);
-    assert.deepEqual(await api.splitJoinedLinesAllTabs(), { found: 1, cut: 0, parts: 0 });
+    assert.deepEqual(await api.splitJoinedLinesAllTabs(), { found: 1, cut: 0, parts: 0, early: 0 });
     assert.equal(env.requests.filter((b) => b.items).length, 1, 'only the third tab is asked');
     assert.equal(busy.subtitles.length, 1);
   });
@@ -762,5 +763,190 @@ describe('a line the Khmer voice can say (before it is voiced)', () => {
     const kind = src.slice(src.indexOf('      const autoResumeKind = (msg) => {'), src.indexOf('      function cancelAutoResume() {'));
     const autoResumeKind = new Function('QUOTA_MSG', `${kind}; return autoResumeKind;`)('quota');
     assert.equal(autoResumeKind(stop[0].replace(/\$\{[^}]*\}/g, '1')), 'other');
+  });
+});
+
+describe("the next part's Match questions, asked early", () => {
+  const shown = [{ start: 0, end: 1.5, text: '我们走吧' }, { start: 3, end: 4.2, text: '花花' }, { start: 6, end: 6.8, text: '中国银行' },
+    { start: 10, end: 11.5, text: '什么东西' }, { start: 13, end: 15.2, text: '石头' }];
+  const idle = { audioStatus: 'idle', gender: 'Male', character: 'Male', screenMatched: true };
+  const tabOf = () => ({
+    duration: 60, videoFilePath: 'C:/v/ep_part02_part01.mp4', textBlur: { lines: shown },
+    subtitles: [
+      { ...line('a', 0, 1.5, 0), ...idle, text: 'ទៅ', originalText: '我们走吧', screenLen: '1.5' },
+      { ...line('b', 10, 15.2, 0), ...idle, text: 'អ្វីគេ? ថ្ម?', originalText: '什么东西? 石头?', screenLen: '5.2' },
+    ],
+  });
+  const gemini = () => ({
+    condense: () => [],
+    missing: (lines) => lines.filter((l) => l.onScreen === '花花').map((l) => ({ id: l.id, text: 'ហួហួ', gender: 'Female', emotion: 'Excited' })),
+    split: (items) => items.map((it) => ({ id: it.id, parts: ['អ្វីគេ?', 'ថ្ម?'] })),
+  });
+  const match = async (api) => [await api.fillMissingScreenLinesAllTabs(), await api.splitJoinedLinesAllTabs()];
+  const plain = (tab) => tab.subtitles.map(({ id, _splitFrom, ...s }) => s);
+  const ahead = async (api, tab) => {
+    await api.fillMissingScreenLinesAllTabs({ ahead: [tab] });
+    await api.splitJoinedLinesAllTabs({ ahead: [tab] });
+  };
+
+  test('the same lines as asking then, with no Gemini request', async () => {
+    const then = makeEnv(gemini());
+    const expected = tabOf();
+    then.api.setProjects([expected]);
+    await match(then.api);
+
+    const { env, api } = makeEnv(gemini());
+    const open = { duration: 60, subtitles: [line('x', 0, 2, 1.5)] }; // the part dubbed meanwhile
+    api.setProjects([open]);
+    const before = JSON.stringify(open);
+    const copy = tabOf();
+    copy.duration = 0; // its length is not known yet
+    await ahead(api, copy);
+    assert.equal(env.requests.length, 2);
+    assert.equal(JSON.stringify(open), before, 'the open tabs are not touched');
+
+    const tab = tabOf(); // new ids when the part opens
+    tab.subtitles.forEach((s) => { s.id += '2'; });
+    api.setProjects([tab]);
+    const [fill, split] = await match(api);
+    assert.equal(env.requests.length, 2, 'nothing asked again');
+    assert.deepEqual([fill.added, fill.early, split.cut, split.early], [1, 2, 1, 1]);
+    assert.deepEqual(plain(tab), plain(expected));
+    assert.equal(tab.screenChecked.length, 2, 'the sign Gemini left out is not asked about again either');
+  });
+
+  test('a line changed since: only its own question is asked again', async () => {
+    const { env, api } = makeEnv(gemini());
+    await ahead(api, tabOf());
+    const tab = tabOf();
+    tab.subtitles[1].text = 'អ្វីគេ? ដុំថ្ម?'; // it is near the sign and 花花 too, and is itself cut
+    api.setProjects([tab]);
+    env.requests.length = 0;
+    await match(api);
+    assert.deepEqual(env.requests.map((r) => (r.lines || r.items).length), [2, 1]);
+    const other = tabOf();
+    other.videoFilePath = 'C:/v/other.mp4';
+    api.setProjects([other]);
+    env.requests.length = 0;
+    await match(api);
+    assert.equal(env.requests.length, 2, "another video's answers are never used");
+  });
+
+  test('Google did not answer early: nothing is kept, the part asks itself', async () => {
+    let busy = true;
+    const g = gemini();
+    const { env, api } = makeEnv({ ...g, missing: (l) => (busy ? null : g.missing(l)), split: (i) => (busy ? null : g.split(i)) });
+    await ahead(api, tabOf());
+    assert.equal(api.answersAhead.size, 0);
+    busy = false;
+    const tab = tabOf();
+    api.setProjects([tab]);
+    const [fill, split] = await match(api);
+    assert.deepEqual([fill.added, fill.early, split.cut, split.early], [1, 0, 1, 0]);
+    assert.equal(env.requests.length, 4);
+  });
+
+  test('a name made consistent since is respelled in the answers', async () => {
+    const { api } = makeEnv(gemini());
+    await ahead(api, tabOf());
+    const tab = tabOf();
+    api.respellAnswersAhead([tab], [{ original: '花花', use: 'ហ័រហ័រ', replace: ['ហួហួ'] }]);
+    api.setProjects([tab]);
+    await match(api);
+    assert.equal(tab.subtitles.find((s) => s.fromScreen).text, 'ហ័រហ័រ');
+    assert.match(src, /respellAnswersAhead\(tabProjects, decisions\);\s*const r = applyNameDecisions/);
+  });
+});
+
+describe('the pace guessed before the first voice', () => {
+  const text = 'ខ្ញុំមិនដឹងថាត្រូវធ្វើយ៉ាងម៉េចទៀតទេ';
+  const idle = (id, start, len, next, extra = {}) => ({
+    id, text, gender: 'Male', emotion: 'Neutral', audioStatus: 'idle', speed: 1, baseAudioDuration: 0, screenMatched: true,
+    textStart: start.toFixed(2), textEnd: (start + len).toFixed(2), audioStart: start.toFixed(2), screenLen: len.toFixed(3), voiceRoom: (next - start - 0.1).toFixed(2), ...extra,
+  });
+  // Each line voiced as Edge would: `natural(sub)` seconds at the normal pace.
+  const voice = (api, tab, natural) => tab.subtitles.filter((s) => s.audioStatus === 'idle').forEach((s) => Object.assign(s, {
+    audioStatus: 'ready', speed: 1, baseAudioDuration: natural(s) / (1 + api.nativeRateOf(s) / 100), audioStart: s.textStart,
+  }));
+  // generateStep's order, without Gemini. Returns the lines voiced twice.
+  const dub = (tab, natural, guess, autoFit = 0) => {
+    const { api } = makeEnv({ condense: () => [] });
+    api.setProjects([tab]);
+    api.setAutoFit(autoFit);
+    if (guess) api.guessPaceAllTabs();
+    voice(api, tab, natural);
+    const back = api.guessedAsNatural();
+    const plan = api.planFastLinesAllTabs();
+    api.fillShortVoicesAllTabs();
+    const guessed = back();
+    const again = api.nativePaceAllTabs();
+    voice(api, tab, natural);
+    if (again || guessed) api.refitPacedLinesAllTabs();
+    api.fillShortVoicesAllTabs();
+    return { again, plan, pace: (i) => (1 + api.nativeRateOf(tab.subtitles[i]) / 100) * tab.subtitles[i].speed };
+  };
+  const secs = makeEnv({ condense: () => [] }).api.guessVoiceSeconds(idle('x', 0, 2, 9));
+
+  test('a sensible length, by the voice and the emotion as the server says it', () => {
+    const { api } = makeEnv({ condense: () => [] });
+    assert.ok(secs > 1.5 && secs < 3.5, String(secs));
+    assert.ok(api.guessVoiceSeconds(idle('x', 0, 2, 9, { emotion: 'Sad' })) > secs);
+    assert.ok(api.guessVoiceSeconds(idle('x', 0, 2, 9, { emotion: 'Excited' })) < secs);
+    const server = fs.readFileSync(path.join(__dirname, '..', 'backend', 'server.js'), 'utf8');
+    const rates = Object.fromEntries([...server.matchAll(/em === '(\w+)'\) \{\s*emotionVolOffset = -?\d+;\s*emotionRateOffset = (-?\d+);/g)].map((m) => [m[1], Number(m[2])]));
+    assert.equal(Object.keys(rates).length, 6);
+    assert.deepEqual(new Function(`return ${src.match(/const GUESS_EMOTION_RATE = (\{[^}]*\})/)[1]}`)(), rates);
+  });
+
+  test('only a line that clearly needs another pace: not one that fits, is voiced, is unmatched, or goes to Gemini', () => {
+    const { api } = makeEnv({ condense: () => [] });
+    const tab = { duration: 100, subtitles: [
+      idle('short', 0, secs / 0.82, 10), idle('fast', 10, 1, 10 + secs / 1.18 + 0.1), idle('fits', 20, secs + 0.1, 30),
+      idle('done', 30, secs / 0.82, 40, { audioStatus: 'ready', baseAudioDuration: secs }), idle('unmatched', 40, secs / 0.82, 50, { screenMatched: false }),
+      idle('gemini', 50, 1, 50 + secs / 1.6), idle('end', 60, secs, 100),
+    ] };
+    api.setProjects([tab]);
+    assert.equal(api.guessPaceAllTabs(), 2);
+    assert.deepEqual(tab.subtitles.map((s) => api.nativeRateOf(s)), [-15, 18, 0, 0, 0, 0, 0]);
+    assert.equal(api.guessPaceAllTabs(), 0, 'a Continue keeps the first guess');
+    const thai = { ...tab, targetLanguage: 'Thai', subtitles: [idle('t', 0, secs / 0.82, 10)] };
+    api.setProjects([thai]);
+    assert.equal(api.guessPaceAllTabs(), 0, 'learnt on the Khmer voices only');
+  });
+
+  test('a good guess saves the second voice; a wrong one ends as if nothing was guessed', () => {
+    const lines = () => ({ duration: 60, subtitles: [idle('a', 0, secs / 0.82, 10), idle('b', 10, 1, 10 + secs / 1.18 + 0.1), idle('c', 20, secs, 60)] });
+    for (const autoFit of [0, 1, 2, 3]) {
+      for (const off of [1, 1.03, 0.8, 1.12]) { // the real voice against the guess
+        const natural = () => secs * off;
+        const t0 = lines(), t1 = lines();
+        const before = dub(t0, natural, false, autoFit), now = dub(t1, natural, true, autoFit);
+        if (off < 1.05 && off > 0.95) assert.ok(now.again <= before.again, `x${off}: ${now.again} voiced again, ${before.again} before`); // a wrong guess costs one more
+        if (off === 1) assert.deepEqual([before.again, now.again], [2, 0]);
+        assert.equal(now.plan.total, before.plan.total, 'the same lines go to Gemini');
+        t0.subtitles.forEach((s, i) => {
+          assert.ok(Math.abs(now.pace(i) / before.pace(i) - 1) < 0.07, `x${off}, Auto-Fit ${autoFit}, line ${s.id}: ${now.pace(i)} against ${before.pace(i)}`);
+          assert.equal(t1.subtitles[i]._paceGuessed, undefined);
+        });
+      }
+    }
+  });
+
+  test('its text changed before it was voiced: said normally, nothing is worked back', () => {
+    const { api } = makeEnv({ condense: () => [] });
+    const tab = { duration: 60, subtitles: [idle('a', 0, secs / 0.82, 10)] };
+    api.setProjects([tab]);
+    api.guessPaceAllTabs();
+    Object.assign(tab.subtitles[0], { text: 'ទេ', audioStatus: 'ready', baseAudioDuration: 0.4 });
+    assert.equal(api.guessedAsNatural()(), 0);
+    assert.equal(tab.subtitles[0].baseAudioDuration, 0.4);
+  });
+
+  test('Dub Whole Series: guessed before the first voicing (Edge only), worked back around the fitting', () => {
+    const step = src.slice(src.indexOf('      async function generateStep() {'), src.indexOf('      function noEngineInstalled(p) {')).replace(/\r\n/g, '\n');
+    assert.match(step, /if \(edge && !alreadyVoiced\) guessPaceAllTabs\(\);[^\n]*\n\s*let g = alreadyVoiced/);
+    const order = ['guessedAsNatural();', 'planFastLinesAllTabs();', 'fillShortVoicesAllTabs();', 'guessedBack();', 'nativePaceAllTabs({ skip: isWaiting });'].map((t) => step.indexOf(t));
+    assert.deepEqual(order, [...order].sort((a, b) => a - b));
+    assert.ok(order[0] > 0);
   });
 });
