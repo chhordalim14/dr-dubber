@@ -325,6 +325,7 @@
     if (!mine.st.posterPath && !mine.st.story.trim() && !(mine.st.originalTitle || "").trim()) return toast("Choose the poster picture first.", "warning");
     setBusy("Reading the poster…");
     ui.suggestNote.textContent = "Reading the poster…";
+    const slow = setTimeout(() => { if (cur === mine) ui.suggestNote.textContent = "Google is busy - still trying (up to a few minutes)…"; }, 30000);
     try {
       const d = await loadDefaults();
       const j = await post(`${API}/cover-titles`, {
@@ -349,6 +350,7 @@
       if (cur === mine) ui.suggestNote.textContent = "";
       toast(`Titles: ${e.message}`, "error");
     } finally {
+      clearTimeout(slow);
       if (cur === mine) setBusy("");
     }
   }

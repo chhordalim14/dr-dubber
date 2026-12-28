@@ -29,7 +29,7 @@ function load({ pool = null, router = false } = {}) {
     const msUntilPacificMidnight = () => 6 * 3600 * 1000; // the daily reset was 18 h ago
     const isCodeCraftKey = (k) => /^cc_/i.test(k);
     ${block}
-    return { geminiWithKeys, geminiShouldRetry, tryKeysOnce, geminiKeyStatus, geminiKeyAnswered, GEMINI_RETRY_DELAYS_MS, GEMINI_BUSY_RETRY_BUDGET_MS, poolPauseLeftMs, poolStrainedRecently, POOL_PAUSE_MS, POOL_PAUSE_MIN_KEYS${router ? ', keyAttemptContext' : ''} };
+    return { askTitlesWithKeys, geminiWithKeys, geminiShouldRetry, tryKeysOnce, geminiKeyStatus, geminiKeyAnswered, GEMINI_RETRY_DELAYS_MS, GEMINI_BUSY_RETRY_BUDGET_MS, poolPauseLeftMs, poolStrainedRecently, POOL_PAUSE_MS, POOL_PAUSE_MIN_KEYS${router ? ', keyAttemptContext' : ''} };
   `)(fastTimeout, { warn: () => { }, log: () => { } }, FakeDate, createKeyRest, pool, ALS);
   return { ...api, waits, now: () => now };
 }
@@ -243,11 +243,11 @@ describe('Shortening engine (Shorten rushed lines, Ultra-Short, a row\'s Shorten
 });
 
 describe('short text requests time out sooner than audio', () => {
-  test('re-translate, names, shorten, the character sheet, missed subtitles and split lines use GEMINI_TEXT_TIMEOUT_MS; it is shorter than an audio attempt', () => {
+  test('re-translate, names, shorten, the character sheet, missed subtitles, split lines and titles use GEMINI_TEXT_TIMEOUT_MS; it is shorter than an audio attempt', () => {
     const text = Number(serverSource.match(/const GEMINI_TEXT_TIMEOUT_MS = (\d+);/)[1]);
     const audio = Number(serverSource.match(/const GEMINI_ATTEMPT_TIMEOUT_MS = (\d+);/)[1]);
     assert.ok(text < audio);
-    assert.equal((serverSource.match(/timeoutMs: GEMINI_TEXT_TIMEOUT_MS/g) || []).length, 6);
+    assert.equal((serverSource.match(/timeoutMs: GEMINI_TEXT_TIMEOUT_MS/g) || []).length, 8);
   });
 
   test('a whole tab has time to be written: an audio attempt waits at least 4 minutes (65s cut most of them off)', () => {
@@ -405,5 +405,34 @@ describe('Gemini Web Router Gmail backup during a pool pause', () => {
     await api.tryKeysOnce(keys, async () => perMinute); // most keys limited at once: the pool pauses
     assert.ok(api.poolPauseLeftMs() > 0, 'the pool should be paused');
     assert.equal(await backupSeen(api), false);
+  });
+});
+
+describe('titles (Title AI, the series cover)', () => {
+  const answered = { r: { success: true }, parsed: { titles: ['x'] } };
+  test('Google busy on every key is waited out, up to 3 minutes', async () => {
+    const { askTitlesWithKeys, now } = load();
+    const from = now();
+    const out = await askTitlesWithKeys(['k1', 'k2'], async () => (now() - from < 120000 ? { r: busy.result, parsed: null } : answered), null);
+    assert.equal(out.ok, true);
+    const never = load();
+    const start = never.now();
+    assert.equal((await never.askTitlesWithKeys(['k1'], async () => ({ r: busy.result, parsed: null }), null)).ok, false);
+    assert.ok(never.now() - start < 4 * 60000, 'and then it says so');
+  });
+
+  test('an answer without titles is asked once more, not on every key', async () => {
+    const { askTitlesWithKeys } = load();
+    let asked = 0;
+    const out = await askTitlesWithKeys(Array.from({ length: 8 }, (_, i) => `k${i}`), async () => { asked++; return { r: { success: true }, parsed: null }; }, null);
+    assert.equal(asked, 2);
+    assert.match(out.result.message, /no titles/);
+  });
+
+  test('the daily quota used up fails at once', async () => {
+    const { askTitlesWithKeys, waits } = load();
+    const out = await askTitlesWithKeys(['k1'], async () => ({ r: daily.result, parsed: null }), null);
+    assert.equal(out.result.isDailyQuota, true);
+    assert.deepEqual(waits, []);
   });
 });

@@ -23,6 +23,7 @@ function getDRRouterProxyForKey(apiKey) {
 }
 const { createCodeCraftClient } = require('../lib/codecraft');
 const { createKeyRest } = require('../lib/key-rest');
+const { readTitlesJson, TITLE_MAX_TOKENS } = require('../lib/cover-ai');
 const {
     KHMER_SYLLABLES_PER_SEC, KHMER_DUBBING_RULES, khmerMaxSyllables, secondsWithPause, lineSeconds,
     getKhmerDramaRegisterGuidance, parseSrtBlocksForTranslate, translatePromptLine,
@@ -1731,6 +1732,25 @@ async function geminiWithKeys(keys, call, signal, { retries = 2, busyBudgetMs = 
         await sleepAbortable(geminiRetryWaitMs(out.result, busy ? retry : otherRetries), signal);
         if (!busy) otherRetries++;
     }
+}
+
+// Titles (Title AI, the series cover): the key pool like the other jobs, waiting up to 3 minutes
+// while Google turns every key away - they used to give up after two tries (2026-12-21). ask(key)
+// -> { r: the request's result, parsed: the titles in it or null }. An answer without titles is
+// asked once more, not on every key: 8 keys used to be 24 requests for nothing.
+async function askTitlesWithKeys(keys, ask, signal) {
+    let unreadable = 0;
+    const out = await geminiWithKeys(keys, async (key) => {
+        const { r, parsed } = await ask(key);
+        if (!r.success) return { ok: false, result: r };
+        if (parsed) return { ok: true, parsed };
+        const error = 'Gemini returned no titles. Please try again.';
+        return { ok: false, result: { status: ++unreadable < 2 ? 502 : 422, error, message: error } };
+    }, signal, { retries: GEMINI_RETRY_DELAYS_MS.length, busyBudgetMs: REPAIR_BUSY_BUDGET_MS });
+    if (!out.ok && out.result && out.result.poolPaused) {
+        out.result = { ...out.result, message: 'Google is turning requests away on every key. Try again in a few minutes.' };
+    }
+    return out;
 }
 
 async function retranslateCues(targets, allCues, { keys, model, promptOpts, glossary, signal }) {
@@ -3766,20 +3786,19 @@ ${dialogue.join('\n') || '(no dialogue provided - work from the original title)'
 
         const payload = {
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json', responseSchema: TITLE_RESPONSE_SCHEMA, maxOutputTokens: 8192 }
+            generationConfig: { responseMimeType: 'application/json', responseSchema: TITLE_RESPONSE_SCHEMA, maxOutputTokens: TITLE_MAX_TOKENS }
         };
         const abortCtrl = new AbortController();
         res.on('close', () => { if (!res.writableFinished) abortCtrl.abort(); });
         try {
-            const out = await geminiWithKeys(keyPool, async (key) => {
-                const r = await generateText(key, model, payload, abortCtrl.signal);
-                if (!r.success) return { ok: false, result: r };
-                let parsed = null;
-                try { parsed = JSON.parse(String(r.text || '').replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '')); } catch (e) { }
-                if (!parsed || !Array.isArray(parsed.titles) || !parsed.titles.length) return { ok: false, result: { status: 502, error: 'Gemini returned no titles. Please try again.' } };
-                return { ok: true, parsed };
+            const out = await askTitlesWithKeys(keyPool, async (key) => {
+                const r = await generateText(key, model, payload, abortCtrl.signal, { timeoutMs: GEMINI_TEXT_TIMEOUT_MS, thinking: 'medium' });
+                return { r, parsed: r.success ? readTitlesJson(r.text) : null };
             }, abortCtrl.signal);
-            if (!out.ok) return geminiFailureResponse(res, out.result);
+            if (!out.ok) {
+                console.warn(`[Title AI] No titles: ${out.result.message || out.result.error}`);
+                return geminiFailureResponse(res, out.result);
+            }
             const titles = out.parsed.titles
                 .map(t => ({ khmerTitle: String(t.khmerTitle || '').trim(), englishTitle: String(t.englishTitle || '').trim(), vibe: String(t.vibe || '').trim(), reasoning: String(t.reasoning || '').trim() }))
                 .filter(t => t.khmerTitle);
@@ -3791,11 +3810,13 @@ ${dialogue.join('\n') || '(no dialogue provided - work from the original title)'
     });
 
     // ── Series cover with AI (routes/cover-ai.js): Khmer titles from the poster, then the poster
-    // with its Chinese title redrawn in Khmer. Google API keys only: a picture goes with each request.
+    // with its Chinese title redrawn in Khmer. A picture goes with each request: Google API keys and
+    // Gmail accounts take it; CodeCraft doesn't, so it is asked from the title and story alone.
     require('./cover-ai').registerCoverAi(router, {
-        googleKeys: (given) => textKeys(given, false).filter(isPausableKey),
-        generate: (key, model, payload, signal) => executeGeminiGenerate(key, model, payload, signal),
-        withKeys: (keys, call, signal) => geminiWithKeys(keys, call, signal),
+        pictureKeys: (given) => textKeys(given, false).filter(k => !isCodeCraftKey(k)),
+        textOnlyKeys: () => (codecraftActive() ? codecraftKeysByLoad() : []),
+        generate: (key, model, payload, signal) => generateText(key, model, payload, signal, { timeoutMs: GEMINI_TEXT_TIMEOUT_MS, thinking: 'medium' }),
+        askTitles: askTitlesWithKeys,
         failure: geminiFailureResponse,
     });
 

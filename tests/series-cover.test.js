@@ -88,7 +88,7 @@ describe('cover prompts', () => {
 describe('cover routes', () => {
     const { registerCoverAi } = require('../backend/routes/cover-ai');
     const createRenderRouter = require('../backend/routes/render');
-    let server, base, dir, poster, calls, storage;
+    let server, base, dir, poster, calls, storage, textOnly = [];
     const post = async (url, body) => {
         const res = await fetch(`${base}/api${url}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         return { status: res.status, ...(await res.json()) };
@@ -104,12 +104,13 @@ describe('cover routes', () => {
         app.use(express.json({ limit: '30mb' }));
         const router = express.Router();
         registerCoverAi(router, {
-            googleKeys: (given) => given.filter((k) => !k.startsWith('cc_')),
+            pictureKeys: (given) => given.filter((k) => !k.startsWith('cc_')),
+            textOnlyKeys: () => textOnly,
             generate: async (key, model, payload) => {
                 calls.push({ key, model, payload });
                 return { success: true, text: JSON.stringify({ titles: [{ khmer: 'លោកប្រធាន', english: 'The CEO', why: 'hook' }], best: 'លោកប្រធាន' }) };
             },
-            withKeys: async (keys, call) => call(keys[0]),
+            askTitles: async (keys, ask) => { const { r, parsed } = await ask(keys[0]); return parsed ? { ok: true, parsed } : { ok: false, result: r }; },
             failure: (res, r) => res.status(r.status || 500).json({ success: false, error: r.error }),
         });
         app.use('/api', router);
@@ -141,6 +142,27 @@ describe('cover routes', () => {
         assert.equal(sent.payload.contents[0].parts[1].inlineData.mimeType, 'image/jpeg');
         assert.equal((await post('/cover-titles', { posterPath: poster, apiKeys: ['cc_only'] })).status, 400);
         assert.equal((await post('/cover-titles', { posterPath: path.join(dir, 'EP01.mp4'), apiKeys: ['AIza1'] })).status, 400, 'not a picture');
+    });
+
+    test('with only CodeCraft, titles come from the drama\'s title, without the poster', async () => {
+        textOnly = ['cc_1'];
+        try {
+            const r = await post('/cover-titles', { posterPath: poster, originalTitle: 'The CEO Chases His Wife', apiKeys: [] });
+            assert.equal(r.success, true, r.error);
+            const sent = calls.pop();
+            assert.equal(sent.key, 'cc_1');
+            assert.equal(sent.payload.contents[0].parts.length, 1, 'no picture: it takes none');
+            assert.equal((await post('/cover-titles', { posterPath: poster, apiKeys: [] })).status, 400, 'nothing but the poster: CodeCraft can\'t');
+        } finally { textOnly = []; }
+    });
+
+    test('titles are read out of other words, and a cut-off answer keeps its complete ones', () => {
+        const json = JSON.stringify({ synopsis: 'រឿង "មួយ"', titles: [{ khmer: 'មួយ', why: 'a' }, { khmer: 'ពីរ', why: 'b' }], best: 'ពីរ' });
+        assert.equal(ai.parseTitles('Here:\n```json\n' + json + '\n```\nEnjoy!').best, 'ពីរ');
+        const cut = json.slice(0, json.indexOf('"b"'));
+        assert.deepEqual(ai.parseTitles(cut).titles.map((t) => t.khmer), ['មួយ']);
+        assert.equal(ai.readTitlesJson(cut).synopsis, 'រឿង "មួយ"');
+        assert.equal(ai.parseTitles('Sorry, I can\'t.'), null);
     });
 
     test('the cover prompt for Google Flow has the title and the notes in it', async () => {

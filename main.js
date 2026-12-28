@@ -410,7 +410,8 @@ handle('dialog:selectFolder', async (event, opts = {}) => {
         const res = await dialog.showOpenDialog({
             title: opts.title || 'Select Folder',
             defaultPath: opts.defaultPath || undefined,
-            properties: ['openDirectory', 'createDirectory']
+            // multi: several folders at once (Dub Whole Series' folder list)
+            properties: ['openDirectory', 'createDirectory', ...(opts && opts.multi === true ? ['multiSelections'] : [])]
         });
         if (res.canceled || !res.filePaths || !res.filePaths[0]) {
             return { canceled: true, filePaths: [] };

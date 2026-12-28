@@ -3446,7 +3446,7 @@
         <span class="ds-head-icon"><i data-lucide="wand-sparkles"></i></span>
         <div class="min-w-0 flex-1">
           <h2 class="ds-head-title">Dub Whole Series</h2>
-          <p class="ds-head-sub">A folder of episodes in, a Khmer-dubbed series out</p>
+          <p class="ds-head-sub">Folders of episodes in, Khmer-dubbed series out</p>
         </div>
         <button id="ds-close" class="ds-icon-btn" title="Close"><i data-lucide="x"></i></button>
       </div>
@@ -3463,13 +3463,23 @@
             <button id="ds-pick" class="ds-drop-btn" type="button">
               <span class="ds-drop-icon"><i data-lucide="folder-open"></i></span>
               <span class="ds-drop-text">
-                <span class="ds-drop-title ds-when-empty">Choose the episodes folder</span>
+                <span class="ds-drop-title ds-when-empty">Choose the episodes folder (or several)</span>
                 <span id="ds-folder-name" class="ds-drop-title ds-when-set">Episodes folder</span>
                 <span id="ds-folder" class="ds-drop-path">No folder selected</span>
               </span>
               <span class="ds-drop-cta"><span class="ds-when-empty">Browse</span><span class="ds-when-set">Change</span></span>
             </button>
-            <div class="ds-drop-hint ds-when-empty">or drop the folder here</div>
+            <div class="ds-drop-hint ds-when-empty">or drop the folders here</div>
+          </div>
+
+          <!-- Folder list: several series, dubbed one after another (js/series-queue.js) -->
+          <div id="ds-queue" class="hidden ds-queue">
+            <div class="ds-sub-head">
+              <span id="ds-queue-title">Folders</span>
+              <button id="ds-queue-add" type="button" class="ds-chip-btn" title="Dubbed after the ones before it: when a folder is finished, the next one starts by itself (with Hands-free). You can add folders while it works. Or drop them on the folder above."><i data-lucide="folder-plus"></i>Add folders</button>
+            </div>
+            <div id="ds-queue-list" class="ds-queue-list"></div>
+            <div id="ds-queue-hint" class="hidden ds-queue-hint">Hands-free is off: the next folder waits until you press Next folder.</div>
           </div>
 
           <!-- How it works (until a folder is chosen) -->
@@ -6847,6 +6857,7 @@
   <script src="js/backend-jobs.js"></script>
   <script src="js/vox-groups.js"></script>
 <script src="js/transcribe-stepper.js"></script>
+<script src="js/series-queue.js"></script>
 <script src="js/studio-main.js"></script>
 <script src="js/festival-fx.js"></script>
 <script src="js/festival-scenes.js"></script>

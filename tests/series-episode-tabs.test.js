@@ -39,7 +39,8 @@ describe('Each episode its own tab', () => {
     const env = { runPart: [], joined: 0, closed: 0 };
     const scan = { folder: 'D:\\Show', seriesName: 'Show', files: episodes(30, 150), unpicked };
     const run = new Function('env', 'scan', 'episodeTabsOn', 'planEpisodeParts', 'MAX_PROJECT_TABS', `
-      let plan = null, seriesRun = null;
+      let plan = null, seriesRun = null, openingFolder = '';
+      const folderStarted = () => { };
       const preflight = () => true, cancelAutoResume = () => { }, savePrefs = () => { }, savePlan = () => { };
       const $ = (id) => ({ value: '' });
       const joinMinutes = () => 50;

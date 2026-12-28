@@ -48,7 +48,7 @@ describe('low thinking for text jobs', () => {
     // With almost no thinking, sayings came out word for word (久仰 as "long time no see") and lines
     // lost the facts that made them make sense, so the jobs that write Khmer think a bit more.
     test('jobs that write Khmer ask for medium, the rest for low; a model that refuses is asked again without', () => {
-        assert.equal((serverSource.match(/, thinking: 'medium' \}\)/g) || []).length, 4, 'translate, re-translate, missed subtitles, shorten');
+        assert.equal((serverSource.match(/, thinking: 'medium' \}\)/g) || []).length, 6, 'translate, re-translate, missed subtitles, shorten, Title AI, cover titles');
         assert.equal((serverSource.match(/, thinking: 'low' \}\)/g) || []).length, 2, 'the sheet, split lines');
         assert.match(serverSource, /\{ thinking: 'low' \}\)/, 'emotions');
         assert.match(serverSource, /executeGeminiGenerate\(apiKey, model, payload, signal, \{ stayOnModel, timeoutMs, thinking \}\)/);

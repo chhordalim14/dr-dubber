@@ -112,6 +112,9 @@ const TITLE_SCHEMA = {
     required: ['titles', 'best'],
 };
 
+// The model's thinking counts too: with 8192 it could use them up and the titles came cut off.
+const TITLE_MAX_TOKENS = 32768;
+
 const IMAGE_MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
 const POSTER_MAX_BYTES = 15 * 1024 * 1024;
 
@@ -157,19 +160,38 @@ function buildTitleRequest({ prompt, seriesName, originalTitle, story, image }) 
     if (image) parts.push({ inlineData: { mimeType: image.mimeType, data: image.data } });
     return {
         contents: [{ role: 'user', parts }],
-        generationConfig: { responseMimeType: 'application/json', responseSchema: TITLE_SCHEMA, maxOutputTokens: 8192 },
+        generationConfig: { responseMimeType: 'application/json', responseSchema: TITLE_SCHEMA, maxOutputTokens: TITLE_MAX_TOKENS },
     };
+}
+
+// The JSON object with "titles" in a model's answer (Title AI reads its answers with this too):
+// the whole text, or the object inside a fence or other words (Gmail accounts add some). An answer
+// cut off at its size limit keeps the titles that are complete. null when there are none.
+function readTitlesJson(text) {
+    const s = String(text || '').trim();
+    const inside = s.match(/\{[\s\S]*\}/);
+    for (const t of [s, inside && inside[0]]) {
+        if (!t) continue;
+        try {
+            const v = JSON.parse(t);
+            if (v && Array.isArray(v.titles) && v.titles.length) return v;
+        } catch (e) { /* the next way */ }
+    }
+    const titles = [];
+    for (const m of s.match(/\{[^{}]*"khmer(?:Title)?"[^{}]*\}/g) || []) {
+        try { titles.push(JSON.parse(m)); } catch (e) { /* not a complete one */ }
+    }
+    if (!titles.length) return null;
+    const synopsis = s.match(/"synopsis"\s*:\s*("(?:[^"\\]|\\.)*")/);
+    let story = '';
+    try { story = synopsis ? JSON.parse(synopsis[1]) : ''; } catch (e) { /* without it */ }
+    return { titles, synopsis: story };
 }
 
 // The model's answer to step 1 → { titles: [{ khmer, english, why }], best }, or null.
 function parseTitles(text) {
-    let s = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
-    let parsed = null;
-    try { parsed = JSON.parse(s); } catch (e) {
-        const m = s.match(/\{[\s\S]*\}/);
-        if (m) { try { parsed = JSON.parse(m[0]); } catch (e2) { /* unreadable */ } }
-    }
-    if (!parsed || !Array.isArray(parsed.titles)) return null;
+    const parsed = readTitlesJson(text);
+    if (!parsed) return null;
     const titles = parsed.titles
         .map((t) => ({ khmer: clean(t && (t.khmer || t.khmerTitle), 300), english: clean(t && (t.english || t.englishTitle), 300), why: clean(t && (t.why || t.reasoning), 600) }))
         .filter((t) => t.khmer);
@@ -204,7 +226,9 @@ module.exports = {
     TITLE_SCHEMA,
     IMAGE_MIME,
     POSTER_MAX_BYTES,
+    TITLE_MAX_TOKENS,
     buildTitleRequest,
+    readTitlesJson,
     parseTitles,
     buildImagePrompt,
     pickPoster,

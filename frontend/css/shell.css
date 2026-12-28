@@ -5946,6 +5946,73 @@ body.kbd-nav .app-header button:focus-visible {
   transition: width 0.4s ease;
 }
 
+/* Folder list: several series, one after another */
+#modal-dub-series .ds-queue,
+#modal-dub-series .ds-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#modal-dub-series .ds-queue.hidden,
+#modal-dub-series .ds-queue-list.hidden {
+  display: none;
+}
+
+#modal-dub-series .ds-queue .ds-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+#modal-dub-series .ds-queue .ds-chip-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+#modal-dub-series .ds-queue-row {
+  gap: 10px;
+  padding: 9px 12px;
+}
+
+#modal-dub-series .ds-queue-genre {
+  width: 132px;
+  height: 26px;
+  flex-shrink: 0;
+  padding-left: 9px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+#modal-dub-series .ds-queue-why {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#modal-dub-series .ds-queue-x {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+#modal-dub-series .ds-queue-x:hover {
+  color: var(--ds-bad);
+  background: var(--bg-hover);
+}
+
+#modal-dub-series .ds-queue-hint {
+  font-size: 12px;
+  color: var(--ds-warn);
+}
+
 /* Status pills */
 #modal-dub-series .ds-pill {
   --c: var(--text-muted);

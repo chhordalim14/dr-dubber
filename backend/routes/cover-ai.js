@@ -24,9 +24,10 @@ function readPoster(p) {
 }
 
 // deps (from routes/gemini.js):
-//   googleKeys(given)                        the Google API keys to use (no CodeCraft, no Gmail accounts)
-//   generate(key, model, payload, signal)    one text request (executeGeminiGenerate's result)
-//   withKeys(keys, call, signal)             geminiWithKeys: the key pool with retries
+//   pictureKeys(given)                       the keys that can be sent the poster: Google API keys and Gmail accounts
+//   textOnlyKeys()                           CodeCraft's keys, when it is on (it takes no pictures)
+//   generate(key, model, payload, signal)    one text request (generateText's result)
+//   askTitles(keys, ask, signal)             the key pool, waiting while Google is busy; ask(key) -> { r, parsed }
 //   failure(res, result)                     geminiFailureResponse
 function registerCoverAi(router, deps) {
     const abortOnClose = (res) => {
@@ -38,7 +39,7 @@ function registerCoverAi(router, deps) {
         if (e && e.name === 'AbortError') return res.json({ success: false, error: 'CANCELLED' });
         res.status((e && e.status) || 500).json({ success: false, error: (e && e.message) || 'Something went wrong.' });
     };
-    const noKeys = (res) => res.status(400).json({ success: false, error: 'INVALID_API_KEY', message: 'Add a Gemini API key in Settings ➔ API Keys. Title suggestions need Google\'s own API (CodeCraft and Gmail accounts can\'t send the poster).' });
+    const noKeys = (res) => res.status(400).json({ success: false, error: 'INVALID_API_KEY', message: 'Add a Gemini API key in Settings ➔ API Keys, or sign in a Gmail in the Gemini Web Router.' });
 
     router.get('/cover-prompts', (req, res) => {
         res.json({ success: true, titlePrompt: ai.DEFAULT_TITLE_PROMPT, imagePrompt: ai.DEFAULT_IMAGE_PROMPT });
@@ -61,23 +62,31 @@ function registerCoverAi(router, deps) {
 
     router.post('/cover-titles', async (req, res) => {
         const { posterPath, seriesName, originalTitle, story, prompt, apiKeys, model = 'gemini-3.8-flash' } = req.body || {};
-        const keys = deps.googleKeys(Array.isArray(apiKeys) ? apiKeys : []);
-        if (!keys.length) return noKeys(res);
+        const keys = deps.pictureKeys(Array.isArray(apiKeys) ? apiKeys : []);
+        // The drama's title or story is enough to write titles from: then CodeCraft can do it
+        // without the poster when no other key can.
+        const hasText = !!(String(story || '').trim() || String(originalTitle || '').trim());
+        const textOnly = hasText ? deps.textOnlyKeys() : [];
+        if (!keys.length && !textOnly.length) return noKeys(res);
         const ctrl = abortOnClose(res);
         try {
             const image = posterPath ? readPoster(posterPath) : null;
             if (!image && !String(story || '').trim() && !String(seriesName || '').trim() && !String(originalTitle || '').trim()) {
                 return res.status(400).json({ success: false, error: 'Choose the poster picture first.' });
             }
-            const payload = ai.buildTitleRequest({ prompt, seriesName, originalTitle, story, image });
-            const out = await deps.withKeys(keys, async (key) => {
-                const r = await deps.generate(key, model, payload, ctrl.signal);
-                if (!r.success) return { ok: false, result: r };
-                const parsed = ai.parseTitles(r.text);
-                if (!parsed) return { ok: false, result: { status: 502, error: 'Gemini returned no titles. Please try again.' } };
-                return { ok: true, parsed };
-            }, ctrl.signal);
-            if (!out.ok) return deps.failure(res, out.result);
+            const ask = (pool, picture) => {
+                const payload = ai.buildTitleRequest({ prompt, seriesName, originalTitle, story, image: picture });
+                return deps.askTitles(pool, async (key) => {
+                    const r = await deps.generate(key, model, payload, ctrl.signal);
+                    return { r, parsed: r.success ? ai.parseTitles(r.text) : null };
+                }, ctrl.signal);
+            };
+            let out = keys.length ? await ask(keys, image) : null;
+            if (!(out && out.ok) && textOnly.length) out = await ask(textOnly, null);
+            if (!out.ok) {
+                console.warn(`[Cover] No titles: ${out.result.message || out.result.error}`);
+                return deps.failure(res, out.result);
+            }
             res.json({ success: true, ...out.parsed });
         } catch (e) {
             sendError(res, e);

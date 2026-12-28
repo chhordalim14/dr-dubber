@@ -17305,6 +17305,36 @@
         } catch (e) { }
       };
 
+      // ── Folder list: several series, one after another (js/series-queue.js) ──
+      // The folder being dubbed is the one plan above (plan.queueId: its item); before Start it is
+      // the one scanned (scan.queueId). With Hands-free the next waiting folder starts by itself
+      // when a folder is finished - or can't go on for a reason of its own: then it is put aside
+      // with its plan, and its Continue button goes on where it stopped.
+      const FOLDERS_KEY = "aiDubberSeriesFolders";
+      let savedFolders = null;
+      try { savedFolders = JSON.parse(localStorage.getItem(FOLDERS_KEY) || "null"); } catch (e) { }
+      const folders = window.SeriesQueue.create(savedFolders);
+      if (!plan && folders.items.length < 2) folders.clear(); // one folder never started: chosen again
+      let goingOn = !!savedFolders?.goingOn; // moving to the next folder (kept: the app closing then goes on)
+      const saveFolders = () => {
+        try { localStorage.setItem(FOLDERS_KEY, JSON.stringify({ items: folders.items, goingOn })); } catch (e) { }
+      };
+      let openingFolder = ""; // the folder being opened between two series
+      const currentFolder = () => folders.find(plan ? plan.queueId : scan?.queueId);
+      const nextFolder = () => folders.next(currentFolder()?.id);
+      // The Character names, which every transcription is told to use: each folder starts with the
+      // ones there were before the list's first folder, not with the last series' characters.
+      const readGlossary = () => {
+        try { return JSON.parse(localStorage.getItem("aiDubberGlossary") || localStorage.getItem("aiDubberDramaGlossary") || "[]") || []; } catch (e) { return []; }
+      };
+      const writeGlossary = (list) => {
+        try {
+          localStorage.setItem("aiDubberGlossary", JSON.stringify(list));
+          localStorage.setItem("aiDubberDramaGlossary", JSON.stringify(list));
+        } catch (e) { }
+        window.daiStudio?.reloadGlossary?.();
+      };
+
       // Color filter: a Color Studio preset (Drama LUT or saved Custom) every tab of each part
       // opens with. "" leaves the tabs' colors as they open (the auto-apply video preset's, if any).
       const colorSel = $("ds-color");
@@ -17873,6 +17903,12 @@
       const showGenre = () => { if (genreSel) genreSel.value = activeDramaGenre; };
       genreSel?.addEventListener("change", () => {
         setDramaGenre(genreSel.value);
+        const item = currentFolder();
+        if (item?.genre) {
+          item.genre = activeDramaGenre;
+          saveFolders();
+        }
+        render();
         showToast(`Drama Register set to: ${genreConfig[activeDramaGenre]?.label || activeDramaGenre}`, "info");
       });
       window.addEventListener("dr-drama-genre-change", showGenre);
@@ -18103,7 +18139,8 @@
         }
         showBrandingSummary();
         showSeriesCover();
-        showFolder(plan?.folder || scan?.folder || "");
+        showFolder(openingFolder || plan?.folder || scan?.folder || "");
+        drawFolders();
         const show = !!(plan || scan);
         $("ds-intro").classList.toggle("is-hidden", show);
         $("ds-summary").classList.toggle("hidden", !show);
@@ -18234,9 +18271,10 @@
         const joining = joiningIndices();
         const note = $("ds-note");
         let noteText = "";
-        if (plan && !running && autoResume) {
+        if (openingFolder) noteText = `Opening the next folder: ${window.SeriesQueue.folderName(openingFolder)}`;
+        else if (!running && autoResume) {
           const left = Math.max(0, Math.round((autoResume.at - Date.now()) / 1000));
-          const tries = plan.autoResume?.kind ? ` (try ${plan.autoResume.tries || 1} of ${AUTO_RESUME_MAX[plan.autoResume.kind] || 1})` : "";
+          const tries = plan?.autoResume?.kind ? ` (try ${plan.autoResume.tries || 1} of ${AUTO_RESUME_MAX[plan.autoResume.kind] || 1})` : "";
           noteText = `Paused: ${autoResume.reason} Continuing by itself in ${fmtDur(left)}${tries} - or press Continue now.`;
         }
         else if (plan && !running && lostExportsNote) noteText = lostExportsNote;
@@ -18244,7 +18282,7 @@
           const took = workedText();
           const when = plan.startedAt && plan.finishedAt ? ` Started ${fmtWhen(plan.startedAt)}, finished ${fmtWhen(plan.finishedAt)}.` : "";
           const allParts = plan.parts.length === 1 ? "The part is" : `All ${plan.parts.length} parts are`;
-          noteText = `${allParts} dubbed ✓${took ? ` ${took}.` : ""}${when} Start over to dub another series.`;
+          noteText = `${allParts} dubbed ✓${took ? ` ${took}.` : ""}${when}${nextFolder() ? "" : " Start over to dub another series."}`;
         }
         else if (plan && !running && u < 0 && (nextIdx >= 0 || joining.length) && plan.lastDone) {
           noteText = !handsFree() ? `Export part ${plan.lastDone.index + 1} first if you haven't - Next part closes its tabs.`
@@ -18283,17 +18321,22 @@
           btnStart.classList.add("hidden");
           setFootNote("", "");
           const label = exportPending() ? `Export part ${exportPendingPart()} again` : u >= 0 ? `Continue part ${u + 1}` : nextIdx >= 0 ? `Next part: ${nextIdx + 1} of ${plan.parts.length}` : joining.length ? `Next part: ${joining[0] + 1} of ${plan.parts.length}` : toJoin.length ? "Continue joining"
-            : mergesToRetry().length || wholeToRetry() ? "Join into one video again" : "";
+            : mergesToRetry().length || wholeToRetry() ? "Join into one video again"
+            : nextFolder() ? `Next folder: ${window.SeriesQueue.folderName(nextFolder().folder)}` : "";
           btnNext.textContent = label;
           btnNext.classList.toggle("hidden", !label);
+        }
+        if (openingFolder) {
+          btnStart.disabled = true;
+          btnNext.classList.add("hidden");
         }
         btnStart.classList.toggle("is-stop", running || (!!plan && joining.length > 0));
         // With Start hidden, Next part / Continue is the main button.
         const nextIsMain = btnStart.classList.contains("hidden");
         btnNext.classList.toggle("ds-btn--primary", nextIsMain);
         btnNext.classList.toggle("ds-btn--soft", !nextIsMain);
-        $("ds-reset").classList.toggle("hidden", !plan || running);
-        $("ds-clear-all").classList.toggle("hidden", running);
+        $("ds-reset").classList.toggle("hidden", !plan || running || !!openingFolder);
+        $("ds-clear-all").classList.toggle("hidden", running || !!openingFolder);
         $("ds-open").classList.toggle("hidden", !plan?.outDir);
         if (window.lucide) _lucideCreateIcons({ root: modal });
       }
@@ -18432,15 +18475,21 @@
         lostExportsNote = ""; // shown until the series goes on
         allTabsJob = "series";
         setLabel("Dub series");
+        let goOn = true; // to the next folder of the list
+        let pausedBy = null;
         try {
           await fn();
         } catch (e) {
+          goOn = false;
           if (e && e.seriesStopped) showToast("Dub Whole Series stopped. Open it and press Continue to pick up where it stopped.", "warning");
           else {
             console.error("[Dub Whole Series]", e);
             stopSeriesEarlyPrep(); // paused: nothing heavy goes on with no Stop button for it
             const wait = scheduleAutoResume(e);
-            showToast(wait
+            goOn = !wait && handsFree() && !!nextFolder() && !window.SeriesQueue.holdsList(e.message);
+            pausedBy = e;
+            if (goOn) showToast(`${plan.seriesName} is put aside: ${e.message} The next folder starts now.`, "warning");
+            else showToast(wait
               ? `Dub Whole Series paused: ${e.message} Hands-free continues by itself in ${Math.round(wait / 60000)} min.`
               : `Dub Whole Series paused: ${e.message} Fix it, then press Continue.`, wait ? "warning" : "error");
             modal.classList.remove("hidden");
@@ -18457,6 +18506,7 @@
             plan.startedAt = plan.startedAt || runStartedAt;
             if (!plan.finishedAt && seriesFinished()) plan.finishedAt = Date.now();
           }
+          if (seriesRun.stopped) goOn = false; // Stop pressed in its last moments
           seriesRun = null;
           allTabsJob = null;
           allTabsJobLabel = "";
@@ -18468,6 +18518,7 @@
           updateTranscribeAllButtonState();
           render();
         }
+        if (goOn) await afterSeries(pausedBy);
       }
 
       // ── Steps ────────────────────────────────────────────────────────────
@@ -20032,7 +20083,7 @@
 
       // ── Buttons ──────────────────────────────────────────────────────────
       async function startSeries() {
-        if (!scan || seriesRun || !(await preflight())) return;
+        if (!scan || seriesRun || openingFolder || !(await preflight())) return;
         cancelAutoResume();
         const ready = readyParts();
         const episodeTabs = !ready && episodeTabsWanted();
@@ -20043,6 +20094,7 @@
         plan = {
           id: Date.now(), // this series run (its exports' tag)
           folder: scan.folder,
+          queueId: scan.queueId, // its item in the folder list
           seriesName: $("ds-name").value.trim() || scan.seriesName,
           outDir: ready || episodeTabs ? scan.folder : pathJoin(scan.folder, "DR Dubber Joined"),
           joinMinutes: joinMinutes(),
@@ -20070,6 +20122,7 @@
           lastDone: null,
         };
         scan = null;
+        folderStarted();
         savePlan();
         await withRun(async () => {
           // Join part 1 only, then dub it while the other parts join in the background.
@@ -20085,7 +20138,9 @@
       async function continueSeries(opts) {
         const auto = !!(opts && opts.auto === true);
         if (!auto) cancelAutoResume();
-        if (!plan || seriesRun) return;
+        if (seriesRun || openingFolder) return;
+        if (!scan && (!plan || nothingLeft()) && nextFolder()) return startNextFolder({ auto });
+        if (!plan) return;
         if (auto && otherJobRunning()) {
           // Another job of the app is running when the auto-continue comes: look again later
           // (counted, so it doesn't go on forever).
@@ -20154,6 +20209,7 @@
         window.introOutro?.load(); // Intro & Outro presets, maybe changed since
         modal.classList.remove("hidden");
         render();
+        showNextWaiting();
       });
       const close = () => {
         if (seriesRun) showToast("Dub Whole Series keeps working in the background. The All Tabs button shows its progress and can stop it.", "info");
@@ -20164,8 +20220,8 @@
 
       // Another folder while a series is planned: only after the user says so (true: go on).
       const confirmNewFolder = async () => {
-        if (seriesRun) return false;
-        if (!plan) return true;
+        if (seriesRun || openingFolder) return false;
+        if (!plan && !folders.items.some((it) => it.plan)) return true;
         const resume = holdAutoResume();
         const ok = await customConfirm("Start over with another folder? The files already made stay where they are.", "Start over", "Yes, start over");
         if (!ok) return resume();
@@ -20175,11 +20231,22 @@
         savePlan();
         return true;
       };
+      // Several folders can be chosen in the dialog: they are dubbed one after another.
+      const chooseFolders = async (title) => {
+        const res = await window.electronAPI?.selectFolder?.({ title, defaultPath: localStorage.getItem("lastPath:joinEpisodes") || "", multi: true });
+        return !res || res.canceled ? [] : res.filePaths?.length ? res.filePaths : [res.path].filter(Boolean);
+      };
       $("ds-pick").addEventListener("click", async () => {
         if (!(await confirmNewFolder())) return;
-        const res = await window.electronAPI?.selectFolder?.({ title: "Choose the folder with the episodes", defaultPath: localStorage.getItem("lastPath:joinEpisodes") || "" });
-        if (!res || res.canceled || !res.path) { render(); return; }
-        scanFolder(res.path);
+        const paths = await chooseFolders("Choose the folder with the episodes (or several folders)");
+        if (!paths.length || seriesRun || openingFolder) { render(); return; }
+        scan = null;
+        scanning = null;
+        folders.clear();
+        addFolders(paths);
+      });
+      $("ds-queue-add").addEventListener("click", async () => {
+        addFolders(await chooseFolders("Choose the folders to dub next"), { say: true });
       });
 
       // Drop the episodes folder (or one of its videos: its folder is used) on the folder card.
@@ -20188,7 +20255,7 @@
         if (!e.dataTransfer?.types?.includes("Files")) return;
         e.preventDefault();
         e.stopPropagation();
-        e.dataTransfer.dropEffect = seriesRun ? "none" : "copy";
+        e.dataTransfer.dropEffect = "copy"; // also while it works: added to the list
         drop.classList.add("is-over");
       });
       drop.addEventListener("dragleave", (e) => { if (!drop.contains(e.relatedTarget)) drop.classList.remove("is-over"); });
@@ -20198,47 +20265,361 @@
         e.preventDefault();
         e.stopPropagation();
         drop.classList.remove("is-over");
-        const item = [...(e.dataTransfer?.items || [])].find((it) => it.kind === "file");
-        const file = item?.getAsFile();
-        const path = file && (file.path || window.electronAPI?.getPathForFile?.(file));
-        if (!path) return showToast("Drop a folder from your computer.", "warning");
-        const folder = item.webkitGetAsEntry?.()?.isDirectory ? path : dirOf(path);
-        if (!(await confirmNewFolder())) return;
-        scanFolder(folder);
+        // Read before anything is waited for: a drop's files are gone after that.
+        const paths = [...(e.dataTransfer?.items || [])].filter((it) => it.kind === "file").map((it) => {
+          const file = it.getAsFile();
+          const path = file && (file.path || window.electronAPI?.getPathForFile?.(file));
+          return path ? (it.webkitGetAsEntry?.()?.isDirectory ? path : dirOf(path)) : "";
+        }).filter(Boolean);
+        if (!paths.length) return showToast("Drop a folder from your computer.", "warning");
+        addFolders(paths, { say: true });
       });
 
-      async function scanFolder(folder) {
+      // ── The folder list ──
+      async function readEpisodes(folder) {
+        const r = await postJson(`${API}/episodes/scan`, { folder });
+        if (!r.success) throw new Error(r.error);
+        return { ...r, folder: r.folder || folder };
+      }
+      // Why a folder can't be dubbed ("" when it can).
+      const noEpisodes = (r) => (r.files.some((f) => !f.error) ? "" : r.files.length ? "None of its videos can be read." : "No video files found in this folder.");
+      // A folder's episodes are the ones to dub now: what Start uses.
+      function useScan(r, item) {
+        scan = { ...r, queueId: item?.id };
+        // Every video 20 minutes or longer: merged already, not episodes (switchable).
+        const readable = r.files.filter((f) => !f.error);
+        $("ds-merged").checked = readable.length > 0 && readable.every((f) => f.duration >= 20 * 60);
+        $("ds-name").value = item ? folders.nameFor(item.id, r.seriesName || "", r.folder) : r.seriesName || "";
+        const warn = $("ds-warnings");
+        const ws = r.warnings || [];
+        warn.innerHTML = ws.map((w) => (ws.length > 1 ? `• ${esc(w)}` : esc(w))).join("<br>"); // the callout has its own icon
+        warn.classList.toggle("hidden", !ws.length);
+        if (item?.genre) setDramaGenre(item.genre);
+      }
+      let scanning = null; // the folder being read into the window (only the newest one counts)
+      async function scanFolder(folder, item) {
+        const mine = scanning = { folder };
         localStorage.setItem("lastPath:joinEpisodes", folder);
-        scan = null;
-        render();
-        showFolder(folder);
-        $("ds-intro").classList.add("is-hidden");
-        $("ds-summary").classList.remove("hidden");
-        $("ds-summary").classList.add("flex");
-        setStats("", "Reading episodes…");
-        try {
-          const r = await postJson(`${API}/episodes/scan`, { folder });
-          if (!r.success) throw new Error(r.error);
-          scan = { ...r, folder: r.folder || folder };
-          // Every video 20 minutes or longer: merged already, not episodes (switchable).
-          const readable = r.files.filter((f) => !f.error);
-          $("ds-merged").checked = readable.length > 0 && readable.every((f) => f.duration >= 20 * 60);
-          $("ds-name").value = r.seriesName || "";
-          const warn = $("ds-warnings");
-          const ws = r.warnings || [];
-          warn.innerHTML = ws.map((w) => (ws.length > 1 ? `• ${esc(w)}` : esc(w))).join("<br>"); // the callout has its own icon
-          warn.classList.toggle("hidden", !(r.warnings || []).length);
-          render();
-        } catch (e) {
-          scan = null;
-          render();
+        const showText = (text) => {
           showFolder(folder);
           $("ds-intro").classList.add("is-hidden");
           $("ds-summary").classList.remove("hidden");
           $("ds-summary").classList.add("flex");
-          setStats("", `Could not read the folder: ${e.message}`);
+          setStats("", text);
+        };
+        scan = null;
+        $("ds-warnings").classList.add("hidden");
+        render();
+        showText("Reading episodes…");
+        let r = null, why = "";
+        try {
+          r = await readEpisodes(folder);
+          why = noEpisodes(r);
+        } catch (e) {
+          why = `Could not read the folder: ${e.message}`;
+        }
+        if (scanning !== mine) return; // another folder was chosen meanwhile
+        scanning = null;
+        if (plan) return render();
+        // Nothing to dub in it: the list goes on with its next folder.
+        if (why && item && folders.find(item.id) && folders.next(item.id)) {
+          Object.assign(item, { state: "failed", note: why });
+          saveFolders();
+          return showNextWaiting();
+        }
+        if (r) useScan(r, item);
+        render();
+        if (!r) showText(why);
+      }
+      // Before a series is started: the list's first waiting folder in the window.
+      function showNextWaiting() {
+        if (plan || scan || scanning || seriesRun || openingFolder) return;
+        const item = folders.next();
+        if (item) scanFolder(item.folder, item);
+      }
+      // say: tell which folders were added (they wait behind the one in the window).
+      function addFolders(paths, { say = false } = {}) {
+        if (!paths.length) return;
+        // A series planned before there was a list (or by an older version) gets its item first.
+        if (plan) itemOfPlan();
+        const added = folders.add(paths);
+        if (plan) added.forEach((it) => { it.genre = activeDramaGenre; });
+        saveFolders();
+        if (say) {
+          if (!added.length) showToast(paths.length === 1 ? "That folder is in the list already." : "Those folders are in the list already.", "info");
+          else if (folders.items.length > 1) showToast(`${added.length} folder(s) added to the list.`, "success");
+        }
+        showNextWaiting();
+        checkFolders(added);
+        render();
+      }
+      // The episodes of the folders added, counted one folder at a time: an empty or unreadable
+      // folder shows now, not in the middle of the night.
+      let checkingFolders = Promise.resolve();
+      function checkFolders(items) {
+        items.forEach((it) => {
+          checkingFolders = checkingFolders.then(async () => {
+            if (!folders.find(it.id) || it.state !== "waiting") return;
+            try {
+              const r = await readEpisodes(it.folder);
+              const ok = r.files.filter((f) => !f.error);
+              it.info = { episodes: ok.length, duration: ok.reduce((n, f) => n + (f.duration || 0), 0), error: noEpisodes(r) };
+            } catch (e) {
+              it.info = { episodes: 0, duration: 0, error: e.message };
+            }
+            saveFolders();
+            render();
+          });
+        });
+      }
+      function itemOfPlan() {
+        let item = folders.find(plan.queueId);
+        if (!item) {
+          item = folders.add([plan.folder])[0] || folders.items.find((it) => window.SeriesQueue.folderKey(it.folder) === window.SeriesQueue.folderKey(plan.folder));
+          item.name = plan.seriesName;
+          item.genre = item.genre || activeDramaGenre;
+          plan.queueId = item.id;
+          savePlan();
+        }
+        return item;
+      }
+      // Start made a plan: the waiting folders keep the Drama Style they were added with, so
+      // changing it for this series later doesn't change theirs.
+      function folderStarted() {
+        const item = itemOfPlan();
+        item.name = plan.seriesName;
+        folders.items.forEach((it) => { if (it === item || (it.state === "waiting" && !it.genre)) it.genre = activeDramaGenre; });
+        plan.glossaryBefore = readGlossary();
+        goingOn = false;
+        saveFolders();
+      }
+      // The series in the window has nothing left to do: dubbed, exported and joined as asked.
+      const nothingLeft = () => !!plan && plan.parts.length > 0 && plan.parts.every((p) => p.status === "done" && (!p.autoExport || p.exported)) &&
+        !exportPending() && !unfinishedExports().length && !mergesToRetry().length && !wholeToRetry();
+
+      // A run of the series ended by itself (error: it paused for a reason of this folder's own).
+      async function afterSeries(error) {
+        if (!plan || !handsFree() || seriesRun) return;
+        // Exported, but a join failed: that only warned, and doesn't hold the other folders up.
+        if (!error && !plan.parts.every((p) => p.status === "done" && p.exported)) return;
+        if (nextFolder()) return startNextFolder({ auto: true, error });
+        if (!error && nothingLeft() && folders.items.length > 1) {
+          Object.assign(itemOfPlan(), { state: "done", note: "" });
+          saveFolders();
+          listFinished();
         }
       }
+      function listFinished() {
+        if (!folders.items.length) return;
+        const failed = folders.items.filter((it) => it.state === "failed").length;
+        const done = folders.items.filter((it) => it.state === "done").length;
+        if (failed) showToast(`The folder list is finished: ${done} of ${folders.items.length} folders done. ${failed} could not be finished - the list shows why.`, "warning");
+        else showToast(`All ${done} folders are done ✓`, "success");
+        modal.classList.remove("hidden");
+        render();
+      }
+      // Work of the series before may take a moment to stop.
+      async function appIsFree() {
+        for (let i = 0; otherJobRunning(); i++) {
+          if (i >= 600) return false;
+          await sleep(1000);
+        }
+        return true;
+      }
+      // Closes the series in the window: finished, or put aside with its plan (Continue in the
+      // list goes on with it). False when its open tabs were to stay.
+      async function leaveSeries(error) {
+        cancelAutoResume();
+        const item = itemOfPlan();
+        const jobs = plan.parts.map((p) => seriesExports.get(p)).filter(Boolean);
+        const ending = [earlyRun?.promise, earlyMatch?.promise, ...[...earlyPreps].map((p) => p.promise), ...jobs.flatMap((j) => [j.run, j.merging])].filter(Boolean);
+        stopSeriesEarlyTranscribe();
+        cancelBackgroundJoin();
+        stopSeriesBackgroundExport();
+        if (ending.length) await Promise.race([Promise.allSettled(ending), sleep(60000)]);
+        saveTabsCheckpoint();
+        while (tabsCkWriting) await tabsCkWriting;
+        if (!plan) return false; // cleared meanwhile
+        // Its own tabs close without asking when nothing is lost: an unfinished part's are in their
+        // checkpoint, a finished part's are exported or in the render queue.
+        const last = plan.lastDone && plan.parts[plan.lastDone.index];
+        const own = plan.pieces?.length ? plan.pieces : last && (last.exported || seriesExports.has(last)) ? plan.lastDone.pieces || [] : [];
+        for (let k = projects.length - 1; k >= 0; k--) if (own.includes(projects[k].videoFilePath)) closeProjectTab(k);
+        if (!(await closeOpenTabs("The next folder opens as new tabs.")) || !plan) return false;
+        if (last && seriesExports.has(last)) seriesExports.get(last).tabsClosed = true;
+        if (!error && nothingLeft()) {
+          plan.parts.forEach((p) => seriesExports.delete(p));
+          Object.assign(item, { state: "done", note: "" });
+        } else {
+          const why = error?.message || plan.fullMergeError || plan.fullMergeLogoError || plan.parts.map((p) => p.mergeError).find(Boolean) || "Not finished yet.";
+          Object.assign(item, { state: "failed", note: why, plan, glossary: readGlossary() });
+        }
+        if (plan.glossaryBefore) writeGlossary(plan.glossaryBefore);
+        saveFolders();
+        plan = null;
+        savePlan();
+        return true;
+      }
+      // Opens the next waiting folder and starts it. A folder with nothing to dub is skipped.
+      async function startNextFolder({ auto = false, error = null } = {}) {
+        if (seriesRun || openingFolder || !nextFolder()) return;
+        if (!auto && otherJobRunning()) return showToast("Another job is running. Wait for it to finish or stop it first.", "warning");
+        openingFolder = nextFolder().folder;
+        goingOn = true;
+        saveFolders();
+        render();
+        let ready = false;
+        try {
+          if (plan && !(await leaveSeries(error))) return;
+          if (!(await appIsFree())) {
+            showToast("The next folder could not start: another job kept running. Press Start when it is done.", "warning");
+            return;
+          }
+          for (let item; !ready && (item = folders.next());) {
+            openingFolder = item.folder;
+            render();
+            let r = null, why = "";
+            try {
+              r = await readEpisodes(item.folder);
+              why = noEpisodes(r);
+            } catch (e) {
+              why = `Could not read the folder: ${e.message}`;
+            }
+            if (!folders.find(item.id)) continue; // taken off the list meanwhile
+            if (why) {
+              Object.assign(item, { state: "failed", note: why });
+              saveFolders();
+              showToast(`${window.SeriesQueue.folderName(item.folder)} is skipped: ${why}`, "warning");
+              continue;
+            }
+            useScan(r, item);
+            ready = true;
+          }
+          if (!ready) listFinished();
+        } finally {
+          openingFolder = "";
+          goingOn = false;
+          saveFolders();
+          render();
+          if (!ready) showNextWaiting();
+        }
+        if (ready) await startSeries();
+      }
+      // "Continue" of a folder put aside: its series is the one in the window again. One that never
+      // started (it had no episodes, or its disk was not connected) waits for its turn again.
+      async function continueFolder(item) {
+        if (seriesRun || openingFolder) return showToast("Dub Whole Series is working. Stop it first, or let it finish.", "warning");
+        if (!item.plan) {
+          Object.assign(item, { state: "waiting", note: "", info: null });
+          saveFolders();
+          checkFolders([item]);
+          showNextWaiting();
+          return render();
+        }
+        if (otherJobRunning()) return showToast("Another job is running. Wait for it to finish or stop it first.", "warning");
+        openingFolder = item.folder;
+        render();
+        try {
+          if (plan && !(await leaveSeries(null))) return;
+          scan = null;
+          scanning = null;
+          plan = item.plan;
+          plan.queueId = item.id;
+          if (item.glossary) writeGlossary(item.glossary);
+          if (item.genre) setDramaGenre(item.genre);
+          delete item.plan;
+          delete item.glossary;
+          Object.assign(item, { state: "waiting", note: "" });
+          savePlan();
+          saveFolders();
+        } finally {
+          openingFolder = "";
+          render();
+        }
+        await continueSeries();
+      }
+
+      let foldersShown = "";
+      function drawFolders() {
+        const items = folders.items;
+        $("ds-queue").classList.toggle("hidden", !plan && !scan && !items.length);
+        const list = $("ds-queue-list");
+        const several = items.length > 1;
+        $("ds-queue-title").textContent = several ? `Folders: ${items.length}, one after another` : "Folders";
+        $("ds-queue-hint").classList.toggle("hidden", !several || handsFree());
+        list.classList.toggle("hidden", !several);
+        if (!several) {
+          foldersShown = "";
+          return;
+        }
+        const current = currentFolder();
+        // Folders called the same are told apart by the folder they are in ("War / Episodes").
+        const names = items.map((it) => window.SeriesQueue.folderName(it.folder));
+        const title = (i) => (names.filter((n) => n === names[i]).length > 1 ? items[i].folder.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ") : names[i]);
+        const rows = items.map((it, i) => {
+          const isCurrent = it === current;
+          const done = it.state === "done" || (isCurrent && !seriesRun && nothingLeft());
+          const u = unfinishedIndex();
+          let state;
+          if (openingFolder === it.folder) state = pill("info", "opening…");
+          else if (done) state = pill("ok", "✓ done");
+          else if (it.state === "failed") state = pill("bad", it.plan ? "not finished" : "skipped", it.note);
+          else if (isCurrent && plan) state = seriesRun ? pill("run", u >= 0 ? `part ${u + 1} of ${plan.parts.length}` : "exporting") : pill("warn", "stopped - Continue");
+          else if (it.info?.error) state = pill("bad", "nothing to dub", it.info.error);
+          else state = pill("wait", isCurrent ? "first" : "waiting");
+          const waiting = it.state === "waiting" && !(isCurrent && plan) && openingFolder !== it.folder;
+          const meta = [
+            ...(it.info?.episodes ? [`<span>${it.info.episodes} episodes</span>`, `<span>${fmtDur(it.info.duration)}</span>`] : []),
+            ...(it.state === "failed" && it.note ? [`<span class="ds-queue-why" title="${esc(it.note)}">${esc(it.note)}</span>`] : []),
+          ].join("");
+          return `<div class="ds-part ds-queue-row${isCurrent ? " is-current" : ""}${done ? " is-done" : ""}" data-id="${it.id}">
+            <span class="ds-part-num">${done ? "✓" : i + 1}</span>
+            <div class="ds-part-main">
+              <div class="ds-part-title" title="${esc(it.folder)}">${esc(title(i))}</div>
+              <div class="ds-part-meta">${meta}</div>
+            </div>
+            ${waiting && !isCurrent ? `<select class="ds-select-sm ds-queue-genre font-khmer" title="Drama Style of this folder" aria-label="Drama Style of this folder">${[...(genreSel?.options || [])].map((o) => `<option value="${esc(o.value)}"${o.value === (it.genre || activeDramaGenre) ? " selected" : ""}>${esc(o.textContent)}</option>`).join("")}</select>
+            <button type="button" class="ds-chip-btn" data-act="cover" title="Cover and title of this folder, made before its turn">Cover</button>` : ""}
+            ${state}
+            ${it.state === "failed" ? `<button type="button" class="ds-chip-btn" data-act="continue">${it.plan ? "Continue" : "Try again"}</button>` : ""}
+            ${isCurrent && plan ? "" : `<button type="button" class="ds-queue-x" data-act="remove" title="Take off the list" aria-label="Take off the list">✕</button>`}
+          </div>`;
+        }).join("");
+        if (rows === foldersShown) return; // render runs every second: an open dropdown stays open
+        foldersShown = rows;
+        list.innerHTML = rows;
+      }
+      const rowItem = (e) => folders.find(Number(e.target.closest(".ds-queue-row")?.dataset.id));
+      $("ds-queue-list").addEventListener("change", (e) => {
+        const item = e.target.matches(".ds-queue-genre") && rowItem(e);
+        if (!item) return;
+        item.genre = e.target.value;
+        saveFolders();
+        render();
+      });
+      $("ds-queue-list").addEventListener("click", async (e) => {
+        const act = e.target.closest("[data-act]")?.dataset.act;
+        const item = act && rowItem(e);
+        if (!item) return;
+        if (act === "continue") return continueFolder(item);
+        if (act === "cover") {
+          window.seriesCover?.open({ folder: item.folder, seriesName: window.SeriesQueue.folderName(item.folder), story: "", where: seriesCoverWhere() });
+          return;
+        }
+        if (openingFolder === item.folder) return;
+        if (item.plan && !(await customConfirm("Take this folder off the list? What is left of its series can't be continued then. The files already made stay where they are.", "Take off the list", "Yes, take it off"))) return;
+        if (openingFolder === item.folder || (plan && plan.queueId === item.id)) return; // its turn came meanwhile
+        const shown = !plan && (scan?.queueId === item.id || scanning?.folder === item.folder);
+        folders.remove(item.id);
+        saveFolders();
+        if (shown) {
+          scan = null;
+          scanning = null;
+          $("ds-warnings").classList.add("hidden");
+        }
+        render();
+        showNextWaiting();
+      });
 
       $("ds-start").addEventListener("click", () => {
         if (seriesRun) {
@@ -20256,10 +20637,18 @@
       $("ds-next").addEventListener("click", continueSeries);
       // Start over / Clear all old work: the planned series is forgotten, with the checkpoints of
       // its parts not exported yet (nothing could open them again: they are keyed by this plan).
-      function forgetPlan() {
+      // keepList (Start over): the other folders of the list stay. Clear all: they go too.
+      function forgetPlan({ keepList = false } = {}) {
         if (seriesRun) return;
         cancelBackgroundJoin();
         if (plan) ckDelete(plan.parts.flatMap((p, i) => [ckKey(i, "tabs"), ckKey(i, "export")]));
+        if (keepList) {
+          if (nextFolder() && plan?.glossaryBefore) writeGlossary(plan.glossaryBefore);
+          if (plan?.queueId) folders.remove(plan.queueId);
+          if (!folders.items.some((it) => it.state !== "done")) folders.clear();
+        } else folders.clear();
+        goingOn = false;
+        saveFolders();
         plan = null;
         scan = null;
         seriesExports.clear();
@@ -20269,12 +20658,13 @@
       }
       forgetSeriesPlan = forgetPlan;
       $("ds-reset").addEventListener("click", async () => {
-        if (seriesRun || !plan) return;
+        if (seriesRun || openingFolder || !plan) return;
         const resume = holdAutoResume();
         const ok = await customConfirm("Forget this series and start over? The joined and split files stay in their folders.", "Start over", "Yes, start over");
         if (!ok) return resume();
         if (seriesRun) return;
-        forgetPlan();
+        forgetPlan({ keepList: true });
+        showNextWaiting();
       });
       // The series is done: everything it left in the app goes, so the next series starts clean.
       $("ds-clear-all").addEventListener("click", async () => {
@@ -20318,6 +20708,10 @@
         armAutoResume(wait, "The app closed while Dub Whole Series was working.");
         modal.classList.remove("hidden");
         showToast(`Dub Whole Series continues by itself in ${Math.round(wait / 60000)} min, where it stopped when the app closed.`, "info");
+      } else if (goingOn && handsFree() && (!plan || nothingLeft()) && nextFolder()) {
+        // It closed between two folders of the list.
+        armAutoResume(60000, "The app closed while the next folder was being opened.");
+        modal.classList.remove("hidden");
       }
     })();
 
@@ -28441,7 +28835,7 @@
         async function requestTitleIdeas({ originalTitle = "", subtitlesContent = "", projectSubtitles = [] }) {
           const activeModel = localStorage.getItem("aiDubberModel") || "gemini-3.8-flash";
           const keys = JSON.parse(localStorage.getItem("aiDubberApiKeys") || "[]").filter(Boolean);
-          if (!keys.length && !window.textAi?.ready()) throw new Error("Please enter your Gemini API Key in Settings ➔ API Keys.");
+          if (!keys.length && !window.textAi?.ready() && !(await routerHasGmails())) throw new Error("Please add a Gemini API key in Settings ➔ API Keys, or sign in a Gmail in the Gemini Web Router.");
           const res = await fetch("http://localhost:3001/api/suggest-movie-title", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -28453,7 +28847,7 @@
             }),
           });
           const data = await res.json();
-          if (!data.success) throw new Error(data.error === "RATE_LIMIT_EXCEEDED" ? "All API keys are rate-limited - try again in a minute." : data.error === "INVALID_API_KEY" ? "API key is invalid - check Settings." : data.message || data.error || "TITLE_SUGGEST_FAILED");
+          if (!data.success) throw new Error(data.error === "RATE_LIMIT_EXCEEDED" ? data.message || "All API keys are rate-limited - try again in a minute." : data.error === "INVALID_API_KEY" ? "API key is invalid - check Settings." : data.message || data.error || "TITLE_SUGGEST_FAILED");
           if (!Array.isArray(data.data) || !data.data.length) throw new Error("No suggestions returned.");
           return { suggestions: data.data, synopsis: data.synopsis || "" };
         }
