@@ -518,7 +518,9 @@ describe('Dub Whole Series hands-free export', () => {
     const { env, plan, api } = makeSeries({ parts: 2, renderMs: 60, dubMs: 300 });
     const run = api.exportAndContinue();
     // Part 2 is dubbed in background; part 1's third tab renders (two render at once: 1 and 2 are done).
-    await waitFor(() => renderingNow(env, 'part1_tab3'), "part 1's third tab renders");
+    // Both waited for: tab 3 starts when the first of them is done, the other can be a moment behind.
+    const done = (tab) => env.renderQueue.some((i) => i.tab === tab && i.status === 'done');
+    await waitFor(() => renderingNow(env, 'part1_tab3') && done('part1_tab1') && done('part1_tab2'), "only part 1's third tab renders");
     await api.stopQueue();
     await assert.rejects(run, /Part 1's export was stopped \(2 of 3 tab\(s\) exported\)\. Press Continue to export the rest\./);
     const part1 = env.renderQueue.filter((i) => /^part1_/.test(i.tab));
