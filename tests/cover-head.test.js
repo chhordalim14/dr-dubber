@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
-const { coverHead, headEnd, headEncoderArgs, concatPath, parameterSets } = require('../backend/lib/cover-frame');
+const { coverHead, headEnd, headBitrates, headEncoderArgs, concatPath, parameterSets } = require('../backend/lib/cover-frame');
 const { createVideoSplitter } = require('../backend/video_splitter');
 
 let FF = null, FP = null;
@@ -18,6 +18,8 @@ try {
     if (spawnSync(FF, ['-version']).status !== 0) FF = null;
 } catch (e) { FF = null; }
 const skip = !FF && 'FFmpeg not found';
+// Quick Sync is listed by FFmpeg on every Windows PC: only an encode tells if this one has it.
+const hasQSV = !!FF && process.platform === 'win32' && spawnSync(FF, ['-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=320x568:r=25', '-frames:v', '5', '-pix_fmt', 'yuv420p', '-c:v', 'h264_qsv', '-f', 'null', '-']).status === 0;
 const hasVT = !!FF && process.platform === 'darwin' && /h264_videotoolbox/.test(spawnSync(FF, ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout);
 
 const ff = (args) => { const r = spawnSync(FF, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
@@ -46,9 +48,18 @@ test('the new start ends at the first keyframe after the cover; the encoder from
     assert.equal(concatPath("C:\\Movies\\Tom's Show_logo_part02.mp4"), "'C:\\Movies\\Tom'\\''s Show_logo_part02.mp4'");
 });
 
+test('the bitrates tried for a new start: the export steps nearest the measured one first, itself last', () => {
+    assert.deepEqual(headBitrates(4290), [4500, 3500, 3000, 6500, 2000, 1500, 1000, 4290]);
+    assert.equal(headBitrates(2110)[0], 2000);
+    assert.equal(headBitrates(4500).length, 7, 'a step is tried once');
+    assert.equal(headBitrates(0)[0], 3500, 'unknown: near 4000');
+});
+
 // The app's export settings for each encoder (render_service.js applyEncoderSettings).
 const ENCODERS = [
     { name: 'libx264', args: ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'fastdecode', '-crf', '20'], size: '160x284', run: true },
+    // An export step: Quick Sync writes it in the SPS, and the measured bitrate is another number.
+    { name: 'h264_qsv', args: ['-c:v', 'h264_qsv', '-preset', 'medium', '-b:v', '1000k'], size: '320x568', run: hasQSV },
     { name: 'h264_videotoolbox', args: ['-c:v', 'h264_videotoolbox', '-b:v', '800k'], size: '320x568', run: hasVT },
 ];
 
@@ -114,6 +125,30 @@ for (const enc of ENCODERS) {
         });
     });
 }
+
+test('a longer frame right before the join: the rest still comes at its own time', { skip, timeout: 60000 }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cover-head-gap-'));
+    try {
+        const cover = path.join(dir, 'cover.jpg'), v = path.join(dir, 'gap.mp4');
+        ff(['-f', 'lavfi', '-i', 'color=blue:size=1080x1920', '-frames:v', '1', cover]);
+        // Two exports joined, the second 16 ms late: its first frame (14) is the next keyframe.
+        const clips = [14, 86].map((n, k) => {
+            const c = path.join(dir, `clip${k}.mp4`);
+            ff(['-f', 'lavfi', '-i', `testsrc2=s=160x284:r=25,hue=h=${k * 90}`, '-frames:v', String(n), ...ENCODERS[0].args, '-pix_fmt', 'yuv420p', c]);
+            return c;
+        });
+        const list = path.join(dir, 'list.txt');
+        fs.writeFileSync(list, `ffconcat version 1.0\nfile ${concatPath(clips[0])}\nduration 0.576\nfile ${concatPath(clips[1])}\n`);
+        ff(['-f', 'concat', '-safe', '0', '-i', list, '-f', 'lavfi', '-i', 'sine=d=4', '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', v]);
+        const times = () => packetTimes(v, 'v:0').trim().split(/\r?\n/).map(Number).sort((x, y) => x - y);
+        const was = times();
+        assert.ok(was[14] - was[13] > 0.05, `the gap is there: ${was[14] - was[13]}`);
+        const { headSec } = await coverHead({ ffmpeg: FF, ffprobe: FP, video: v, cover });
+        assert.ok(Math.abs(headSec - was[14]) < 1e-3, 'joined at the gap');
+        assert.deepEqual(times(), was);
+        assert.ok(firstColours(v, 3).every(isBlue));
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 
 describe('a video whose start cannot be matched is left as it was', { skip }, () => {
     let dir, cover;

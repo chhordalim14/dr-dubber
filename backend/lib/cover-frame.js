@@ -10,12 +10,13 @@
 // encoder that made the video (its "encoder" tag); the rest is copied as it is. That join is only
 // sound when the new start's picture settings (SPS/PPS) are the same bytes as the video's, which
 // they are for the same encoder at the same size (checked 2026-12-11: two tabs from different
-// sources and bitrates, VideoToolbox and libx264 both). They are compared, and so are the frame
+// sources and bitrates, VideoToolbox and libx264 both) - and, on Quick Sync, at the same bitrate
+// setting, which it writes there (headBitrates). They are compared, and so are the frame
 // and sound counts and the length: anything different leaves the video untouched.
 const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
-const { hwEncoderFromTag, hwEncoderArgs } = require('../export_video_settings');
+const { EXPORT_BITRATES_K, hwEncoderFromTag, hwEncoderArgs } = require('../export_video_settings');
 
 // 3 frames: 0.1 s at 30 fps; one frame alone can be lost to a platform's re-encode.
 const COVER_FRAMES = 3;
@@ -39,7 +40,18 @@ function coverFrameFilters(idx, inTag, outTag, canvasW, canvasH, frames = COVER_
     ];
 }
 
-// The encoder arguments for a video's new start: the encoder its tag names, at its bitrate.
+// The bitrates to try for a new start, likeliest first. Quick Sync writes the bitrate it was asked
+// for into the SPS (its HRD), and a video's measured one is never quite that: until 2026-12-29 the
+// new start was made at the measured one (4290k for a 4500k export), its settings never matched,
+// and no piece split on an Intel PC opened on the cover. An export uses one of a few fixed steps
+// (EXPORT_BITRATES_K); the measured one is last, for a video made at another.
+function headBitrates(kbps) {
+    const measured = Math.max(300, Math.round(kbps) || 4000);
+    const steps = [...EXPORT_BITRATES_K].sort((a, b) => Math.abs(a - measured) - Math.abs(b - measured));
+    return [...new Set([...steps, measured])];
+}
+
+// The encoder arguments for a video's new start: the encoder its tag names, at a bitrate.
 function headEncoderArgs(encoderTag, kbps) {
     const hw = hwEncoderFromTag(encoderTag);
     if (hw) return hwEncoderArgs(hw, Math.max(300, Math.round(kbps) || 4000));
@@ -113,8 +125,8 @@ async function coverHead({ ffmpeg, ffprobe, video, cover, attach = false, trackP
     const before = await streamFacts(ffprobe, video);
     const v = before.v;
     if (!v || v.codec_name !== 'h264') throw new Error('only an H.264 video made by this app can have its first frame changed without encoding it again');
-    const encArgs = headEncoderArgs(v.tags && v.tags.encoder, (+v.bit_rate || 0) / 1000);
-    if (!encArgs) throw new Error('the video was not made by this app, so its first frame cannot be changed without encoding it all again');
+    const encoder = v.tags && v.tags.encoder;
+    if (!headEncoderArgs(encoder, 0)) throw new Error('the video was not made by this app, so its first frame cannot be changed without encoding it all again');
     const pk = await probeJson(ffprobe, ['-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-read_intervals', `%+${KEYFRAME_SEARCH_SEC}`, video]);
     const end = headEnd((pk.packets || []).filter((p) => p.pts_time !== undefined).map((p) => ({ t: +p.pts_time, key: String(p.flags || '').startsWith('K') })));
     if (!end || end.frames < 1) throw new Error(`no keyframe in its first ${KEYFRAME_SEARCH_SEC} s`);
@@ -133,19 +145,32 @@ async function coverHead({ ffmpeg, ffprobe, video, cover, attach = false, trackP
         const graph = ['[0:v]null[head_in]', ...coverFrameFilters(1, 'head_in', 'head_out', v.width, v.height)].join(';');
         // -copyts + passthrough: each frame at its own time, none added (a picture that starts after
         // 0 would otherwise get its first frame doubled to fill the gap, and the cover one late).
-        await runFfmpeg(ffmpeg, ['-copyts', '-i', video, '-i', cover, '-filter_complex', graph, '-map', '[head_out]', '-frames:v', String(end.frames), '-fps_mode', 'passthrough',
+        const makeHead = (encArgs, frames) => runFfmpeg(ffmpeg, ['-copyts', '-i', video, '-i', cover, '-filter_complex', graph, '-map', '[head_out]', '-frames:v', String(frames), '-fps_mode', 'passthrough',
             ...encArgs, '-pix_fmt', 'yuv420p', '-video_track_timescale', String(v.time_base).split('/')[1] || '15360', '-an', '-sn', '-dn', head], trackProcess);
-        const [a, b] = await Promise.all([parameterSets(ffmpeg, head), parameterSets(ffmpeg, video)]);
-        if (!a || a !== b) throw new Error('the new first frames came out with other picture settings than the video (made on another computer or encoder?)');
+        const want = await parameterSets(ffmpeg, video);
+        // The bitrate whose settings are the video's is found on a few frames, then the start is
+        // made with it. libx264 has no bitrate (CRF): one try.
+        const rates = hwEncoderFromTag(encoder) ? headBitrates((+v.bit_rate || 0) / 1000) : [0];
+        let encArgs = null;
+        for (const kbps of rates) {
+            const args = headEncoderArgs(encoder, kbps);
+            await makeHead(args, Math.min(end.frames, COVER_FRAMES));
+            if (want && await parameterSets(ffmpeg, head) === want) { encArgs = args; break; }
+        }
+        if (encArgs) await makeHead(encArgs, end.frames);
+        if (!encArgs || await parameterSets(ffmpeg, head) !== want) throw new Error('the new first frames came out with other picture settings than the video (made on another computer or encoder?)');
 
+        const vStart = Math.max(0, +v.start_time || 0);
         // 2. The new start, then the video from that keyframe on, copied; the sound copied whole.
         // The concat demuxer starts the joined picture at 0: it is moved to where the video's own
         // picture started (a piece cut by the splitter can start its picture 20-80 ms after 0),
         // and -copyts keeps every other time as it is (the sound's too), so the picture and the
         // sound stay together to the frame.
-        fs.writeFileSync(list, `ffconcat version 1.0\nfile ${concatPath(head)}\nfile ${concatPath(video)}\ninpoint ${end.at.toFixed(6)}\n`);
+        // The new start lasts until that keyframe's own time: its last frame can show a little longer
+        // than the others (a tab's end in a joined series), and by the start's own length everything
+        // after it came that much early (16 ms on a series of 2026-12-29).
+        fs.writeFileSync(list, `ffconcat version 1.0\nfile ${concatPath(head)}\nduration ${(end.at - vStart).toFixed(6)}\nfile ${concatPath(video)}\ninpoint ${end.at.toFixed(6)}\n`);
         const isMov = path.extname(video).toLowerCase() === '.mov';
-        const vStart = Math.max(0, +v.start_time || 0);
         await runFfmpeg(ffmpeg, ['-copyts', ...(vStart > 0 ? ['-itsoffset', vStart.toFixed(6)] : []), '-f', 'concat', '-safe', '0', '-i', list, '-i', video, ...(attach ? ['-i', cover] : []),
             '-map', '0:v:0', '-map', '1:a?', ...(attach ? ['-map', '2:v:0'] : []), '-c', 'copy', '-map_metadata', '1',
             '-disposition:v:0', 'default', ...(attach ? ['-disposition:v:1', 'attached_pic'] : []),
@@ -169,4 +194,4 @@ async function coverHead({ ffmpeg, ffprobe, video, cover, attach = false, trackP
     }
 }
 
-module.exports = { COVER_FRAMES, coverFrameFilters, coverHead, headEnd, headEncoderArgs, concatPath, parameterSets };
+module.exports = { COVER_FRAMES, coverFrameFilters, coverHead, headEnd, headBitrates, headEncoderArgs, concatPath, parameterSets };
