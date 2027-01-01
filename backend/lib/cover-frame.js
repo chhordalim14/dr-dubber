@@ -26,6 +26,9 @@ const KEYFRAME_SEARCH_SEC = 60;
 // The libx264 settings of an export (render_service.js applyEncoderSettings).
 const X264_ARGS = ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'fastdecode', '-crf', '20'];
 
+// The joiner's own conversion on a PC with no hardware encoder (episode_joiner.js videoEncoderArgs).
+const X264_JOIN_ARGS = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20'];
+
 // The cover fitted inside the frame on a blurred copy of itself (a 16:9 video gets the 9:16 cover
 // in the middle), over the first `frames` frames of [inTag] only: the sound and the subtitles
 // keep their time, and the viewer sees it for a blink.
@@ -149,11 +152,10 @@ async function coverHead({ ffmpeg, ffprobe, video, cover, attach = false, trackP
             ...encArgs, '-pix_fmt', 'yuv420p', '-video_track_timescale', String(v.time_base).split('/')[1] || '15360', '-an', '-sn', '-dn', head], trackProcess);
         const want = await parameterSets(ffmpeg, video);
         // The bitrate whose settings are the video's is found on a few frames, then the start is
-        // made with it. libx264 has no bitrate (CRF): one try.
-        const rates = hwEncoderFromTag(encoder) ? headBitrates((+v.bit_rate || 0) / 1000) : [0];
+        // made with it. libx264 has no bitrate (CRF): an export's settings, then the joiner's.
+        const tries = hwEncoderFromTag(encoder) ? headBitrates((+v.bit_rate || 0) / 1000).map((kbps) => headEncoderArgs(encoder, kbps)) : [X264_ARGS, X264_JOIN_ARGS];
         let encArgs = null;
-        for (const kbps of rates) {
-            const args = headEncoderArgs(encoder, kbps);
+        for (const args of tries) {
             await makeHead(args, Math.min(end.frames, COVER_FRAMES));
             if (want && await parameterSets(ffmpeg, head) === want) { encArgs = args; break; }
         }

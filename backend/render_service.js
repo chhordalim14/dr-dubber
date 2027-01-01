@@ -7,7 +7,7 @@ const os = require('os');
 const { getFFmpegBinary, getFFprobeBinary } = require('./ffmpeg_env');
 const { buildTextBlurFilters, probeDisplaySize } = require('./lib/text-blur');
 const { buildColorFilters } = require('./lib/video-color');
-const { exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, exportFrameRate, sourceVideoKbps, displaySize, hd1080Size } = require('./export_video_settings');
+const { colourTags, colourFilter, exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, exportFrameRate, sourceVideoKbps, displaySize, hd1080Size } = require('./export_video_settings');
 // The cover as an export's first frames (Telegram, phones and Reels show the first frame).
 const { COVER_FRAMES, coverFrameFilters } = require('./lib/cover-frame');
 const sponsorBanner = require('./lib/sponsor-banner');
@@ -1867,6 +1867,15 @@ async function renderVideo(options, onProgress, onComplete, onError) {
         const vFilters = [];
         graphCuts.push(filterComplex.length);
 
+        // The same colour tags on every export, whatever the episode's: they are in the H.264
+        // header, and a series' tabs are joined as they are only when their headers are the same.
+        const pictureInfo = videoPath ? await probeMediaFile(videoPath) : null;
+        const sameColours = pictureInfo && pictureInfo.videoStream ? colourFilter(colourTags(pictureInfo.videoStream)) : '';
+        if (sameColours) {
+            filterComplex.push(`[${videoInTag}]${sameColours}[v_colours]`);
+            videoInTag = 'v_colours';
+        }
+
         // Burned-in subtitles found by the text detector: blurred on the source picture (before
         // flip/crop/scale, so the blur stays on the text), only while they show.
         if (Array.isArray(textBlurs) && textBlurs.length && videoPath) {
@@ -2056,6 +2065,10 @@ async function renderVideo(options, onProgress, onComplete, onError) {
                 const phase = loopLen > 0.1 ? (Math.max(0, +brandBanner.at || 0) % loopLen) : 0;
                 const idx = nextInputIndex++;
                 args.push('-stream_loop', '-1', ...(phase > 0.02 ? ['-ss', phase.toFixed(3)] : []), '-i', copy);
+                // The picture in one graph (the sound still in its own): mirrored, colour-changed or
+                // subtitle-blurred in a graph before the banner's, FFmpeg 8.1 stopped for ever near
+                // the end, each graph waiting for the other.
+                graphCuts.length = Math.min(graphCuts.length, 1);
                 // shortest: the banner loops for ever, the picture decides where it ends.
                 filterComplex.push(`[${currentVideoTag}][${idx}:v]overlay=x=${g.x}:y=${g.y}:shortest=1:format=auto[v_banner]`);
                 currentVideoTag = 'v_banner';

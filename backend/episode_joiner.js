@@ -16,7 +16,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
-const { EXPORT_BITRATES_K, hwEncoderArgs, HW_ENCODER_KEY, hwEncoderFromTag, sourceKbpsTag } = require('./export_video_settings');
+const { BT709, colourTags, colourFilter, EXPORT_BITRATES_K, hwEncoderArgs, HW_ENCODER_KEY, hwEncoderFromTag, sourceKbpsTag } = require('./export_video_settings');
 
 const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.mov', '.m4v', '.avi', '.wmv', '.flv', '.ts', '.m2ts', '.mts', '.webm', '.mpg', '.mpeg', '.3gp', '.3g2', '.vob', '.rmvb', '.rm', '.asf', '.f4v', '.ogv', '.divx', '.mxf', '.dv', '.mpe', '.m2v', '.mjpeg', '.qt']);
 // Audio-only series (audio dramas, radio plays): used when the folder has no video at all.
@@ -76,6 +76,7 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                 codec: v.codec_name, width: v.width, height: v.height, fps: v.r_frame_rate, pixFmt: v.pix_fmt,
                 bitRate: parseInt(v.bit_rate || (info.format && info.format.bit_rate) || 0, 10) || 0,
                 encoderTag: (v.tags && v.tags.encoder) || '',
+                colours: colourTags(v),
                 // Stream copy is only safe when the codec headers match exactly.
                 signature: crypto.createHash('sha1').update(`${v.codec_name}|${v.codec_tag_string}|${v.profile}|${v.width}x${v.height}|${v.r_frame_rate}|${v.pix_fmt}|${String(v.extradata || '').replace(/\s+/g, '')}`).digest('hex'),
             } : null,
@@ -231,7 +232,24 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
         if (enc.amf) return ['-c:v', 'h264_amf', '-b:v', `${kbps}k`];
         return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20'];
     }
-    const fitFilter = (W, H, fps) => `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},format=yuv420p`;
+    // colours: colourFilter's. The colour tags are in the H.264 header too: converted episodes that
+    // kept their own could not be joined under one header (2026-12-31: the range changed mid-video).
+    const fitFilter = (W, H, fps, colours) => `${colours ? `${colours},` : ''}scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},format=yuv420p`;
+
+    // Dubbed tabs converted to be joined: the export's own encoder settings, at its bitrate step
+    // nearest a little over theirs. The bitrate is in the header, and the cover on a split piece's
+    // first frames (lib/cover-frame.js) is only put there under the same header; until 2026-12-31
+    // they were converted at any bitrate (4555k), and those pieces opened without their cover.
+    // null: not made by the app's exports (downloads), or at more than the steps go to.
+    async function exportEncoderArgs(encoderTag, bitRate) {
+        const codec = hwEncoderFromTag(encoderTag);
+        const kbps = bitRate * 1.1 / 1000;
+        if (!codec || !(kbps > 0) || kbps > EXPORT_BITRATES_K[EXPORT_BITRATES_K.length - 1] * 1.1) return null;
+        let enc = {};
+        try { enc = await detectAvailableEncoders(); } catch (e) { }
+        if (!enc[HW_ENCODER_KEY[codec]]) return null;
+        return hwEncoderArgs(codec, EXPORT_BITRATES_K.reduce((best, k) => (Math.abs(k - kbps) < Math.abs(best - kbps) ? k : best)));
+    }
 
     // Most episodes identical, a few not (2026-11-08: 137 dubbed episodes at 25 fps, 7 at 30
     // because their sources were): only the odd ones are encoded, with the export's own
@@ -259,7 +277,7 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
         if (!codec || !enc[HW_ENCODER_KEY[codec]]) return false;
         const odd = eps.map((e, i) => i).filter(i => eps[i].video.signature !== sig);
         const encodeOdd = (i, kbps, out, seconds) => runFFmpeg(job, ['-hide_banner', '-nostdin', '-y', '-i', eps[i].path, '-map', '0:v:0', '-an', '-sn', '-dn',
-            '-vf', fitFilter(ref.width, ref.height, ref.fps), '-threads', '8', ...hwEncoderArgs(codec, kbps),
+            '-vf', fitFilter(ref.width, ref.height, ref.fps, colourFilter(eps[i].video.colours, ref.colours)), '-threads', '8', ...hwEncoderArgs(codec, kbps),
             '-pix_fmt', 'yuv420p', '-t', seconds.toFixed(6), out]);
         const refKbps = ref.bitRate / 1000;
         let kbps = null;
@@ -447,7 +465,8 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
             const secs = timed.reduce((s, e) => s + e.duration, 0);
             const codec = mostCommon(e => e.video.codec);
             const avgBitRate = secs > 0 ? timed.reduce((s, e) => s + e.video.bitRate * e.duration, 0) / secs : 0;
-            const enc = await videoEncoderArgs(avgBitRate, { codec, width: W, height: H });
+            const enc = (codec === 'h264' && await exportEncoderArgs(mostCommon(e => e.video.encoderTag), avgBitRate))
+                || await videoEncoderArgs(avgBitRate, { codec, width: W, height: H });
             // Converted HEVC (etc.) episodes are joined well over their own bitrate; the export
             // must size itself on the episodes, not on this copy, or this part is exported at
             // another bitrate than a part joined as is (and the parts can't be joined after).
@@ -460,8 +479,8 @@ function createEpisodeJoiner({ getFFmpegBinary, getFFprobeBinary, detectAvailabl
                 const out = path.join(workDir, `v${String(i).padStart(4, '0')}.mp4`);
                 let done = 0;
                 const input = eps[i].video
-                    ? ['-i', eps[i].path, '-map', '0:v:0', '-an', '-sn', '-dn', '-vf', fitFilter(W, H, fps)]
-                    : ['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${fps}`, '-vf', 'setsar=1,format=yuv420p'];
+                    ? ['-i', eps[i].path, '-map', '0:v:0', '-an', '-sn', '-dn', '-vf', fitFilter(W, H, fps, colourFilter(eps[i].video.colours))]
+                    : ['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${fps}`, '-vf', `setsar=1,format=yuv420p,${colourFilter(colourTags(null), BT709)}`];
                 const r = await runFFmpeg(job, ['-hide_banner', '-nostdin', '-y', ...input,
                     ...enc, '-g', '48', '-t', eps[i].duration.toFixed(6), '-progress', 'pipe:1', '-nostats', out],
                     { onProgressSec: (s) => { progress(s - done); done = s; } });

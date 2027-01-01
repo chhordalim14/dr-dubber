@@ -93,6 +93,36 @@ function displaySize(videoStream) {
     return rot === 90 ? { width: h, height: w } : { width: w, height: h };
 }
 
+// The colours every export and every converted episode is written with: normal ("tv") range, BT.709.
+// Downloaded episodes differ: on 2026-12-31 some of one series were tagged full range ("pc"), the
+// tag went through to the exports, and it is in the H.264 header - so the tabs could not be joined
+// as they are (16 min of converting), and the joined video changed its range on the way.
+const BT709 = { range: 'tv', space: 'bt709', transfer: 'bt709', primaries: 'bt709' };
+
+// A video stream's colour tags, from ffprobe.
+function colourTags(v) {
+    const t = (x) => (!x || x === 'unspecified' || x === 'reserved' ? 'unknown' : x);
+    return { range: v && /^yuvj/.test(v.pix_fmt || '') ? 'pc' : t(v && v.color_range), space: t(v && v.color_space), transfer: t(v && v.color_transfer), primaries: t(v && v.color_primaries) };
+}
+
+// Full-range pictures are decoded as "yuvj420p", and a filter after this one could pick that format
+// again, full range with it.
+const NOT_J = 'format=yuv420p|yuv422p|yuv444p|yuv420p10le|yuv422p10le|yuv444p10le,';
+
+// The filter that gives a picture tagged `from` the tags `to`, its values converted where they mean
+// something else ('' when nothing has to change). No tag is read as players read it: normal
+// range, BT.709. HDR, BT.2020 and RGB pictures are left as they are ('').
+function colourFilter(from, to = BT709) {
+    const known = (c) => ['unknown', 'bt709', 'smpte170m', 'bt470bg'].includes(c.space) && !['smpte2084', 'arib-std-b67'].includes(c.transfer) && !/2020/.test(c.primaries);
+    if (!from || !to || !known(from) || !known(to)) return '';
+    if (['range', 'space', 'transfer', 'primaries'].every((k) => from[k] === to[k])) return '';
+    const range = (c) => (c.range === 'pc' ? 'pc' : 'tv');
+    const matrix = (c) => (c.space === 'smpte170m' || c.space === 'bt470bg' ? 'bt601' : 'bt709');
+    const convert = range(from) !== range(to) || matrix(from) !== matrix(to)
+        ? `scale=in_range=${range(from)}:out_range=${range(to)}:in_color_matrix=${matrix(from)}:out_color_matrix=${matrix(to)},${to.range === 'pc' ? '' : NOT_J}` : '';
+    return `${convert}setparams=range=${to.range}:colorspace=${to.space}:color_trc=${to.transfer}:color_primaries=${to.primaries}`;
+}
+
 // The exported size when no aspect ratio was picked: the picture's own shape at 1080p, for
 // Facebook and Telegram. 720x1280 -> 1080x1920, 3840x2160 -> 1920x1080, 1280x544 -> 1920x816.
 // Until 2026-12-11 the export kept the source's size, so a 720p drama went out at 720p.
@@ -103,4 +133,4 @@ function hd1080Size(w, h) {
     return { w: even(w * s), h: even(h * s) };
 }
 
-module.exports = { EXPORT_BITRATES_K, exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, hwEncoderFromTag, exportFrameRate, sourceVideoKbps, sourceKbpsTag, displaySize, hd1080Size };
+module.exports = { BT709, colourTags, colourFilter, EXPORT_BITRATES_K, exportBitrateK, hwEncoderArgs, HW_ENCODER_KEY, hwEncoderFromTag, exportFrameRate, sourceVideoKbps, sourceKbpsTag, displaySize, hd1080Size };

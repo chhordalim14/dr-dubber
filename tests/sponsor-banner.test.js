@@ -130,7 +130,7 @@ test('the keyed copy is made once and reused', { skip: !FF && 'FFmpeg not found'
     }
 });
 
-test('an export lays the banner over the whole video: green gone, where it was put, to the last frame', { skip: !FF && 'FFmpeg not found', timeout: 180000 }, async () => {
+for (const [how, extra] of [['', {}], [', mirrored, colours changed, subtitles blurred (it hung until 2027-01-01)', { isFlippedH: true, colorAdjustments: { contrast: 101 }, textBlurs: [{ start: 0.2, end: 1.2, x: 20, y: 90, w: 60, h: 6 }] }]]) test(`an export lays the banner over the whole video: green gone, where it was put, to the last frame${how}`, { skip: !FF && 'FFmpeg not found', timeout: 180000 }, async () => {
     const dir = tmpDir();
     try {
         const banner = greenBanner(dir);
@@ -143,6 +143,7 @@ test('an export lays the banner over the whole video: green gone, where it was p
             videoPath: src, outputPath: path.join(dir, 'out.mp4'), duration: 5, muteOriginal: false, encoder: 'libx264',
             resolution: '360x640', videoWidth: 360, videoHeight: 640, // its own size, not 1080p
             // 80 % wide (288x72) at 36,400: the red box lands at 144..252 x 418..454.
+            ...extra,
             brandBanner: { path: banner, x: 0.1, y: 0.625, w: 0.8, opacity: 100, key: { on: true, color: '00b140', tolerance: 80 }, at: 0 },
         }, () => { }, (o) => resolve(o), reject));
         const len = parseFloat(spawnSync(require('../backend/ffmpeg_env').getFFprobeBinary(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out], { encoding: 'utf8' }).stdout);
