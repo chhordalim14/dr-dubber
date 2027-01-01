@@ -1579,6 +1579,8 @@ window.I18N_KM = {
   "· tab {0} has no subtitles (exported without a dub)": "· ផ្ទាំង {0} គ្មានអក្សររត់ (បាននាំចេញដោយគ្មានសំឡេងបញ្ចូល)",
   "· {0} missing line(s) filled": "· បានបំពេញឃ្លាខ្វះ {0}",
   "· {0} line(s) have no Khmer text": "· {0} ឃ្លាគ្មានអក្សរខ្មែរ",
+  "Part {0}/{1} · Translate again: {2} line(s) with no Khmer ({3}/{4})": "ផ្នែក {0}/{1} · បកប្រែម្ដងទៀត៖ {2} ឃ្លាគ្មានអក្សរខ្មែរ ({3}/{4})",
+  "{0} line(s) have no Khmer (Google did not answer with any) - {1}. Type them in, or delete lines that need no voice, then press Continue.": "{0} ឃ្លាគ្មានអក្សរខ្មែរ (Google មិនបានឆ្លើយតប) - {1}។ សូមវាយបញ្ចូល ឬលុបឃ្លាដែលមិនត្រូវការសំឡេង រួចចុច បន្ត។",
   "· name check skipped ({0})": "· បានរំលងការពិនិត្យឈ្មោះ ({0})",
   "· names made consistent in {0} line(s)": "· បានធ្វើឲ្យឈ្មោះស៊ីគ្នាក្នុង {0} ឃ្លា",
   "· {0} name(s) saved to the glossary": "· បានរក្សាទុកឈ្មោះ {0} ក្នុងសទ្ទានុក្រម",

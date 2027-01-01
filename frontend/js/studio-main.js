@@ -4640,7 +4640,8 @@
     // Repairs one tab's subtitles. Returns { ok, changed, report, error, isDailyQuota, cancelled }.
     // onNote gets the backend's progress notes ("Double-checking 3 stretch(es)…").
     // maxLanes: requests this tab may run at once (null: the server's default, every key).
-    async function fixMissingForProject(targetProject, { apiKeys, requestId = crypto.randomUUID(), onNote, maxLanes = null } = {}) {
+    // checkGaps: false - only its lines without Khmer, no listening for missed dialogue.
+    async function fixMissingForProject(targetProject, { apiKeys, requestId = crypto.randomUUID(), onNote, maxLanes = null, checkGaps = true } = {}) {
       const source = liveSubtitlesOf(targetProject);
       if (!source.length) return { ok: true, changed: 0, skipped: "no subtitles" };
 
@@ -4668,6 +4669,7 @@
             model: localStorage.getItem("aiDubberModel") || "gemini-3.8-flash",
             requestId,
             ...(maxLanes ? { maxLanes } : {}),
+            ...(checkGaps ? {} : { checkGaps: false }),
           }),
         });
         const data = await res.json();
@@ -4777,7 +4779,7 @@
       if (btnFixMissing.dataset.busy === "1" || fixMissingAllRun) return;
       const apiKeys = getGeminiKeys();
       // With CodeCraft, lines are re-translated without a Gemini key (only the audio check needs one).
-      if (!apiKeys.length && !window.textAi?.ready()) {
+      if (!apiKeys.length && !window.textAi?.ready() && !(await routerHasGmails())) {
         showToast("Please enter your Gemini API Key in Settings ➔ API Keys.", "error");
         return;
       }
@@ -4840,16 +4842,17 @@
       updateTranscribeAllButtonState();
     }
 
-    async function fixMissingAllTabs({ keyPerTab = false } = {}) {
+    // only: these tabs (null: every tab with subtitles). checkGaps: as in fixMissingForProject.
+    async function fixMissingAllTabs({ keyPerTab = false, only = null, checkGaps = true } = {}) {
       if (fixMissingAllRun || btnFixMissing?.dataset.busy === "1") return null;
       if (typeof saveCurrentProjectState === "function") saveCurrentProjectState();
-      const targets = projects.filter((p) => liveSubtitlesOf(p).length > 0);
+      const targets = projects.filter((p) => liveSubtitlesOf(p).length > 0 && (!only || only.includes(p)));
       if (!targets.length) {
         showToast("No tab has subtitles yet - transcribe or import first.", "warning");
         return null;
       }
       const apiKeys = getGeminiKeys();
-      if (!apiKeys.length && !window.textAi?.ready()) {
+      if (!apiKeys.length && !window.textAi?.ready() && !(await routerHasGmails())) {
         showToast("Please enter your Gemini API Key in Settings ➔ API Keys.", "error");
         return null;
       }
@@ -4880,7 +4883,7 @@
           setLabel();
           let r;
           try {
-            r = await fixMissingForProject(proj, { apiKeys: keys, requestId, maxLanes: keyPerTab ? own.length : null });
+            r = await fixMissingForProject(proj, { apiKeys: keys, requestId, maxLanes: keyPerTab ? own.length : null, ...(checkGaps ? {} : { checkGaps }) });
           } finally {
             run.requestIds.delete(requestId);
           }
@@ -18906,6 +18909,38 @@
       const QUOTA_MSG = "Google reports the daily Gemini quota used up on every key. Press Continue in 15 minutes (the app rechecks then), pick another Gemini model, or add a key from another Google project.";
       const tabNumbers = (list) => list.map((p) => projects.indexOf(p) + 1).join(", ");
 
+      // Dialogue with no Khmer at all: nothing to voice, so the actor would be silent in the
+      // export, the old subtitle blurred. (Text that is not Khmer is the voice step's: it asks for
+      // Khmer, and pauses without it.)
+      const blankLinesOf = (p) => liveSubtitlesOf(p).filter((s) => !isSpeakableText(s.text) && isSpeakableText(s.originalText));
+      // They are asked for again, and the series pauses if some are left. On 2026-12-30 it only
+      // noted them and went on: 3 minutes of a finished video had no voice and no subtitles.
+      // Returns how many got their Khmer.
+      async function fillBlankLines() {
+        const blankTabs = () => projects.filter((p) => blankLinesOf(p).length);
+        const count = () => projects.reduce((n, p) => n + blankLinesOf(p).length, 0);
+        const before = count();
+        for (let pass = 1; pass <= Math.max(1, seriesRetryPasses()) && count(); pass++) {
+          setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Translate again: ${count()} line(s) with no Khmer (${pass}/${Math.max(1, seriesRetryPasses())})`);
+          if (pass > 1) await sleep(5000);
+          checkStop();
+          const f = await fixMissingAllTabs({ keyPerTab: true, only: blankTabs(), checkGaps: false });
+          checkStop();
+          if (f?.stopped) throw stoppedError();
+          if (f?.quotaOut && count()) throw new Error(QUOTA_MSG);
+        }
+        const left = count();
+        if (left) {
+          const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+          const where = blankTabs().map((p) => {
+            const times = blankLinesOf(p).map((s) => parseFloat(s.textStart) || 0);
+            return `tab ${tabNumbers([p])}: ${times.slice(0, 4).map(mmss).join(", ")}${times.length > 4 ? ` ... ${mmss(times[times.length - 1])}` : ""}`;
+          }).join("; ");
+          throw new Error(`${left} line(s) have no Khmer (Google did not answer with any) - ${where}. Type them in, or delete lines that need no voice, then press Continue.`);
+        }
+        return before;
+      }
+
       // Every tab must come back with subtitles: tabs that failed or came back empty are
       // transcribed again (pieces already done come from the server's cache, no quota), then
       // Fix Missing fills stretches Gemini skipped and lines left without Khmer.
@@ -18967,10 +19002,11 @@
         // scanned again.
         const hasKhmer = (text) => /[\u1780-\u17FF]/.test(text || "");
         const hasUntranslated = partialTabs > 0 || projects.some((p) => liveSubtitlesOf(p).some((s) => !hasKhmer(s.text) && (isSpeakableText(s.text) || String(s.originalText || "").trim())));
-        const f = (hasUntranslated && getGeminiKeys().length) ? await fixMissingAllTabs({ keyPerTab: true }) : null;
+        const f = hasUntranslated ? await fixMissingAllTabs({ keyPerTab: true }) : null;
         checkStop();
         if (f?.stopped) throw stoppedError();
         if (f?.quotaOut) throw new Error(QUOTA_MSG);
+        const filled = (f?.fixedLines || 0) + await fillBlankLines();
 
         // Same spelling for every name in this part, saved to the glossary for the next parts.
         setLabel(`Part ${plan.current + 1}/${plan.parts.length} · Making names consistent`);
@@ -18981,7 +19017,7 @@
         const empty = emptyTabs();
         let note = `${projects.length - empty.length} of ${projects.length} tabs`;
         if (empty.length) note += ` · tab ${tabNumbers(empty)} has no subtitles (exported without a dub)`;
-        if (f?.fixedLines) note += ` · ${f.fixedLines} missing line(s) filled`;
+        if (filled) note += ` · ${filled} missing line(s) filled`;
         if (noKhmer) note += ` · ${noKhmer} line(s) have no Khmer text`;
         if (nm?.error) note += ` · name check skipped (${nm.error})`;
         if (nm?.changedLines) note += ` · names made consistent in ${nm.changedLines} line(s)`;
@@ -19038,6 +19074,7 @@
       }
 
       async function generateStep() {
+        await fillBlankLines(); // a part transcribed before the app paused for them, or a line emptied since
         const missingVoice = () => projects.reduce((n, p) => n + liveSubtitlesOf(p).filter((s) => isSpeakableText(s.text) && (s.audioStatus !== "ready" || !s.file)).length, 0);
         // Where the step's time goes, for its note: voicing (Microsoft / VoxCPM2) or Gemini
         // (shortening rushed lines, lines for subtitles that had none). 2026-11-27: Generate took

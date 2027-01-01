@@ -1460,6 +1460,8 @@ const REPAIR_GAP_SEC = 20;
 const REPAIR_MAX_GAPS = 40;
 const REPAIR_WINDOW_MAX_SEC = 180;
 const REPAIR_TRANSLATE_BATCH = 40;
+// Lines still without any Khmer after that are asked for again in requests this small.
+const REPAIR_TRANSLATE_AGAIN = [12, 4];
 const REPAIR_GAP_BUDGET_MS = 2 * 60 * 1000;
 const REPAIR_BUSY_BUDGET_MS = 3 * 60 * 1000;
 
@@ -1753,10 +1755,10 @@ async function askTitlesWithKeys(keys, ask, signal) {
     return out;
 }
 
-async function retranslateCues(targets, allCues, { keys, model, promptOpts, glossary, signal }) {
+async function retranslateCues(targets, allCues, { keys, model, promptOpts, glossary, signal, batchSize = REPAIR_TRANSLATE_BATCH }) {
     let fixed = 0;
-    for (let b = 0; b < targets.length; b += REPAIR_TRANSLATE_BATCH) {
-        const batch = targets.slice(b, b + REPAIR_TRANSLATE_BATCH);
+    for (let b = 0; b < targets.length; b += batchSize) {
+        const batch = targets.slice(b, b + batchSize);
         const lines = batch.map(({ cue, index }) => {
             const around = (from, to) => allCues.slice(Math.max(0, from), Math.max(0, to))
                 .map(c => `${c.originalText || ''}${c.text && KHMER_CHAR_RE.test(c.text) ? ` => ${c.text}` : ''}`).filter(Boolean);
@@ -1876,8 +1878,16 @@ async function translateLeftovers({ cues, keys, model, promptOpts, glossary, sig
     const targets = cues.map((cue, index) => ({ cue, index })).filter(({ cue }) => cueNeedsTranslation(cue));
     if (targets.length && !report.quotaError) {
         if (progress) progress.note = `Translating ${targets.length} line(s) that came back without Khmer…`;
-        const r = await retranslateCues(targets, cues, { keys: textKeys(keys, useTextAi), model, promptOpts, glossary, signal });
+        const ask = (list, batchSize) => retranslateCues(list, cues, { keys: textKeys(keys, useTextAi), model, promptOpts, glossary, signal, batchSize });
+        let r = await ask(targets, REPAIR_TRANSLATE_BATCH);
         report.retranslated = r.fixed;
+        for (const size of REPAIR_TRANSLATE_AGAIN) {
+            const blank = targets.filter(({ cue }) => !KHMER_CHAR_RE.test(String(cue.text || '')));
+            if (!blank.length || r.error || (signal && signal.aborted)) break;
+            if (progress) progress.note = `Translating ${blank.length} line(s) that came back without Khmer…`;
+            r = await ask(blank, size);
+            report.retranslated += r.fixed;
+        }
         if (r.error) report.translateError = r.error.message || r.error.error;
         if (r.error && r.error.isDailyQuota) report.quotaError = r.error.message;
     }
@@ -2158,6 +2168,7 @@ const TRANSLATE_RESPONSE_SCHEMA = {
 };
 
 const TRANSLATE_BATCH_SIZE = 120;
+const TRANSLATE_SKIPPED_SIZES = [30, 8];
 
 // Translate lines of original dialogue into Khmer: TRANSLATE_BATCH_SIZE lines per request, the
 // batches spread over the text lanes, each batch seeing the 4 lines before it. Used by Translate
@@ -2240,11 +2251,23 @@ async function translateSourceLines({ sourceLines, keyPool, model, genreGuidance
             const result = await attempt(indexes);
             if (!result.success) { failure = failure || result; return; }
 
-            const missing = indexes.filter(i => !results[i] && sourceLines[i].text);
+            const skipped = () => indexes.filter(i => !results[i] && sourceLines[i].text);
+            const missing = skipped();
             if (missing.length) {
                 console.warn(`[${tag}] Retrying ${missing.length} skipped line(s)`);
                 const retry = await attempt(missing, true);
                 if (!retry.success) { failure = failure || retry; return; }
+            }
+            // Still skipped: asked again a few at a time. One line Gemini will not answer takes its
+            // whole request with it (2026-12-30: 40 lines in a row exported with no Khmer). What is
+            // left after this is translateLeftovers' and the app's to ask for.
+            for (const size of TRANSLATE_SKIPPED_SIZES) {
+                const left = skipped();
+                if (!left.length || failure || (signal && signal.aborted)) break;
+                console.warn(`[${tag}] Still ${left.length} skipped line(s): asking for ${size} at a time`);
+                let answered = true;
+                for (let k = 0; k < left.length && answered && !failure; k += size) answered = (await attempt(left.slice(k, k + size))).success;
+                if (!answered) break;
             }
         }
     };
